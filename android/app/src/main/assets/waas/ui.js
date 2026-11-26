@@ -75,7 +75,7 @@
   .crop { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1 / 1; margin: 12px auto 6px; overflow: hidden; border-radius: 14px;
           touch-action: none; user-select: none; background: repeating-conic-gradient(#c8c8c8 0 25%, #eee 0 50%) 50% / 20px 20px;
           box-shadow: inset 0 0 0 2px var(--accent); }
-  .crop > video, .crop > img { position: absolute; display: block; max-width: none; max-height: none; border-radius: 0; background: transparent; pointer-events: none; }
+  .crop > video, .crop > img, .crop > canvas.gifc { position: absolute; display: block; max-width: none; max-height: none; border-radius: 0; background: transparent; pointer-events: none; }
   .crop .grid { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s;
           background:
             linear-gradient(to right, transparent calc(33.333% - 1px), rgba(255,255,255,.85) calc(33.333% - 1px), rgba(255,255,255,.85) 33.333%, transparent 33.333%, transparent calc(66.666% - 1px), rgba(255,255,255,.85) calc(66.666% - 1px), rgba(255,255,255,.85) 66.666%, transparent 66.666%),
@@ -107,6 +107,11 @@
   .chipb .ic { display: inline-block; min-width: 1.1em; margin-right: 5px; text-align: center; }
   .fxbar { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 340px; margin: 0 auto; font-size: 13px; }
   .fxbar .link { padding: 4px 0; }
+  .seg.sm button { font-size: 13px; padding: 10px 2px; }
+  input[type=range].range { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 6px 0 2px; padding: 0; border: none; background: transparent; }
+  input[type=range].range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--p, 0%), var(--line) var(--p, 0%)); }
+  input[type=range].range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; background: var(--accent); border: 3px solid var(--card, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .fxbar .val { font-variant-numeric: tabular-nums; }
   input[type=search] { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
   .results { margin-top: 8px; max-height: 320px; overflow-y: auto; border-radius: 10px; }
   .res { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
@@ -360,6 +365,7 @@
         else playBtn.textContent = "▶ Play clip";
       };
       function stop() {
+        if (opts.onStop) opts.onStop();
         cancelAnimationFrame(raf);
         if (!media.paused) media.pause();
         t.stopAt = null;
@@ -367,12 +373,13 @@
       }
       const play = (from, to) => {
         stop();
+        if (opts.onPlay) opts.onPlay();
         t.stopAt = to;
         seeking = false; pendingSeek = null;
         media.currentTime = t.offset + from;
         // Preview at the chosen speed; the pitch follows, as it will in the sticker.
         const rate = opts.rate ? opts.rate() : 1;
-        media.preservesPitch = rate === 1;
+        media.preservesPitch = rate === 1 || !!(opts.keepPitch && opts.keepPitch());
         media.playbackRate = rate;
         playBtn.textContent = "■ Stop";
         return media.play().then(() => { raf = requestAnimationFrame(tick); }).catch((e) => { playBtn.textContent = "▶ Play clip"; log("warn", "ui:play", e); });
@@ -426,14 +433,18 @@
     }
 
     // ---------------------------------------------------------------- 1. picture, crop and effects
-    const FX = WAAS.fx;
+    const FX = WAAS.fx, AFX = WAAS.afx;
     S.fx = FX.normalize({});
+    S.afx = AFX.normalize({});
+    S.stab = "trim";
     S.tab = "crop";
     const picInput = h("input", { type: "file", accept: "image/*,video/*", style: "display:none" });
     const picBtn = h("button", { class: "big", textContent: "Choose photo, GIF or video" });
     const picInfo = h("div", { class: "muted", style: "margin-top:8px" });
     const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
-    const vTrim = makeTrimmer("video", { rate: () => fxNow().speed });
+    // A GIF previews on a canvas from its decoded frames, so speed and direction show live.
+    const gifCanvas = h("canvas", { class: "gifc", style: "display:none" });
+    const vTrim = makeTrimmer("video", { rate: () => fxNow().speed, keepPitch: () => S.afx.keepPitch, onPlay: () => stopAll(), onStop: () => { if (PV.playing || PV.starting) stopPreview(); } });
     const cropGrid = h("div", { class: "grid" });
     const cropZoom = h("div", { class: "zoom" });
     const cropHint = h("div", { class: "hint" }, "Pinch to zoom · drag to move · double-tap: fit / fill");
@@ -441,7 +452,7 @@
     const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
-    const cropBox = h("div", { class: "crop" }, picImg, vTrim.media, capCanvas, cropGrid, cropZoom, cropHint);
+    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, capCanvas, cropGrid, cropZoom, cropHint);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
     const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
@@ -502,19 +513,16 @@
     // ---------------------------------------------------------------- effects: state and live preview
     const fxNow = () => FX.forKind(S.fx, S.visual ? S.visual.kind : "image");
     const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || kind !== "image"));
-    const PV = { raf: 0, playing: false, t0: 0, L: 3 };
+    // Preview: «▶» plays the sticker as it will be: picture with its effects, looping, with the exact sound.
+    // A GIF also plays on its own (silently) while the preview is off, at the chosen speed and direction.
+    const PV = { raf: 0, playing: false, starting: false, tok: 0, t0: 0, L: 3, amb0: performance.now(), key: null, canPlay: false };
+    const picEl = () => (!S.visual ? picImg : S.visual.kind === "video" ? vTrim.media : S.visual.kind === "gif" && S.gif ? gifCanvas : picImg);
     function setFx(patch) {
-      const wasAnim = FX.isAnimated(S.fx);
       S.fx = FX.normalize({ ...S.fx, ...patch });
       const anim = FX.isAnimated(S.fx);
-      // Show a newly chosen moving effect right away: animate the photo, or play the video clip.
+      // Show a newly chosen moving effect right away.
       const moving = anim && ("motion" in patch || "fadeIn" in patch || "fadeOut" in patch || "fadeBW" in patch || patch.filter === "rainbow");
-      if (moving && S.visual) {
-        if (S.visual.kind === "video") { if (vTrim.media.paused) vTrim.toggle(); }
-        else { PV.playing = true; PV.t0 = performance.now(); }
-      }
-      if (!anim && wasAnim) PV.playing = false;
-      if ("speed" in patch && S.visual && S.visual.kind === "video" && !vTrim.media.paused) { vTrim.media.playbackRate = S.fx.speed; vTrim.media.preservesPitch = S.fx.speed === 1; }
+      if (moving && S.visual && !PV.playing) startPreview();
       if ("top" in patch || "bottom" in patch) drawCap();
       log("info", "ui:effects", { [Object.keys(patch)[0]]: Object.values(patch)[0] });
       renderPreview();
@@ -524,7 +532,6 @@
     fxReset.addEventListener("click", () => {
       S.fx = FX.normalize({});
       topInput.value = botInput.value = "";
-      PV.playing = false;
       drawCap(); renderPreview(); refresh();
     });
     const onText = () => {
@@ -558,6 +565,8 @@
       return o;
     }
     function envAt(t) {
+      // The rendered sticker sound when it is ready (exact), else the waveform of the raw sound.
+      if (SND.pcm && SND.env && SND.key === S.sndKey) return SND.env[Math.min(SND.env.length - 1, Math.max(0, Math.floor(t * 30)))];
       const o = soundPeaks();
       if (!o) return null;
       const x = t * o.rate;
@@ -565,33 +574,63 @@
       const v = o.peaks[Math.min(o.peaks.length - 1, Math.floor(((o.start + x) / o.dur) * o.peaks.length))] / o.max;
       return v * v;
     }
+    const clock = () => Math.max(0, (performance.now() - PV.t0) / 1000);
     // Sticker time shown in the square, or null to show the picture still (while framing or paused).
     function previewT() {
       if (!S.visual || ptrs.size) return null;
+      if (PV.playing) return clock() % PV.L;
       if (S.visual.kind === "video") {
         const m = vTrim.media;
         return m.paused ? null : Math.max(0, (m.currentTime - vTrim.offset - vTrim.start) / fxNow().speed);
       }
-      if (!PV.playing || !FX.isAnimated(S.fx)) return null;
-      return ((performance.now() - PV.t0) / 1000) % PV.L;
+      return null;
+    }
+    // GIF frame for the current time: picture time → source time (speed, reverse, boomerang).
+    function drawGif() {
+      const g = S.gif;
+      if (!g || !g.frames.length) return;
+      const fx = fxNow(), len = g.duration || 0.1, disp = FX.displayLen(len, fx);
+      const t = PV.playing ? clock() % PV.L : (performance.now() - PV.amb0) / 1000;
+      const src = FX.srcTime(t % disp, len, fx);
+      let lo = 0, hi = g.frames.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (g.frames[mid].t <= src + 1e-6) lo = mid; else hi = mid - 1; }
+      if (lo !== g.idx) {
+        const ctx = gifCanvas.getContext("2d");
+        ctx.clearRect(0, 0, gifCanvas.width, gifCanvas.height);
+        ctx.drawImage(g.frames[lo].bmp, 0, 0);
+        g.idx = lo;
+        g.draws++;
+      }
+    }
+    // The video follows the preview clock (forwards; reverse and boomerang show in the sticker).
+    function syncVideo() {
+      const m = vTrim.media, fx = fxNow(), len = vTrim.len;
+      if (!len) return;
+      const tp = (clock() % PV.L) % FX.displayLen(len, fx);
+      const want = vTrim.offset + vTrim.start + ((tp * fx.speed) % len);
+      if (m.playbackRate !== fx.speed) m.playbackRate = fx.speed;
+      if (m.paused) m.play().catch(() => {});
+      if (!m.seeking && Math.abs(m.currentTime - want) > 0.25) m.currentTime = want;
     }
     function renderPreview() {
       if (!S.visual) return;
+      if (S.visual.kind === "gif") drawGif();
+      if (PV.playing && S.visual.kind === "video") syncVideo();
       const t = previewT();
       const st = FX.at(fxNow(), t == null ? 0 : t, PV.L, t == null ? null : envAt(t), t == null);
-      const el = S.visual.kind === "video" ? vTrim.media : picImg;
+      const el = picEl();
       const B = cropBox.clientWidth;
       el.style.transformOrigin = `${B / 2 - (parseFloat(el.style.left) || 0)}px ${B / 2 - (parseFloat(el.style.top) || 0)}px`;
       el.style.transform = FX.cssTransform(st, B);
       el.style.filter = st.filter;
       el.style.opacity = String(st.alpha);
       capCanvas.style.opacity = String(st.alpha);
-      const playing = S.visual.kind === "video" ? !vTrim.media.paused : PV.playing && FX.isAnimated(S.fx);
-      playFab.textContent = playing ? "❚❚" : "▶";
-      playFab.style.display = S.visual.kind === "video" || FX.isAnimated(S.fx) ? "" : "none";
+      const playing = PV.playing || (S.visual.kind === "video" && !vTrim.media.paused);
+      playFab.textContent = PV.starting ? "…" : playing ? "❚❚" : "▶";
+      playFab.style.display = PV.canPlay || playing ? "" : "none";
       cropHint.style.display = FX.hasText(S.fx) ? "none" : "";
     }
-    const wantsLoop = () => visible && S.visual && (S.visual.kind === "video" ? !vTrim.media.paused : PV.playing && FX.isAnimated(S.fx));
+    const wantsLoop = () => visible && S.visual && (PV.playing || (S.visual.kind === "gif" && S.gif) || (S.visual.kind === "video" && !vTrim.media.paused));
     function loop() {
       PV.raf = 0;
       renderPreview();
@@ -600,12 +639,93 @@
     const kick = () => { if (!PV.raf) PV.raf = requestAnimationFrame(loop); };
     vTrim.media.addEventListener("play", kick);
     vTrim.media.addEventListener("pause", () => requestAnimationFrame(renderPreview));
-    playFab.addEventListener("click", () => {
+
+    // ---------------------------------------------------------------- sound playback (preview)
+    // The sticker's sound is rendered with its effects (same code as the sticker), cached, and played
+    // with Web Audio: alone («▶» in Sound) or with the picture («▶» under the square).
+    const SND = { key: null, pcm: null, env: null, job: null, jobKey: null, timer: 0 };
+    const sndKeyOf = (p) => (!p || p.missing ? null : JSON.stringify([fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), p.audio.tfx, p.audio.afx, +p.audio.plan.rate.toFixed(5), +p.audio.plan.total.toFixed(4)]));
+    function sound() {
+      const p = params(), key = sndKeyOf(p);
+      if (!key) return Promise.resolve(null);
+      if (SND.key === key && SND.pcm) return Promise.resolve(SND);
+      if (SND.jobKey === key && SND.job) return SND.job;
+      SND.jobKey = key;
+      SND.job = (async () => {
+        try {
+          const pcm = await WAAS.renderSound(p.audio, p.audio.file !== p.visual.file ? 8 : 0);
+          const env = WAAS.soundEnvelope(pcm, Math.max(1, Math.ceil((pcm.length / AFX.SR) * 30)), 30);
+          if (SND.jobKey === key) Object.assign(SND, { key, pcm, env, jobKey: null, job: null });
+          return { key, pcm, env };
+        } catch (e) {
+          log("warn", "ui:sound-render", e);
+          if (SND.jobKey === key) { SND.jobKey = null; SND.job = null; }
+          return null;
+        }
+      })();
+      return SND.job;
+    }
+    const AU = { ctx: null, src: null, kind: null, key: null };
+    // Plays samples; loopLen > 0 loops them every loopLen seconds. Returns the delay until they are heard.
+    function playPcm(pcm, kind, key, loopLen = 0) {
+      stopPcm();
+      try {
+        if (!AU.ctx) AU.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (AU.ctx.state === "suspended") AU.ctx.resume();
+        const ctx = AU.ctx, sr = AFX.SR;
+        const buf = ctx.createBuffer(1, Math.max(pcm.length, loopLen ? Math.round(loopLen * sr) : 0, 1), sr);
+        buf.copyToChannel(pcm, 0);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        if (loopLen) { src.loop = true; src.loopStart = 0; src.loopEnd = loopLen; }
+        src.connect(ctx.destination);
+        src.onended = () => { if (AU.src === src) { AU.src = null; AU.kind = null; soundBtn(); } };
+        const lead = 0.08;
+        src.start(ctx.currentTime + lead);
+        Object.assign(AU, { src, kind, key });
+        soundBtn();
+        return lead + (ctx.outputLatency || ctx.baseLatency || 0);
+      } catch (e) {
+        log("warn", "ui:sound-play", e);
+        return 0;
+      }
+    }
+    function stopPcm() {
+      const src = AU.src;
+      Object.assign(AU, { src: null, kind: null, key: null });
+      if (src) try { src.stop(); } catch (e) { /* already stopped */ }
+      soundBtn();
+    }
+    async function startPreview() {
       if (!S.visual) return;
-      if (S.visual.kind === "video") vTrim.toggle();
-      else { PV.playing = !PV.playing; PV.t0 = performance.now(); }
+      stopAll();
+      const tok = ++PV.tok;
+      PV.starting = true;
+      renderPreview();
+      const snd = await sound();
+      if (tok !== PV.tok || !visible) return;
+      PV.starting = false;
+      PV.playing = true;
+      PV.key = (snd ? snd.key : "") + "|" + PV.L.toFixed(3);
+      if (S.visual.kind === "video") { const m = vTrim.media; m.muted = true; m.playbackRate = fxNow().speed; m.currentTime = vTrim.offset + vTrim.start; }
+      const delay = snd && snd.pcm ? playPcm(snd.pcm, "preview", PV.key, PV.L) : 0;
+      PV.t0 = performance.now() + delay * 1000;
       renderPreview();
       kick();
+    }
+    function stopPreview() {
+      PV.tok++;
+      const was = PV.playing || PV.starting;
+      PV.playing = PV.starting = false;
+      if (AU.kind === "preview") stopPcm();
+      if (was && S.visual && S.visual.kind === "video") { vTrim.media.pause(); vTrim.setMuted(S.audioMode !== "own"); }
+      renderPreview();
+    }
+    function stopAll() { stopPreview(); stopPcm(); SP.tok++; SP.starting = false; soundBtn(); }
+    playFab.addEventListener("click", () => {
+      if (!S.visual) return;
+      if (PV.playing || PV.starting || (S.visual.kind === "video" && !vTrim.media.paused)) { vTrim.stop(); stopPreview(); }
+      else startPreview();
     });
     // Caption overlay, drawn with the sticker's own text code at the screen's resolution.
     function drawCap() {
@@ -621,8 +741,8 @@
     function drawTiles() {
       const v = S.visual, d = srcDims();
       if (!v || !d) return;
-      const el = v.kind === "video" ? vTrim.media : picImg;
-      if (v.kind === "video" ? el.readyState < 2 : !el.complete) return;
+      const el = picEl();
+      if (v.kind === "video" ? el.readyState < 2 : el === gifCanvas ? S.gif.idx < 0 : !el.complete) return;
       const N = 148, snap = new OffscreenCanvas(N, N), sx = snap.getContext("2d");
       const k = Math.min(N / d.w, N / d.h) * S.crop.z, w = d.w * k, hh = d.h * k;
       try { sx.drawImage(el, N / 2 - S.crop.cx * w, N / 2 - S.crop.cy * hh, w, hh); } catch (e) { return; }
@@ -655,7 +775,7 @@
       if (!d || !B) return;
       const base = Math.min(B / d.w, B / d.h) * S.crop.z;
       const w = d.w * base, hh = d.h * base;
-      const el = S.visual.kind === "video" ? vTrim.media : picImg;
+      const el = picEl();
       el.style.width = w + "px";
       el.style.height = hh + "px";
       el.style.left = B / 2 - S.crop.cx * w + "px";
@@ -759,12 +879,13 @@
       await run("picture", async () => {
         picInfo.textContent = "Reading " + file.name + "…";
         try { file = await ownCopy(file); } catch (e) { picInfo.textContent = e.message; log("error", "ui:picture-copy", e); return; }
+        stopAll();
         S.visual = null; S.videoAudio = null;
-        picImg.style.display = "none"; vTrim.media.style.display = "none";
+        if (S.gif) { S.gif.frames.forEach((f) => f.bmp.close()); S.gif = null; }
+        picImg.style.display = "none"; vTrim.media.style.display = "none"; gifCanvas.style.display = "none";
         S.fx = FX.normalize({});
         topInput.value = botInput.value = "";
-        PV.playing = false;
-        for (const el of [picImg, vTrim.media]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
+        for (const el of [picImg, vTrim.media, gifCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
         vTrim.clear();
         try {
           if (isVideoFile(file)) {
@@ -782,15 +903,26 @@
             let kind = "image", anim = null;
             if (info.animated) { anim = await WAAS.probeAnimation(file); kind = "gif"; }
             S.visual = { kind, file, info: anim || info };
-            const u = URL.createObjectURL(file);
-            S.urls.push(u);
-            picImg.src = u;
-            picImg.style.display = "";
+            if (anim) {
+              try {
+                const g = await WAAS.gifPreviewFrames(file);
+                S.gif = { ...g, idx: -1, draws: 0 };
+                gifCanvas.width = g.width; gifCanvas.height = g.height;
+                gifCanvas.style.display = "";
+                PV.amb0 = performance.now();
+              } catch (e) { log("warn", "ui:gif-preview", e); }
+            }
+            if (!S.gif) {
+              const u = URL.createObjectURL(file);
+              S.urls.push(u);
+              picImg.src = u;
+              picImg.style.display = "";
+            }
             picInfo.textContent = `${file.name} · ${info.width}×${info.height}` + (anim ? ` · animated ${fmtT(anim.duration)}` : "");
           }
           S.crop = store.get("waas-framing", "ajustar") === "recortar" ? FILL() : FIT();
           S.tab = S.visual.kind === "video" ? "trim" : "crop";
-          requestAnimationFrame(() => { applyCrop(); drawCap(); });
+          requestAnimationFrame(() => { applyCrop(); drawCap(); kick(); tilesSoon(); });
           // Sensible sound default for the new picture.
           // Keep a sound the user already chose; otherwise use the video's own sound when it has one.
           if (S.visual.kind === "video" && S.videoAudio && S.audioMode !== "file" && S.audioMode !== "mic") S.audioMode = "own";
@@ -813,7 +945,7 @@
     const audInput = h("input", { type: "file", accept: "audio/*,video/*", style: "display:none" });
     const audPick = h("button", { class: "big alt", textContent: "Choose audio or video file" });
     const audInfo = h("div", { class: "muted", style: "margin-top:8px" });
-    const aTrim = makeTrimmer("audio");
+    const aTrim = makeTrimmer("audio", { onPlay: () => stopAll() });
     const matchBtn = h("button", { class: "btn" });
     const matchInfo = h("span", { class: "muted grow" });
     const aWrap = h("div", { style: "display:none" }, aTrim.el, h("div", { class: "row" }, matchBtn, matchInfo));
@@ -837,10 +969,96 @@
       h("div", { class: "muted", style: "margin-top:8px" }, "Sounds from myinstants.com (community uploads). Tap ▶ to listen, «Use» to add it."));
     const soundSummary = h("div", { class: "muted", style: "margin-top:10px" });
     const ownNote = h("div", { class: "muted", style: "display:none;margin-top:8px" }, "The sticker uses the clip you chose above, with its sound.");
+
+    // ---- sound effects: same layout as the picture effects (bar with ▶ + summary + reset, then tabs)
+    const setAfx = (patch) => {
+      S.afx = AFX.normalize({ ...S.afx, ...patch });
+      log("info", "ui:sound-effects", { [Object.keys(patch)[0]]: Object.values(patch)[0] });
+      refresh();
+    };
+    const sndPlay = h("button", { class: "playfab", textContent: "▶", title: "Play the sticker's sound", "aria-label": "Play the sticker's sound" });
+    const sfxSummary = h("span", { class: "muted grow" });
+    const sfxReset = h("button", { class: "link", textContent: "Reset sound effects" });
+    sfxReset.addEventListener("click", () => { S.afx = AFX.normalize({}); gapIn.value = String(Math.round(AFX.DEFAULTS.gap * 100)); refresh(); });
+    const sfxBar = h("div", { class: "fxbar", style: "margin-top:12px" }, sndPlay, sfxSummary, sfxReset);
+    const fmtX = (v) => (v === 0.5 ? "½" : v === 0.75 ? "¾" : v === 1.25 ? "1¼" : v === 1.5 ? "1½" : String(v)) + "×";
+    // Speed
+    const aSpeedBtns = AFX.SPEEDS.map((v) => ({ v, b: h("button", { textContent: fmtX(v), onclick: () => setAfx({ speed: v }) }) }));
+    const aDirBtns = AFX.DIRS.map((d) => ({ id: d.id, b: h("button", { textContent: d.label, onclick: () => setAfx({ dir: d.id }) }) }));
+    const keepBtn = chipBtn("♪", "Keep the voice pitch", () => setAfx({ keepPitch: !S.afx.keepPitch }));
+    const aSpeedCtl = h("div", null,
+      h("label", { class: "f", style: "margin-top:0" }, "Speed"), h("div", { class: "seg sm" }, aSpeedBtns.map((x) => x.b)),
+      h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, aDirBtns.map((x) => x.b)));
+    const aSpeedNote = h("div", { class: "muted", style: "margin-top:10px" });
+    // Loop
+    const loopBtns = AFX.LOOPS.map((l) => ({ id: l.id, b: h("button", { textContent: l.label, onclick: () => setAfx({ loop: l.id }) }) }));
+    const loopNote = h("div", { class: "muted", style: "margin-top:10px" });
+    // Pitch
+    const pitchBtns = AFX.PITCHES.map((x) => ({ v: x.v, b: h("button", { textContent: x.label, onclick: () => setAfx({ pitch: x.v }) }) }));
+    // Effects
+    const aFilterBtns = AFX.FILTERS.map((f) => ({ id: f.id, b: chipBtn(null, f.label, () => setAfx({ filter: f.id })) }));
+    const aFilterNote = h("div", { class: "muted", style: "margin-top:10px" });
+    // Overlap
+    const copyBtns = AFX.COPIES.map((n) => ({ n, b: h("button", { textContent: n === 1 ? "Off" : String(n), onclick: () => setAfx({ copies: n }) }) }));
+    const gapIn = h("input", { type: "range", class: "range", min: String(Math.round(AFX.GAP_MIN * 100)), max: String(Math.round(AFX.GAP_MAX * 100)), step: "5", value: String(Math.round(AFX.DEFAULTS.gap * 100)) });
+    const gapVal = h("span", { class: "val" });
+    gapIn.addEventListener("input", () => { S.afx = AFX.normalize({ ...S.afx, gap: +gapIn.value / 100 }); refresh(); });
+    gapIn.addEventListener("change", () => log("info", "ui:sound-effects", { gap: S.afx.gap }));
+    const riseBtn = chipBtn("↗", "Each copy higher", () => setAfx({ rising: !S.afx.rising }));
+    const gapBox = h("div", null,
+      h("label", { class: "f", style: "margin-top:12px" }, "Time between copies: ", gapVal), gapIn,
+      h("div", { class: "row nowrap muted", style: "margin-top:0;justify-content:space-between;font-size:12px" }, h("span", null, "Close together"), h("span", null, "One after another")),
+      h("div", { class: "chips", style: "margin-top:10px" }, riseBtn));
+    const overlapNote = h("div", { class: "muted", style: "margin-top:10px" });
+    // Volume
+    const volBtns = [["fadeIn", "Fade in"], ["fadeOut", "Fade out"], ["louder", "Louder"]]
+      .map(([k, label]) => ({ k, b: chipBtn(null, label, () => setAfx({ [k]: !S.afx[k] })) }));
+    const sPanes = {
+      trim: h("div", { class: "pane" }, h("div", { class: "fileui" }, audPick, audInfo, aWrap)),
+      speed: h("div", { class: "pane" }, aSpeedCtl, h("div", { class: "chips", style: "margin-top:12px" }, keepBtn), aSpeedNote),
+      loop: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Loop the sound over the picture"),
+        h("div", { class: "seg" }, loopBtns.map((x) => x.b)), loopNote, fitWrap),
+      pitch: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Voice"), h("div", { class: "seg sm" }, pitchBtns.map((x) => x.b)),
+        h("div", { class: "muted", style: "margin-top:10px" }, "Changes how high or deep it sounds without changing its length.")),
+      effects: h("div", { class: "pane" }, h("div", { class: "chips" }, aFilterBtns.map((x) => x.b)), aFilterNote),
+      overlap: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Overlapping copies"), h("div", { class: "seg" }, copyBtns.map((x) => x.b)), gapBox, overlapNote),
+      volume: h("div", { class: "pane" }, h("div", { class: "chips" }, volBtns.map((x) => x.b)),
+        h("div", { class: "muted", style: "margin-top:10px" }, "«Louder» evens out and boosts quiet sounds without distorting them.")),
+    };
+    const STABS = [["trim", "Trim"], ["speed", "Speed"], ["loop", "Loop"], ["pitch", "Pitch"], ["effects", "Effects"], ["overlap", "Overlap"], ["volume", "Volume"]];
+    const sTabBtns = Object.fromEntries(STABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.stab = id; refresh(); } })]));
+    const sfxBox = h("div", { style: "display:none" }, sfxBar, h("div", { class: "tabs stabs" }, Object.values(sTabBtns)), Object.values(sPanes));
+
     const soundSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "2"), "Sound"),
       h("div", { class: "seg" }, ownBtn, fileBtn, micBtn, webBtn),
-      h("div", { style: "margin-top:12px" }, ownNote, searchBox, h("div", { class: "fileui" }, audPick, audInfo, aWrap), recBox),
-      fitWrap, soundSummary, audInput);
+      h("div", { style: "margin-top:12px" }, ownNote, searchBox, recBox),
+      h("div", { class: "fileui0" }), sfxBox, soundSummary, audInput);
+    // Without a sound yet, the file picker shows right under the buttons; once there is one, it lives in «Trim».
+    const fileTop = soundSection.querySelector(".fileui0");
+    const fileUi = sPanes.trim.querySelector(".fileui");
+    const placeFileUi = (inTabs) => {
+      const target = inTabs ? sPanes.trim : fileTop;
+      if (fileUi.parentNode !== target) target.append(fileUi);
+    };
+
+    // «▶» in Sound: plays the sticker's sound once, with every effect (rendered like the sticker).
+    const SP = { tok: 0, starting: false };
+    function soundBtn() {
+      const on = AU.kind === "sound";
+      sndPlay.textContent = SP.starting ? "…" : on ? "■" : "▶";
+    }
+    sndPlay.addEventListener("click", async () => {
+      if (AU.kind === "sound" || SP.starting) { SP.tok++; SP.starting = false; stopPcm(); return; }
+      vTrim.stop(); aTrim.stop(); stopAll();
+      const tok = ++SP.tok;
+      SP.starting = true;
+      soundBtn();
+      const snd = await sound();
+      if (tok !== SP.tok) return;
+      SP.starting = false;
+      if (snd && snd.pcm) playPcm(snd.pcm, "sound", snd.key);
+      soundBtn();
+    });
 
     const setMode = (m) => {
       if (S.audioMode === "mic" && m !== "mic") stopRecording(true);
@@ -871,8 +1089,10 @@
       if (v.kind === "gif") return FX.displayLen(v.info.duration || 0, fxNow());
       return 0;
     };
+    // Seconds of sound played per second of source (speed, boomerang, overlapping copies).
+    const soundStretch = () => AFX.unitPerSource(S.afx, null) || 1;
     matchBtn.addEventListener("click", () => {
-      const L = pictureLen();
+      const L = pictureLen() / soundStretch();
       if (!L || !aTrim.loaded) return;
       if (aTrim.dur - aTrim.start >= L - 1e-3) aTrim.setRange(aTrim.start, aTrim.start + L);
       else if (aTrim.dur >= L) aTrim.setRange(aTrim.dur - L, aTrim.dur);
@@ -999,6 +1219,7 @@
           S.audioFile = file;
           S.audioFileFrom = from;
           S.audioMode = from;
+          S.stab = "trim";
           aTrim.load(file, { duration: a.duration, peaks: a.peaks, peakMax: a.peakMax, len: from === "file" ? DEFAULT_LEN : Math.min(a.duration, 30) });
           audInfo.textContent = `${file.name} · ${fmtT(a.duration)}${a.peakMax < 0.001 ? " · seems silent" : ""}`;
           vTrim.setMuted(true);
@@ -1058,6 +1279,98 @@
       refresh();
     });
 
+    // Sound effects block: tabs, buttons and the notes that explain what each setting does to this sound.
+    const pct = (x) => Math.abs(Math.round((x - 1) * 100));
+    function refreshSoundFx(p, showTrim, busy) {
+      const ok = !p.missing, own = S.audioMode === "own", kind = S.visual ? S.visual.kind : "image";
+      placeFileUi(ok && !own);
+      sfxBox.style.display = ok ? "" : "none";
+      S.sndKey = sndKeyOf(p);
+      PV.canPlay = !!S.visual && (kind !== "image" || FX.isAnimated(fxNow()) || !!S.sndKey);
+      if (S.sndKey && !busy && visible) prefetchSound();
+      if (!ok) return;
+      const a = p.audio.afx, pl = p.audio.plan, fx = fxNow(), picture = p.visual.disp;
+      const avail = STABS.map(([id]) => id).filter((id) => (id !== "trim" || !own) && (id !== "loop" || (!own && kind !== "image")));
+      if (!avail.includes(S.stab)) S.stab = own ? "effects" : avail[0];
+      const has = {
+        speed: a.speed !== 1 || a.dir !== "normal" || (a.keepPitch && (own ? fx.speed !== 1 : a.speed !== 1 || a.loop === "perfect")),
+        loop: a.loop !== "off", pitch: a.pitch !== 0, effects: a.filter !== "none", overlap: a.copies > 1, volume: a.fadeIn || a.fadeOut || a.louder,
+      };
+      for (const [id, b] of Object.entries(sTabBtns)) {
+        b.style.display = avail.includes(id) ? "" : "none";
+        b.classList.toggle("on", S.stab === id);
+        b.classList.toggle("has", !!has[id]);
+        sPanes[id].style.display = S.stab === id ? "" : "none";
+      }
+      for (const x of aSpeedBtns) x.b.classList.toggle("on", a.speed === x.v);
+      for (const x of aDirBtns) x.b.classList.toggle("on", a.dir === x.id);
+      keepBtn.classList.toggle("on", a.keepPitch);
+      for (const x of loopBtns) x.b.classList.toggle("on", a.loop === x.id);
+      for (const x of pitchBtns) x.b.classList.toggle("on", a.pitch === x.v);
+      for (const x of aFilterBtns) x.b.classList.toggle("on", a.filter === x.id);
+      for (const x of copyBtns) x.b.classList.toggle("on", a.copies === x.n);
+      for (const x of volBtns) x.b.classList.toggle("on", a[x.k]);
+
+      // Speed
+      aSpeedCtl.style.display = own ? "none" : "";
+      const dirName = (AFX.DIRS.find((d) => d.id === fx.dir) || {}).label || "";
+      aSpeedNote.textContent = own
+        ? `The video's sound follows the picture (Picture → Speed: ${fmtX(fx.speed)}${fx.dir !== "normal" ? ", " + dirName.toLowerCase() : ""}).` +
+          (fx.speed === 1 ? "" : a.keepPitch ? " The voice keeps its pitch." : " Faster sounds higher, slower deeper; «Keep the voice pitch» changes only the speed.")
+        : [
+          Math.abs(pl.passLen - p.audio.srcDur) > 0.01 ? `Plays for ${fmtT(pl.passLen)} instead of ${fmtT(p.audio.srcDur)}.` : "",
+          a.speed === 1 ? (a.keepPitch && a.loop === "perfect" ? "The perfect loop's small speed change keeps the pitch too." : "")
+            : a.keepPitch ? "Same voice, just " + (a.speed > 1 ? "faster." : "slower.") : "Faster sounds higher and slower sounds deeper, like a tape. «Keep the voice pitch» changes only the speed.",
+        ].filter(Boolean).join(" ");
+      aSpeedNote.style.display = aSpeedNote.textContent ? "" : "none";
+
+      // Loop
+      if (a.loop === "off") loopNote.textContent = picture > 0 ? `«Repeat» plays the sound again and again for the whole picture (${fmtT(picture)}). «Perfect loop» also nudges its speed so the repeats line up exactly with the picture: no cut at the end, smooth when the sticker loops.` : "";
+      else if (a.loop === "repeat") {
+        loopNote.textContent = pl.unit >= picture - 0.01 ? `The sound (${fmtT(pl.unit)}) is already as long as the picture: the picture loops under it instead.`
+          : `Plays ${(pl.reps).toFixed(pl.reps % 1 < 0.05 ? 0 : 1)} times over the ${fmtT(picture)} picture.` + (Math.abs(pl.reps - Math.round(pl.reps)) > 0.03 ? " The last repeat is cut short: «Perfect loop» avoids that." : "");
+      } else {
+        const change = pct(pl.snap), how = pl.snap > 1 ? "sped up" : "slowed down";
+        const fit = pl.picLoops > 1 ? `the picture loops exactly ${pl.picLoops} times while it plays once (${fmtT(pl.total)})` : `it plays exactly ${pl.fits} time${pl.fits > 1 ? "s" : ""} during the ${fmtT(picture)} picture (${fmtT(pl.unit)} each)`;
+        loopNote.textContent = (change < 1 ? "Already a near-perfect fit: " + fit + "." : `Sound ${how} ${change}% so ${fit}.`) +
+          (!a.keepPitch && change >= 3 ? " If the voice sounds off, turn on «Keep the voice pitch» in Speed." : "");
+      }
+      loopNote.style.display = loopNote.textContent ? "" : "none";
+
+      // Effects
+      const f = AFX.FILTERS.find((x) => x.id === a.filter);
+      aFilterNote.textContent = f && f.id !== "none" ? f.desc : "Pick one effect. Tap ▶ above to hear it.";
+
+      // Overlap
+      const gapSec = pl.passLen * a.gap;
+      if (+gapIn.value !== Math.round(a.gap * 100)) gapIn.value = String(Math.round(a.gap * 100));
+      gapIn.style.setProperty("--p", ((+gapIn.value - +gapIn.min) / (+gapIn.max - +gapIn.min)) * 100 + "%");
+      gapBox.style.display = a.copies > 1 ? "" : "none";
+      gapVal.textContent = fmtT(gapSec);
+      riseBtn.classList.toggle("on", a.rising);
+      overlapNote.textContent = a.copies > 1
+        ? `${a.copies} copies of the sound, each starting ${fmtT(gapSec)} after the one before${a.rising ? " and a little higher" : ""}. Lasts ${fmtT(pl.unit)} in all.`
+        : "Plays the sound several times on top of itself, each copy starting a little later: a chaotic crowd, a canon, or an endless «bruh».";
+
+      // Summary + reset
+      const names = AFX.summary(S.afx, own, pl);
+      sfxSummary.textContent = names.length ? names.join(" · ") : own ? "No sound effects yet: try Effects, Pitch or Overlap below." : "No sound effects yet: try Speed, Loop or Effects below.";
+      sfxReset.style.display = names.length ? "" : "none";
+      sndPlay.disabled = busy;
+      soundBtn();
+    }
+    // Renders the sticker's sound shortly after a change (so ▶ starts at once) and keeps a playing preview current.
+    function prefetchSound() {
+      clearTimeout(SND.timer);
+      SND.timer = setTimeout(async () => {
+        if (G.busy || !visible || !S.sndKey) return;
+        const snd = await sound();
+        if (!snd || snd.key !== S.sndKey || G.busy) return;
+        if (PV.playing && PV.key !== snd.key + "|" + PV.L.toFixed(3)) startPreview();
+        else if (AU.kind === "sound" && AU.key !== snd.key) playPcm(snd.pcm, "sound", snd.key);
+      }, 350);
+    }
+
     // ---------------------------------------------------------------- parameters for the converter
     // Returns { visual, audio, fit } or { missing: "reason" }.
     // visual.dur is the source clip; visual.disp how long it plays with the speed/direction effects.
@@ -1074,17 +1387,22 @@
       if (S.audioMode === "own") {
         if (v.kind !== "video" || !S.videoAudio) return { missing: "This picture has no sound: choose an audio file or record." };
         // The video's own sound follows the picture's speed and direction.
-        audio = { file: v.file, start: vTrim.start, dur: visual.disp, srcDur: vTrim.len, tfx: FX.hasTime(effects) ? { speed: effects.speed, dir: effects.dir } : null };
+        audio = { file: v.file, start: vTrim.start, srcDur: vTrim.len, tfx: { speed: effects.speed, dir: effects.dir } };
       } else if ((S.audioMode === "file" || S.audioMode === "mic" || S.audioMode === "search") && S.audioFile && aTrim.loaded && S.audioFileFrom === S.audioMode) {
-        audio = { file: S.audioFile, start: aTrim.start, dur: aTrim.len };
+        audio = { file: S.audioFile, start: aTrim.start, srcDur: aTrim.len, tfx: null };
       } else if (S.audioMode === "mic" && R.mr) {
         return { missing: "Stop the recording first." };
       } else {
         return { missing: S.audioMode === "mic" ? "Record some sound." : S.audioMode === "search" ? "Pick a sound from the list («Use»)." : "Choose an audio file." };
       }
+      // Sound effects decide the sound's final length (speed, copies, loop over the picture).
+      const own = !!audio.tfx;
+      audio.afx = AFX.forSource(S.afx, own);
+      audio.plan = AFX.plan({ srcLen: audio.srcDur, tfx: audio.tfx, afx: audio.afx, picture: own ? 0 : visual.disp });
+      audio.dur = audio.plan.total;
       // Automatic: a sound shorter than the picture plays over the whole picture (never cut the picture short);
-      // a longer sound makes the picture loop until the sound ends.
-      let fitMode = S.audioMode === "own" ? "repetir" : S.fit;
+      // a longer sound makes the picture loop until the sound ends. A looped sound already covers the picture.
+      let fitMode = own || audio.afx.loop !== "off" ? "repetir" : S.fit;
       if (fitMode === "auto") fitMode = visual.kind !== "image" && audio.dur < visual.disp - 0.05 ? "independiente" : "repetir";
       return { visual, audio, fit: fitMode, effects };
     }
@@ -1093,7 +1411,7 @@
       const p = params();
       if (p.missing) return null;
       return JSON.stringify([p.visual.kind, fileId(p.visual.file), +p.visual.start.toFixed(3), +p.visual.dur.toFixed(3),
-        fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.dur.toFixed(3), p.fit,
+        fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), +p.audio.dur.toFixed(3), p.audio.afx, +p.audio.plan.rate.toFixed(5), p.fit,
         +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects]);
     }
     function stickerLength(p) {
@@ -1177,6 +1495,7 @@
     cancelBtn.addEventListener("click", () => { if (G.abort) G.abort.abort(); });
     playBoth.addEventListener("click", () => {
       if (!S.result) return;
+      vTrim.stop(); aTrim.stop(); stopAll();
       const u = resImg.src;
       resImg.src = "";
       resImg.src = u;
@@ -1296,8 +1615,8 @@
         const L = pictureLen(), src = v.kind === "video" ? vTrim.len : v.info.duration || 0;
         speedNote.textContent = [
           Math.abs(L - src) > 0.01 ? `Picture plays for ${fmtT(L)} instead of ${fmtT(src)}.` : "",
-          S.audioMode === "own" && FX.hasTime(fx) ? "The video's own sound follows: faster sounds higher, slower sounds deeper" + (fx.dir !== "normal" ? ", and it plays backwards too." : ".") : "",
-          fx.dir !== "normal" ? "Reverse and boomerang show in the created sticker (the preview here plays forwards)." : "",
+          S.audioMode === "own" && FX.hasTime(fx) ? "The video's own sound follows" + (fx.speed === 1 ? "" : S.afx.keepPitch ? " (same voice pitch)" : ": faster sounds higher, slower sounds deeper") + (fx.dir !== "normal" ? ", and it plays backwards too." : ".") : "",
+          fx.dir !== "normal" && v.kind === "video" ? "Reverse and boomerang show in the created sticker (the video preview plays forwards)." : "",
         ].filter(Boolean).join(" ");
         const names = FX.summary(fx, v.kind);
         fxSummary.textContent = names.length ? names.join(" · ") : "No effects yet: try Filters, Animate or Text below.";
@@ -1320,13 +1639,13 @@
       searchBox.style.display = S.audioMode === "search" ? "" : "none";
       ownNote.style.display = S.audioMode === "own" ? "" : "none";
       const showTrim = (S.audioMode === "file" || S.audioMode === "mic" || S.audioMode === "search") && S.audioFile && S.audioFileFrom === S.audioMode;
-      root.querySelector(".fileui").style.display = S.audioMode === "file" || showTrim ? "" : "none";
-      const L = pictureLen();
+      fileUi.style.display = S.audioMode === "file" || showTrim ? "" : "none";
+      const L = pictureLen(), k = soundStretch();
       matchBtn.parentNode.style.display = showTrim && L > 0 ? "" : "none";
       matchBtn.textContent = "⟷ Match picture length (" + fmtT(L) + ")";
       matchBtn.disabled = busy;
-      const matched = showTrim && L > 0 && Math.abs(aTrim.len - L) < 0.02;
-      matchInfo.textContent = matched ? "✓ Same length" : showTrim && aTrim.dur < L - 0.02 ? `Sound is only ${fmtT(aTrim.dur)}` : "";
+      const matched = showTrim && L > 0 && Math.abs(aTrim.len * k - L) < 0.02;
+      matchInfo.textContent = matched ? "✓ Same length" : showTrim && aTrim.dur * k < L - 0.02 ? `Sound is only ${fmtT(aTrim.dur * k)}` : "";
       matchInfo.className = "grow " + (matched ? "ok" : "muted");
       audPick.style.display = S.audioMode === "file" ? "" : "none";
       audInfo.style.display = showTrim || S.audioMode === "file" ? "" : "none";
@@ -1335,10 +1654,11 @@
       if (showTrim) requestAnimationFrame(aTrim.drawWave);
       recBox.style.display = S.audioMode === "mic" ? "" : "none";
       audPick.disabled = busy;
-      fitWrap.style.display = v && v.kind !== "image" && S.audioMode !== "own" ? "" : "none";
+      fitWrap.style.display = v && v.kind !== "image" && S.audioMode !== "own" && S.afx.loop === "off" ? "" : "none";
       fitSel.value = S.fit;
 
       const p = params();
+      refreshSoundFx(p, showTrim, busy);
       soundSummary.textContent = p.missing ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (p.visual.kind !== "image" && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
 
       createSection.classList.toggle("off", !!p.missing && !S.result);
@@ -1376,7 +1696,7 @@
     }
     function hide() {
       vTrim.stop(); aTrim.stop();
-      PV.playing = false;
+      stopAll();
       try { resAudio.pause(); } catch (e) { /* ignore */ }
       host.style.display = "none";
       visible = false;
@@ -1436,6 +1756,10 @@
       _vTrim: vTrim,
       _aTrim: aTrim,
       _setFx: (patch) => setFx(patch),
+      _setAfx: (patch) => setAfx(patch),
+      _pv: PV,
+      _snd: SND,
+      _audio: AU,
     };
     refresh();
     log("info", "ui:mounted", { scale: host.style.zoom });

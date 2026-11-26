@@ -192,6 +192,165 @@ async function effectsTests(page) {
   else { const v = validate(r, "slowrev"); check("effects: ½× reverse video with deep fried and pulse to sound", v.ok && Math.abs(v.webpDuration - 2) < 0.15 && Math.abs(v.oggDuration - 2) < 0.1, JSON.stringify({ webp: v.webpDuration, ogg: v.oggDuration, kb: Math.round(v.webpBytes / 1000), efectos: r.info.efectos })); }
 }
 
+// Sound effects: render the test tone (660 Hz, 4 s) and measure length and pitch; then a full sticker.
+async function soundFxTests(page) {
+  const r = await page.evaluate(async () => {
+    const f = await fetchFile("/media/tone.mp3", "tone.mp3", "audio/mpeg");
+    const ac = new OfflineAudioContext(1, 1, 48000);
+    const decoded = await ac.decodeAudioData(await f.arrayBuffer());
+    const A = WAAS.afx, SR = A.SR;
+    // Frequency from zero crossings in the middle half; NaN check; peak.
+    const facts = (x) => {
+      let nan = false, peak = 0;
+      for (let i = 0; i < x.length; i++) { if (!Number.isFinite(x[i])) nan = true; peak = Math.max(peak, Math.abs(x[i])); }
+      const a = Math.floor(x.length * 0.25), b = Math.floor(x.length * 0.75);
+      let zc = 0;
+      for (let i = a + 1; i < b; i++) if ((x[i - 1] < 0) !== (x[i] < 0)) zc++;
+      return { len: +(x.length / SR).toFixed(3), hz: Math.round(zc / 2 / ((b - a) / SR)), peak: +peak.toFixed(3), nan };
+    };
+    const go = async (afx, picture = 0) => {
+      const a = A.normalize(afx), pl = A.plan({ srcLen: 4, afx: a, picture });
+      return { ...facts(await A.render(decoded, 0, 4, pl, a)), plan: { rate: +pl.rate.toFixed(4), unit: +pl.unit.toFixed(3), total: +pl.total.toFixed(3), fits: pl.fits, picLoops: pl.picLoops } };
+    };
+    const out = {
+      plain: await go({}),
+      fastKeep: await go({ speed: 2, keepPitch: true }),
+      fastTape: await go({ speed: 2 }),
+      chipmunk: await go({ pitch: 12 }),
+      perfect: await go({ loop: "perfect" }, 3),
+      perfectShort: await go({ loop: "perfect", speed: 3 }, 2.5),
+      repeat: await go({ loop: "repeat", speed: 2 }, 5),
+      copies: await go({ copies: 3, gap: 0.25 }),
+      filters: {},
+    };
+    for (const fl of A.FILTERS) if (fl.id !== "none") out.filters[fl.id] = facts(await A.render(decoded, 0, 2, A.plan({ srcLen: 2, afx: { filter: fl.id } }), A.normalize({ filter: fl.id })));
+    out.all = await go({ speed: 1.5, dir: "boomerang", pitch: -5, filter: "hall", copies: 2, rising: true, fadeIn: true, fadeOut: true, louder: true });
+    return out;
+  }).catch((e) => ({ error: String(e && e.stack || e) }));
+  if (r.error) { check("sound fx: render", false, r.error); return; }
+  const near = (a, b, tol) => Math.abs(a - b) <= tol;
+  check("sound fx: plain sound is untouched (4 s, 660 Hz)", near(r.plain.len, 4, 0.01) && near(r.plain.hz, 660, 8), JSON.stringify(r.plain));
+  check("sound fx: 2× with «keep the voice pitch» is half as long at the same pitch", near(r.fastKeep.len, 2, 0.01) && near(r.fastKeep.hz, 660, 15), JSON.stringify(r.fastKeep));
+  check("sound fx: 2× like a tape is half as long and an octave higher", near(r.fastTape.len, 2, 0.01) && near(r.fastTape.hz, 1320, 20), JSON.stringify(r.fastTape));
+  check("sound fx: Chipmunk is an octave higher and keeps the length", near(r.chipmunk.len, 4, 0.01) && near(r.chipmunk.hz, 1320, 25), JSON.stringify(r.chipmunk));
+  check("sound fx: perfect loop over a 3 s picture snaps the 4 s sound to 3 s", near(r.perfect.len, 3, 0.002) && r.perfect.plan.fits === 1 && near(r.perfect.plan.rate, 4 / 3, 0.001), JSON.stringify(r.perfect));
+  const ps = r.perfectShort;
+  check("sound fx: perfect loop repeats a short sound a whole number of times over the picture",
+    near(ps.len, 2.5, 0.002) && ps.plan.fits >= 2 && near(ps.plan.unit * ps.plan.fits, 2.5, 0.002), JSON.stringify(ps));
+  check("sound fx: repeat fills a 5 s picture with a 2 s sound", near(r.repeat.len, 5, 0.002) && near(r.repeat.hz, 1320, 25), JSON.stringify(r.repeat));
+  check("sound fx: 3 overlapping copies 25% apart last 1.5× as long", near(r.copies.len, 6, 0.01) && r.copies.peak <= 1, JSON.stringify(r.copies));
+  const bad = Object.entries(r.filters).filter(([, v]) => v.nan || !near(v.len, 2, 0.002) || v.peak > 1 || v.peak < 0.005);
+  check("sound fx: every effect keeps the length, no silence, no clipping", !bad.length, JSON.stringify(bad.length ? bad : Object.fromEntries(Object.entries(r.filters).map(([k, v]) => [k, v.peak]))));
+  check("sound fx: everything at once renders cleanly", !r.all.nan && r.all.peak <= 1 && near(r.all.len, r.all.plan.total, 0.01), JSON.stringify(r.all));
+
+  // Full sticker: a 2 s GIF with the tone on a perfect loop → the sound is a whole number of GIF loops.
+  const t0 = Date.now();
+  const res = await page.evaluate(async () => {
+    const g = await fetchFile("/media/anim.gif", "anim.gif", "image/gif");
+    const a = await fetchFile("/media/tone.mp3", "tone.mp3", "audio/mpeg");
+    const info = await WAAS.probeAnimation(g);
+    const afx = WAAS.afx.normalize({ loop: "perfect", filter: "echo", keepPitch: true });
+    const plan = WAAS.afx.plan({ srcLen: 3.3, afx, picture: info.duration });
+    const audio = { file: a, start: 0.2, srcDur: 3.3, dur: plan.total, tfx: null, afx, plan };
+    const an = await WAAS.analyze({ visual: { kind: "gif", file: g, start: 0, dur: info.duration, disp: info.duration }, audio, fit: "repetir", mode: "ajustar" });
+    try {
+      const r = await WAAS.create(an, { side: an.auto.side, fps: an.auto.fps, audio });
+      return { webp: await b64(r.webp), ogg: await b64(r.ogg), info: r.info, gif: info.duration, plan };
+    } finally { WAAS.release(an); }
+  }).catch((e) => ({ error: String(e && e.stack || e) }));
+  if (res.error) { check("sound fx: GIF + perfect loop sticker", false, res.error); return; }
+  const base = path.join(OUT, "sfx-perfect");
+  fs.writeFileSync(base + ".webp", Buffer.from(res.webp, "base64"));
+  fs.writeFileSync(base + ".ogg", Buffer.from(res.ogg, "base64"));
+  const v = JSON.parse(execFileSync("python3", [path.join(__dirname, "validate.py"), base + ".webp", base + ".ogg"]).toString());
+  const loops = v.oggDuration / res.gif;
+  check("sound fx: GIF + perfect loop sticker: sound lasts a whole number of GIF loops",
+    v.ok && Math.abs(loops - Math.round(loops)) < 0.02 && Math.abs(v.webpDuration - v.oggDuration) < 0.12 && /Perfect loop/.test(res.info.efectosSonido.join()),
+    JSON.stringify({ gif: res.gif, ogg: v.oggDuration, webp: v.webpDuration, loops: +loops.toFixed(3), plan: { rate: +res.plan.rate.toFixed(3), unit: +res.plan.unit.toFixed(3), picLoops: res.plan.picLoops }, efectos: res.info.efectosSonido, ms: Date.now() - t0, problems: v.problems }));
+}
+
+// Panel: GIF preview follows the speed; sound tabs, loop note, playing, and the created sticker.
+async function soundUiTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => { errors.push(e.message); console.log("pageerror:", e.message); });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui);
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "anim.gif"));
+  await page.waitForFunction(() => WAAS.ui._state.gif && WAAS.ui._state.gif.idx >= 0, null, { timeout: 30000 });
+  // anim.gif has 10 frames per second: count how many different frames get drawn in 1.5 s.
+  const draws = (speed) => page.evaluate(async (speed) => {
+    WAAS.ui._setFx({ speed });
+    await new Promise((r) => setTimeout(r, 300));
+    const g = WAAS.ui._state.gif, d0 = g.draws;
+    await new Promise((r) => setTimeout(r, 1500));
+    return (g.draws - d0) / 1.5;
+  }, speed);
+  const n1 = await draws(1), n2 = await draws(2), nh = await draws(0.5);
+  check("sound ui: the GIF preview plays at the chosen speed", n1 > 7 && n1 < 12 && n2 > 1.6 * n1 && nh < 0.7 * n1, JSON.stringify({ "1x": n1, "2x": n2, "0.5x": nh }));
+  await page.evaluate(() => WAAS.ui._setFx({ speed: 1 }));
+
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  const snd = page.locator("#waas-root section").nth(1);
+  const tabs = await snd.evaluate((el) => [...el.querySelectorAll(".stabs .tab")].filter((b) => b.style.display !== "none").map((b) => b.textContent));
+  check("sound ui: a sound file gets Trim, Speed, Loop, Pitch, Effects, Overlap and Volume", tabs.join() === "Trim,Speed,Loop,Pitch,Effects,Overlap,Volume", tabs.join());
+
+  await snd.locator(".stabs .tab", { hasText: "Loop" }).click();
+  await snd.locator(".seg button", { hasText: "Perfect loop" }).click();
+  await page.waitForTimeout(200);
+  const loop = await page.evaluate(() => {
+    const t = [...WAAS.ui._root.querySelectorAll(".muted")].map((e) => e.textContent);
+    return { note: t.find((x) => /exactly/.test(x)), len: t.find((x) => /Sticker length/.test(x)) };
+  });
+  // The whole 4 s tone over the 2 s GIF: the picture loops exactly twice, no speed change needed.
+  check("sound ui: «Perfect loop» explains the snap and the sticker is a whole number of GIF loops", /exactly/.test(loop.note || "") && /Sticker length: 4\.00 s/.test(loop.len || ""), JSON.stringify(loop));
+  await snd.locator(".stabs .tab", { hasText: "Effects" }).click();
+  await snd.locator(".chipb", { hasText: "Cathedral" }).click();
+  await snd.locator(".stabs .tab", { hasText: "Overlap" }).click();
+  // 3 copies 25% apart make the 4 s sound 6 s long: the perfect loop now holds the GIF 3 times.
+  await snd.locator(".seg button", { hasText: /^3$/ }).click();
+  await page.waitForTimeout(100);
+  const bar = await snd.locator(".fxbar").textContent();
+  check("sound ui: the sound summary lists the effects", /Cathedral/.test(bar) && /3 overlapping copies/.test(bar) && /Perfect loop/.test(bar), bar);
+
+  await snd.locator(".fxbar .playfab").click();
+  await page.waitForFunction(() => WAAS.ui._audio.kind === "sound", null, { timeout: 30000 }).catch(() => {});
+  const heard = await page.evaluate(() => ({ kind: WAAS.ui._audio.kind, rendered: !!WAAS.ui._snd.pcm, len: WAAS.ui._snd.pcm && WAAS.ui._snd.pcm.length / 48000 }));
+  check("sound ui: ▶ in Sound plays the processed sound", heard.kind === "sound" && heard.rendered && Math.abs(heard.len - 6) < 0.01, JSON.stringify(heard));
+  await page.locator("#waas-root section").first().locator(".playfab").click();
+  await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 30000 }).catch(() => {});
+  const pv = await page.evaluate(() => ({ playing: WAAS.ui._pv.playing, audio: WAAS.ui._audio.kind, L: WAAS.ui._pv.L }));
+  check("sound ui: ▶ under the picture plays picture and sound together (and stops the other ▶)", pv.playing && pv.audio === "preview" && Math.abs(pv.L - 6) < 0.01, JSON.stringify(pv));
+  await snd.locator(".stabs .tab", { hasText: "Loop" }).click();
+  await page.evaluate(() => WAAS.ui._root.querySelectorAll("section")[1].scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: path.join(OUT, "ui-11-sound.png") });
+  await snd.locator(".stabs .tab", { hasText: "Overlap" }).click();
+  await page.screenshot({ path: path.join(OUT, "ui-12-overlap.png") });
+  await snd.locator(".stabs .tab", { hasText: "Effects" }).click();
+  await page.screenshot({ path: path.join(OUT, "ui-13-sound-effects.png") });
+  await snd.locator(".stabs .tab", { hasText: "Speed" }).click();
+  await page.screenshot({ path: path.join(OUT, "ui-14-sound-speed.png") });
+
+  await page.getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
+  const res = await page.evaluate(() => ({ status: WAAS.ui._root.querySelector(".status").textContent, info: WAAS.ui._state.result && WAAS.ui._state.result.info, playing: WAAS.ui._pv.playing }));
+  check("sound ui: created sticker carries the sound effects", /Sticker ready/.test(res.status) && res.info && Math.abs(res.info.duracion - 6) < 0.05 && /Cathedral/.test(res.info.efectosSonido.join()),
+    JSON.stringify({ status: res.status, dur: res.info && res.info.duracion, efectos: res.info && res.info.efectosSonido }));
+
+  // The video's own sound: no Trim or Loop tab, the speed follows the picture.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "clip.mp4"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "video", null, { timeout: 30000 });
+  await page.getByRole("button", { name: "Video", exact: true }).click();
+  await page.waitForTimeout(100);
+  const ownTabs = await snd.evaluate((el) => [...el.querySelectorAll(".stabs .tab")].filter((b) => b.style.display !== "none").map((b) => b.textContent));
+  check("sound ui: the video's own sound gets Speed, Pitch, Effects, Overlap and Volume", ownTabs.join() === "Speed,Pitch,Effects,Overlap,Volume", ownTabs.join());
+  check("sound ui: no page errors", !errors.length, errors.join(" | "));
+  await ctx.close();
+}
+
 // Effects editor in the panel: tabs, live preview, and the created sticker follows.
 async function effectsUiTests(browser, base) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -202,17 +361,17 @@ async function effectsUiTests(browser, base) {
   await page.evaluate(() => WAAS.ui.show());
   await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
   await page.waitForFunction(() => WAAS.ui._state.visual, null, { timeout: 30000 });
-  const tabs = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".tab")].filter((b) => b.style.display !== "none").map((b) => b.textContent));
+  const tabs = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".tabs:not(.stabs) .tab")].filter((b) => b.style.display !== "none").map((b) => b.textContent));
   check("effects ui: a photo gets Crop, Filters, Animate and Text tabs", tabs.join() === "Crop,Filters,Animate,Text", tabs.join());
 
-  await page.locator("#waas-root .tab", { hasText: "Filters" }).click();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Filters" }).click();
   await page.locator("#waas-root .tile", { hasText: "B&W" }).click();
-  await page.locator("#waas-root .tab", { hasText: "Animate" }).click();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Animate" }).click();
   await page.locator("#waas-root .chipb", { hasText: "Shake" }).click();
   await page.waitForTimeout(300);
   const pv = await page.evaluate(() => { const img = WAAS.ui._root.querySelector(".crop img"); return { filter: img.style.filter, transform: img.style.transform, summary: WAAS.ui._root.querySelector(".fxbar").textContent }; });
   check("effects ui: the square previews the filter and the motion", /grayscale\(1\)/.test(pv.filter) && /translate/.test(pv.transform) && /B&W · Shake/.test(pv.summary), JSON.stringify(pv));
-  await page.locator("#waas-root .tab", { hasText: "Text" }).click();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Text" }).click();
   await page.locator('#waas-root input[placeholder="Top text"]').fill("me when");
   await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
   await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
@@ -223,7 +382,7 @@ async function effectsUiTests(browser, base) {
   const res = await page.evaluate(() => ({ status: WAAS.ui._root.querySelector(".status").textContent, info: WAAS.ui._state.result && WAAS.ui._state.result.info }));
   check("effects ui: created sticker carries the effects", /Sticker ready/.test(res.status) && res.info && res.info.isAnimated && res.info.efectos.join() === "B&W,Shake,Text",
     JSON.stringify({ status: res.status, efectos: res.info && res.info.efectos, fps: res.info && res.info.fps, kb: res.info && Math.round(res.info.webpBytes / 1000) }));
-  await page.locator("#waas-root .tab", { hasText: "Filters" }).click();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Filters" }).click();
   await page.locator("#waas-root .tile", { hasText: "Invert" }).click();
   const stale = await page.evaluate(() => WAAS.ui._root.querySelector(".note").style.display !== "none");
   check("effects ui: changing an effect marks the sticker as out of date", stale);
@@ -234,9 +393,9 @@ async function effectsUiTests(browser, base) {
   await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 3));
   const reset = await page.evaluate(() => WAAS.ui._state.fx.filter);
   await page.getByRole("button", { name: "Video", exact: true }).click();
-  await page.locator("#waas-root .tab", { hasText: "Speed" }).click();
-  await page.locator("#waas-root .seg button", { hasText: "Boomerang" }).click();
-  await page.locator("#waas-root .seg button", { hasText: "2×" }).click();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Speed" }).click();
+  await page.locator("#waas-root section").first().locator(".seg button", { hasText: "Boomerang" }).click();
+  await page.locator("#waas-root section").first().locator(".seg button", { hasText: "2×" }).click();
   await page.waitForTimeout(200);
   const sum = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".muted")].map((e) => e.textContent).find((t) => /Sticker length/.test(t)));
   check("effects ui: new picture resets effects; 2× boomerang of a 2 s clip makes a 2 s sticker", reset === "none" && /Sticker length: 2\.00 s/.test(sum || ""), JSON.stringify({ reset, sum }));
@@ -457,13 +616,17 @@ async function uiTests(browser, base) {
     await page.waitForFunction(() => window.WAAS && WAAS.analyze);
     const caps = await page.evaluate(() => WAAS.capabilities());
     check("browser can encode WebP and Opus", caps.webpEncode === "image/webp" && caps.opus === true, JSON.stringify(caps));
-    await pipelineTests(page);
-    await effectsTests(page);
+    // ONLY=regexp runs just the matching groups (e.g. ONLY=sound).
+    const want = (n) => !process.env.ONLY || new RegExp(process.env.ONLY).test(n);
+    if (want("pipeline")) await pipelineTests(page);
+    if (want("effects")) await effectsTests(page);
+    if (want("soundfx")) await soundFxTests(page);
     await page.close();
-    await effectsUiTests(browser, base);
-    await uiTests(browser, base);
-    await featureTests(browser, base);
-    await staleFileTests(browser, base);
+    if (want("effectsui")) await effectsUiTests(browser, base);
+    if (want("soundui")) await soundUiTests(browser, base);
+    if (want("ui")) await uiTests(browser, base);
+    if (want("feature")) await featureTests(browser, base);
+    if (want("stale")) await staleFileTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

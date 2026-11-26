@@ -34,16 +34,28 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
      - plus any combination of Fade in, Fade out and Fade to B&W.
      - These also work on a still photo, which turns it into an animated sticker.
    - **Text:** classic meme captions at the top and bottom, in white with a black outline; long lines shrink to fit.
-   - **Speed** (videos and GIFs): ½× to 3×, and Forward, Reverse or Boomerang (plays forwards and then backwards). If you use the video's own sound, it follows the speed and direction.
+   - **Speed** (videos and GIFs): ½× to 3×, and Forward, Reverse or Boomerang (plays forwards and then backwards). If you use the video's own sound, it follows the speed and direction. GIFs preview at the chosen speed and direction.
+
+   ▶ under the square plays the sticker as it will be: the picture with its effects, looping, with the final sound.
 3. **Sound:**
    - *Video* uses the clip's own sound.
    - *File* lets you pick any audio, or a video to take its sound from.
    - *Record* uses the microphone.
    - *Search* finds meme sounds on [myinstants.com](https://www.myinstants.com) without downloading anything yourself: ▶ to listen, **Use** to pick one.
 
-   Trim the sound with the handles. **⟷ Match picture length** makes it exactly as long as the video clip or GIF, for a perfect loop.
+   **Sound effects** (tabs under the sound; ▶ next to them plays the processed sound, *Reset sound effects* undoes everything):
+   - **Trim:** drag the handles. **⟷ Match picture length** makes the sound exactly as long as the video clip or GIF.
+   - **Speed:** ½× to 3×; Forward, Reverse or Boomerang. *Keep the voice pitch* changes only the speed; without it, faster sounds higher and slower sounds deeper, like a tape.
+   - **Loop** (with a GIF or video):
+     - *Repeat* plays the sound again and again for the whole picture.
+     - *Perfect loop* also nudges the sound's speed (usually by a few %) so it fits a whole number of times into the picture, or the picture fits a whole number of times into it. The sound and the picture then line up exactly every time the sticker loops. The note under it says by how much and how many times.
+     - With *Off*, *If picture and sound have different lengths* decides: by default a short sound plays over the whole picture, and a longer sound makes the picture loop.
+   - **Pitch:** Demon, Deep, High or Chipmunk voice, without changing the length.
+   - **Effects:** Bass boosted, Deep fried, Phone call, Next room, Cathedral, Echo, Robot, Wobbly, 8-bit and Old record.
+   - **Overlap:** plays 2–8 copies of the sound on top of each other, each starting a little after the one before. The slider sets the time between copies (close together for a crowd, far apart for a canon). *Each copy higher* raises every copy a little more.
+   - **Volume:** Fade in, Fade out, and Louder (evens out and boosts quiet sounds without distorting).
 
-   *If picture and sound have different lengths* defaults to *Automatic*: a short sound plays over the whole picture, and a longer sound makes the picture loop.
+   With the video's own sound, its speed and direction follow the picture. Pitch, Effects, Overlap, Volume and *Keep the voice pitch* still apply.
 4. **Create:** the app picks the best size and frame rate that fit WhatsApp's 1 MB limit. Tap **Play with sound** to preview.
 5. **Send:**
    - **Send to open chat:** first open the chat in WhatsApp (close the panel with ×), then come back.
@@ -73,6 +85,7 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 | Android app: WhatsApp Web in a WebView presented as desktop Chrome; file picker, mic permission, share target, menu | `android/app/src/main/java/.../MainActivity.kt` |
 | Converter: video/GIF/image + audio → animated WebP (≤ 1 MB, WhatsApp EXIF with `sound-sha256`) + Ogg/Opus mono 48 kHz | `android/app/src/main/assets/waas/convert.js` |
 | Effects: filters, motions, fades, captions, speed and direction (shared by the live preview and the converter) | `android/app/src/main/assets/waas/effects.js` |
+| Sound effects: speed (pitch kept with WSOLA time-stretch), pitch, loop / perfect loop, overlapping copies, filters (Web Audio), fades, loudness | `android/app/src/main/assets/waas/audiofx.js` |
 | WhatsApp Web integration: upload the audio, send `stickerMessage` with `stickerAudio`, open Forward | `android/app/src/main/assets/waas/wa.js` |
 | Mobile panel | `android/app/src/main/assets/waas/ui.js` |
 | Start-up (page width, wait for WhatsApp) and log | `main.js`, `logger.js` |

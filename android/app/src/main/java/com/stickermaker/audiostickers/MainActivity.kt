@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         const val SOUNDS_MEDIA = "https://www.myinstants.com/media/sounds/"
         const val MAX_SOUND_BYTES = 15 * 1024 * 1024
         const val KEY_FAB_BOTTOM = "fabBottom"
-        val SCRIPT_FILES = listOf("logger.js", "effects.js", "convert.js", "wa.js", "ui.js", "main.js")
+        val SCRIPT_FILES = listOf("logger.js", "effects.js", "audiofx.js", "convert.js", "wa.js", "ui.js", "main.js")
     }
 
     private lateinit var web: WebView

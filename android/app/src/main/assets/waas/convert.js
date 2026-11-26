@@ -307,6 +307,32 @@
     }
   }
 
+  // Every frame of a GIF, scaled down to fit the preview, with its start time (s). For the panel's
+  // live preview, which plays the GIF at the chosen speed and direction. Kept under ~48 MB.
+  async function previewFrames(file, maxSide = 720) {
+    const info = await probeAnimation(file);
+    const n = info.frames;
+    const side = Math.max(48, Math.min(maxSide, Math.floor(Math.sqrt((48e6 / 4) / Math.max(1, n)))));
+    const k = Math.min(1, side / Math.max(info.width, info.height));
+    const w = Math.max(1, Math.round(info.width * k)), hh = Math.max(1, Math.round(info.height * k));
+    const dec = await openDecoder(file);
+    const frames = [];
+    try {
+      let t = 0;
+      for (let i = 0; i < n; i++) {
+        const { image } = await dec.decode({ frameIndex: i });
+        try { frames.push({ bmp: await createImageBitmap(image, { resizeWidth: w, resizeHeight: hh, resizeQuality: "medium" }), t }); } finally { image.close(); }
+        t += info.durs[i] / 1000;
+      }
+    } catch (e) {
+      frames.forEach((f) => f.bmp.close());
+      throw e;
+    } finally {
+      dec.close();
+    }
+    return { frames, duration: info.duration, width: w, height: hh };
+  }
+
   // Captura un GIF a fps fijo durante dur segundos (si dur supera al GIF, este se repite).
   async function captureAnimation(file, dur, fps, side, mode, onProgress, signal) {
     const t0 = performance.now();
@@ -624,37 +650,23 @@
     return { duration: d.duration, channels: d.numberOfChannels, peaks, peakMax: max };
   }
 
-  // tfx { speed, dir }: the sound is sped up / slowed down (pitch follows, like a record) and played
-  // backwards or forwards-then-backwards, to follow the picture when it uses the video's own sound.
-  async function extractAudio(file, start, dur, fadeMs = 0, tfx = null) {
-    const decoded = await decodeAudioFile(file);
-    if (decoded.duration < start + 0.05) throw new Error(`Audio is ${decoded.duration.toFixed(2)} s long and the clip starts at ${start.toFixed(2)} s`);
-    const speed = tfx && tfx.speed > 0 ? tfx.speed : 1;
-    const len = Math.max(1, Math.round((dur / speed) * SAMPLE_RATE));
-    const octx = new OfflineAudioContext(1, len, SAMPLE_RATE);
-    const src = octx.createBufferSource();
-    src.buffer = decoded;
-    src.playbackRate.value = speed;
-    src.connect(octx.destination); // mezcla a mono
-    if (speed === 1) src.start(0, start, dur); else src.start(0, start);
-    const rendered = await octx.startRendering();
-    let pcm = rendered.getChannelData(0);
-    if (tfx && tfx.dir === "reverse") pcm.reverse();
-    else if (tfx && tfx.dir === "boomerang") {
-      const both = new Float32Array(pcm.length * 2);
-      both.set(pcm);
-      both.set(pcm.slice().reverse(), pcm.length);
-      pcm = both;
-    }
-    // Fundido muy corto en los bordes: un corte a mitad de una onda suena como un "clic".
-    if (fadeMs > 0) {
-      const f = Math.min(Math.floor(pcm.length / 2), Math.round((fadeMs / 1000) * SAMPLE_RATE));
-      for (let i = 0; i < f; i++) { const g = i / f; pcm[i] *= g; pcm[pcm.length - 1 - i] *= g; }
-    }
+  // The sticker's sound, with its effects (see audiofx.js).
+  // A = { file, start, srcDur, dur, tfx, afx, plan }:
+  //   srcDur: length of the source clip (defaults to dur); tfx: { speed, dir } when it is the video's own
+  //   sound (it follows the picture); afx: sound effects; plan: WAAS.afx.plan() (worked out if missing).
+  // edgeMs: tiny fade where a separate sound is cut, so the cut does not click.
+  async function renderSound(A, edgeMs = 0) {
+    const decoded = await decodeAudioFile(A.file);
+    const srcLen = A.srcDur || A.dur;
+    if (decoded.duration < A.start + 0.05) throw new Error(`Audio is ${decoded.duration.toFixed(2)} s long and the clip starts at ${A.start.toFixed(2)} s`);
+    const afx = WAAS.afx.normalize(A.afx);
+    const pl = A.plan || WAAS.afx.plan({ srcLen, tfx: A.tfx || null, afx });
+    const pcm = await WAAS.afx.render(decoded, A.start, srcLen, pl, afx, { edgeMs });
     let peak = 0, sumsq = 0;
     for (let i = 0; i < pcm.length; i++) { const a = Math.abs(pcm[i]); if (a > peak) peak = a; sumsq += pcm[i] * pcm[i]; }
     const rms = Math.sqrt(sumsq / pcm.length);
-    log("info", "audio:pcm", { canalesOriginales: decoded.numberOfChannels, rateOriginal: decoded.sampleRate, duracionAudio: decoded.duration, muestras: pcm.length, pico: +peak.toFixed(4), rms: +rms.toFixed(4) });
+    log("info", "audio:pcm", { canalesOriginales: decoded.numberOfChannels, rateOriginal: decoded.sampleRate, duracionAudio: decoded.duration, muestras: pcm.length, pico: +peak.toFixed(4), rms: +rms.toFixed(4),
+      efectos: WAAS.afx.summary(afx, !!A.tfx, pl), velocidad: +pl.rate.toFixed(4), pasada: +pl.unit.toFixed(3), total: +pl.total.toFixed(3) });
     if (peak < 0.0005) log("warn", "audio:silencio", "El tramo elegido parece no tener sonido");
     return pcm;
   }
@@ -851,7 +863,7 @@
     let env = null;
     if (WAAS.fx.needsEnvelope(fx)) {
       try {
-        const pcm = await extractAudio(audio.file, audio.start, audio.srcDur || audio.dur, 0, audio.tfx);
+        const pcm = await renderSound(audio);
         env = envelope(pcm, frames.length, fps);
       } catch (e) { log("warn", "efectos:envolvente", String(e && e.message || e)); }
     }
@@ -1036,7 +1048,7 @@
     if ((bitrate / 8) * A.dur > 0.97 * MAX_AUDIO_BYTES) throw new Error(`At ${Math.round(A.dur)} s the audio exceeds 1 MB (WhatsApp limit). Max is about ${Math.floor((0.9 * MAX_AUDIO_BYTES * 8) / 12000 / 60)} minutes.`);
     prog("Extracting audio…", 0);
     // Un audio aparte se corta donde el usuario quiera: se suaviza el corte para evitar clics.
-    const pcm = await extractAudio(A.file, A.start, A.srcDur || A.dur, A.file !== an.visual.file ? 8 : 0, A.tfx);
+    const pcm = await renderSound(A, A.file !== an.visual.file ? 8 : 0);
     checkAbort(signal);
     prog("Encoding audio…", 0.05);
     const { packets, preSkip, config } = await encodeOpus(pcm, bitrate);
@@ -1052,7 +1064,8 @@
     const info = {
       tipo: an.visual.kind, ajuste: an.fit,
       duracion: dur, duracionAudio: A.dur, segundosAudio: Math.max(1, Math.round(A.dur)),
-      fps: an.animated ? w.fps : null, efectos: an.fx ? WAAS.fx.summary(an.fx, an.visual.kind) : [], calidad: w.q, lado: w.side, cuadros: w.frames, isAnimated: !still,
+      fps: an.animated ? w.fps : null, efectos: an.fx ? WAAS.fx.summary(an.fx, an.visual.kind) : [],
+      efectosSonido: WAAS.afx.summary(WAAS.afx.normalize(A.afx), !!A.tfx, A.plan), calidad: w.q, lado: w.side, cuadros: w.frames, isAnimated: !still,
       compensacionMs: syncMs, webpBytes: w.bytes.length, estimado: cell && cell.est,
       oggBytes: ogg.length, audioKbps: Math.round(bitrate / 1000), soundSha256: soundSha, paquete: exifMeta["sticker-pack-name"] || "", autor: exifMeta["sticker-pack-publisher"] || "",
       msTotal: Math.round(performance.now() - t0),
@@ -1108,5 +1121,8 @@
   WAAS.release = release;
   WAAS.limits = { SIDE, MAX_STICKER_BYTES, MAX_AUDIO_BYTES, SIDES, FPS_LIST };
   WAAS.drawCrop = drawFrame;
+  WAAS.renderSound = renderSound;
+  WAAS.soundEnvelope = envelope;
+  WAAS.gifPreviewFrames = previewFrames;
   WAAS._internals = { envelope, sameFrame, buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score };
 })();
