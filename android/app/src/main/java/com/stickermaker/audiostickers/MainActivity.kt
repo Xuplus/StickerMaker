@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         val LAYOUT_CHOICES = intArrayOf(600, 760, 980)
         val LAYOUT_LABELS = arrayOf("Narrow (600 px, bigger text)", "Medium (760 px)", "Wide (980 px, like a laptop)")
         const val DEFAULT_LAYOUT = 760
+        const val KEY_FAB_BOTTOM = "fabBottom"
         val SCRIPT_FILES = listOf("logger.js", "convert.js", "wa.js", "ui.js", "main.js")
     }
 
@@ -123,8 +124,11 @@ class MainActivity : ComponentActivity() {
             setOnLongClickListener { showMenu(); true }
         }
         val lp = FrameLayout.LayoutParams(size, size, Gravity.BOTTOM or Gravity.END)
-        lp.setMargins(0, 0, (16 * resources.displayMetrics.density).toInt(), (88 * resources.displayMetrics.density).toInt())
+        val dp = resources.displayMetrics.density
+        val savedBottom = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FAB_BOTTOM, (88 * dp).toInt())
+        lp.setMargins(0, 0, (16 * dp).toInt(), savedBottom)
         root.addView(fab, lp)
+        makeDraggable(fab, root)
         setContentView(root)
 
         // Edge-to-edge (targetSdk 35+): keep content clear of the system bars and the keyboard.
@@ -292,6 +296,43 @@ class MainActivity : ComponentActivity() {
 
         web.setDownloadListener { url, _, _, _, _ ->
             if (url.startsWith("http")) try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) { /* ignore */ }
+        }
+    }
+
+    /** Lets the floating button be dragged up and down (so it never hides WhatsApp's buttons). Taps still work. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun makeDraggable(v: View, parent: View) {
+        val slop = 12 * resources.displayMetrics.density
+        var downY = 0f
+        var startBottom = 0
+        var dragging = false
+        v.setOnTouchListener { view, ev ->
+            val lp = view.layoutParams as FrameLayout.LayoutParams
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downY = ev.rawY; startBottom = lp.bottomMargin; dragging = false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = ev.rawY - downY
+                    if (!dragging && kotlin.math.abs(dy) > slop) {
+                        dragging = true
+                        view.cancelLongPress()
+                    }
+                    if (dragging) {
+                        val max = parent.height - parent.paddingTop - parent.paddingBottom - view.height
+                        lp.bottomMargin = (startBottom - dy).toInt().coerceIn(0, maxOf(0, max))
+                        view.layoutParams = lp
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_FAB_BOTTOM, lp.bottomMargin).apply()
+                        dragging = false
+                        return@setOnTouchListener true // swallow the click after a drag
+                    }
+                }
+            }
+            false
         }
     }
 
