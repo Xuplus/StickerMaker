@@ -69,7 +69,10 @@ jobs:
           name: panel-test-output
           path: tools/test/out
 
+  # Informational and flaky (CI emulators sometimes crash or restart Play services while WhatsApp Web
+  # loads), so it only runs when started by hand from the Actions tab.
   smoke-emulator:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25

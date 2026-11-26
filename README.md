@@ -67,7 +67,7 @@ The scripts are injected into `web.whatsapp.com` before the page's own scripts r
 Every push runs `.github/workflows/android.yml`, which:
 - builds the signed APK and publishes it as the `app-latest` release;
 - runs the converter and panel tests (`tools/test/run-tests.js`, headless Chromium);
-- runs a smoke test on an Android emulator (`tools/ci/smoke.sh`).
+- can also run an Android emulator smoke test (`tools/ci/smoke.sh`). It only runs when started by hand, because CI emulators are flaky with WhatsApp Web.
 
 Locally: `cd android && ./gradlew assembleRelease`, and `node tools/test/run-tests.js`. The tests need Playwright, ffmpeg and Pillow.
 
