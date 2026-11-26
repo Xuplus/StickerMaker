@@ -72,6 +72,29 @@
   .result { text-align: center; margin-top: 12px; }
   .stack > * + * { margin-top: 10px; }
   .note { color: var(--warn); font-size: 13px; }
+  .crop { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1 / 1; margin: 12px auto 6px; overflow: hidden; border-radius: 14px;
+          touch-action: none; user-select: none; background: repeating-conic-gradient(#c8c8c8 0 25%, #eee 0 50%) 50% / 20px 20px;
+          box-shadow: inset 0 0 0 2px var(--accent); }
+  .crop > video, .crop > img { position: absolute; display: block; max-width: none; max-height: none; border-radius: 0; background: transparent; pointer-events: none; }
+  .crop .grid { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s;
+          background:
+            linear-gradient(to right, transparent calc(33.333% - 1px), rgba(255,255,255,.85) calc(33.333% - 1px), rgba(255,255,255,.85) 33.333%, transparent 33.333%, transparent calc(66.666% - 1px), rgba(255,255,255,.85) calc(66.666% - 1px), rgba(255,255,255,.85) 66.666%, transparent 66.666%),
+            linear-gradient(to bottom, transparent calc(33.333% - 1px), rgba(255,255,255,.85) calc(33.333% - 1px), rgba(255,255,255,.85) 33.333%, transparent 33.333%, transparent calc(66.666% - 1px), rgba(255,255,255,.85) calc(66.666% - 1px), rgba(255,255,255,.85) 66.666%, transparent 66.666%); }
+  .crop.active .grid { opacity: 1; }
+  .crop .hint { position: absolute; left: 10px; right: 10px; bottom: 10px; text-align: center; font-size: 12px; color: #fff; background: rgba(0,0,0,.5);
+          border-radius: 10px; padding: 5px 8px; pointer-events: none; transition: opacity .4s; }
+  .crop .zoom { position: absolute; top: 8px; right: 8px; font-size: 12px; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 2px 8px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+  .crop.active .zoom { opacity: 1; }
+  .nowrap { flex-wrap: nowrap; }
+  input[type=search] { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
+  .results { margin-top: 8px; max-height: 320px; overflow-y: auto; border-radius: 10px; }
+  .res { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  .res.sel { background: var(--sel); border-radius: 10px; }
+  .res .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .res .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .res .play { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 15px; flex: none; }
+  .res .use { padding: 8px 14px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-weight: 600; flex: none; }
+  .ok { color: var(--accent); }
   footer.foot { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 0; }
   .link { border: none; background: none; color: var(--accent); font-size: 14px; padding: 8px 0; }
   `;
@@ -155,8 +178,7 @@
       videoAudio: null,    // probeAudio() of the video, or null if it has no sound
       audioMode: null,     // "own" | "file" | "mic"
       audioFile: null,     // File for "file" and "mic"
-      mode: store.get("waas-framing", "ajustar"),
-      fit: "repetir",
+      fit: "auto",
       result: null,
       resultKey: null,
       urls: [],
@@ -331,9 +353,19 @@
         changed();
         drawWave();
       };
+      // Sets the clip exactly (used by "Match picture length").
+      const setRange = (s, e) => {
+        if (!t.dur) return;
+        t.start = Math.max(0, Math.min(s, t.dur - MIN_LEN));
+        t.end = Math.min(t.dur, Math.max(e, t.start + MIN_LEN));
+        changed();
+        stop();
+        seekTo(t.start);
+      };
       layout();
       return {
-        el, media, load, clear, stop, drawWave,
+        el, media, load, clear, stop, drawWave, setRange,
+        get dur() { return t.dur; },
         onChange: (fn) => listeners.add(fn),
         setMuted: (m) => { media.muted = m; },
         get loaded() { return t.dur > 0; },
@@ -344,18 +376,21 @@
       };
     }
 
-    // ---------------------------------------------------------------- 1. picture
+    // ---------------------------------------------------------------- 1. picture + crop
     const picInput = h("input", { type: "file", accept: "image/*,video/*", style: "display:none" });
     const picBtn = h("button", { class: "big", textContent: "Choose photo, GIF or video" });
     const picInfo = h("div", { class: "muted", style: "margin-top:8px" });
-    const picImg = h("img", { class: "preview", alt: "picture", style: "display:none;margin-top:12px" });
+    const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
     const vTrim = makeTrimmer("video");
-    const vWrap = h("div", { style: "display:none;margin-top:12px" }, vTrim.el);
-    const fitBtn = h("button", { textContent: "Fit (keep all)" });
-    const cropBtn = h("button", { textContent: "Crop to square" });
-    const framing = h("div", { style: "display:none" }, h("label", { class: "f" }, "Framing"), h("div", { class: "seg" }, fitBtn, cropBtn));
-    fitBtn.addEventListener("click", () => { S.mode = "ajustar"; store.set("waas-framing", S.mode); refresh(); });
-    cropBtn.addEventListener("click", () => { S.mode = "recortar"; store.set("waas-framing", S.mode); refresh(); });
+    const cropGrid = h("div", { class: "grid" });
+    const cropZoom = h("div", { class: "zoom" });
+    const cropHint = h("div", { class: "hint" }, "Pinch to zoom · drag to move · double-tap: fit / fill");
+    // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
+    const cropBox = h("div", { class: "crop" }, picImg, vTrim.media, cropGrid, cropZoom, cropHint);
+    const vWrap = h("div", { style: "display:none" }, vTrim.el);
+    const fitBtn = h("button", { textContent: "Fit whole picture" });
+    const fillBtn = h("button", { textContent: "Fill the square" });
+    const framing = h("div", { style: "display:none" }, cropBox, h("div", { class: "seg", style: "margin-top:8px" }, fitBtn, fillBtn));
     picBtn.addEventListener("click", () => picInput.click());
     picInput.addEventListener("change", () => {
       const f = picInput.files && picInput.files[0];
@@ -363,13 +398,125 @@
       if (f) setVisual(f);
     });
     vTrim.onChange(refresh);
-    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture"), picBtn, picInfo, picImg, vWrap, framing, picInput);
+    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture"), picBtn, picInfo, framing, vWrap, picInput);
+
+    // Crop = { z, cx, cy }: zoom relative to "fit", and the picture point (0..1) at the centre of the sticker.
+    const srcDims = () => {
+      const i = S.visual && S.visual.info;
+      return i && i.width && i.height ? { w: i.width, h: i.height } : null;
+    };
+    const FIT = () => ({ z: 1, cx: 0.5, cy: 0.5 });
+    const FILL = () => { const d = srcDims(); return { z: d ? Math.max(d.w, d.h) / Math.min(d.w, d.h) : 1, cx: 0.5, cy: 0.5 }; };
+    const sameCrop = (a, b) => Math.abs(a.z - b.z) < 0.01 && Math.abs(a.cx - b.cx) < 0.005 && Math.abs(a.cy - b.cy) < 0.005;
+    const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+    S.crop = FIT();
+
+    function applyCrop() {
+      const d = srcDims();
+      const B = cropBox.clientWidth;
+      if (!d || !B) return;
+      const base = Math.min(B / d.w, B / d.h) * S.crop.z;
+      const w = d.w * base, hh = d.h * base;
+      const el = S.visual.kind === "video" ? vTrim.media : picImg;
+      el.style.width = w + "px";
+      el.style.height = hh + "px";
+      el.style.left = B / 2 - S.crop.cx * w + "px";
+      el.style.top = B / 2 - S.crop.cy * hh + "px";
+      cropZoom.textContent = Math.round(S.crop.z * 100) + "%";
+    }
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(applyCrop).observe(cropBox);
+    const setCrop = (c, remember) => {
+      S.crop = c;
+      if (remember) store.set("waas-framing", remember);
+      applyCrop();
+      refresh();
+    };
+    fitBtn.addEventListener("click", () => setCrop(FIT(), "ajustar"));
+    fillBtn.addEventListener("click", () => setCrop(FILL(), "recortar"));
+
+    // Gestures: one finger pans, two fingers pinch-zoom around their midpoint, double-tap toggles fit/fill,
+    // mouse wheel zooms (desktop). The picture point under the fingers stays under the fingers.
+    const ptrs = new Map();
+    let gest = null, lastTap = 0, refreshTimer = 0;
+    const localPt = (ev) => {
+      const r = cropBox.getBoundingClientRect();
+      const k = r.width / (cropBox.clientWidth || r.width) || 1;
+      return { x: (ev.clientX - r.left) / k, y: (ev.clientY - r.top) / k };
+    };
+    const centroid = (pts) => ({ x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length });
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const beginGesture = () => {
+      const pts = [...ptrs.values()];
+      if (!pts.length) { gest = null; return; }
+      const c = centroid(pts);
+      gest = { crop: { ...S.crop }, c, d: pts.length > 1 ? dist(pts[0], pts[1]) : 0, n: pts.length, t0: gest && gest.t0 || performance.now(), start: gest && gest.start || c, moved: gest ? gest.moved : 0 };
+    };
+    // Moves/zooms so that the picture point that was under `from` (at gesture start) ends up under `to`.
+    const transformTo = (base, from, to, z) => {
+      const d = srcDims();
+      const B = cropBox.clientWidth;
+      if (!d || !B) return base;
+      const unit = Math.min(B / d.w, B / d.h);
+      const w0 = d.w * unit * base.z, h0 = d.h * unit * base.z;
+      const zz = clamp(z, 0.2, 12);
+      const w1 = d.w * unit * zz, h1 = d.h * unit * zz;
+      const px = base.cx + (from.x - B / 2) / w0, py = base.cy + (from.y - B / 2) / h0;
+      return { z: zz, cx: clamp(px - (to.x - B / 2) / w1, 0, 1), cy: clamp(py - (to.y - B / 2) / h1, 0, 1) };
+    };
+    const softRefresh = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 120); };
+    const hideHint = () => { if (cropHint.style.opacity !== "0") { cropHint.style.opacity = "0"; store.set("waas-crop-hint", 1); } };
+    if (store.get("waas-crop-hint", 0)) cropHint.style.opacity = "0";
+    cropBox.addEventListener("pointerdown", (ev) => {
+      if (!S.visual || G.busy) return;
+      try { cropBox.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      ptrs.set(ev.pointerId, localPt(ev));
+      beginGesture();
+      cropBox.classList.add("active");
+      ev.preventDefault();
+    });
+    cropBox.addEventListener("pointermove", (ev) => {
+      if (!ptrs.has(ev.pointerId) || !gest) return;
+      ptrs.set(ev.pointerId, localPt(ev));
+      const pts = [...ptrs.values()];
+      const c = centroid(pts);
+      const z = gest.n > 1 && pts.length > 1 && gest.d > 0 ? gest.crop.z * (dist(pts[0], pts[1]) / gest.d) : gest.crop.z;
+      S.crop = transformTo(gest.crop, gest.c, c, z);
+      gest.moved = Math.max(gest.moved, dist(c, gest.start));
+      if (gest.moved > 6) hideHint();
+      applyCrop();
+      softRefresh();
+    });
+    const endPtr = (ev) => {
+      if (!ptrs.has(ev.pointerId)) return;
+      ptrs.delete(ev.pointerId);
+      if (ptrs.size) { beginGesture(); return; }
+      const g = gest;
+      gest = null;
+      cropBox.classList.remove("active");
+      if (g && g.n === 1 && g.moved < 8 && performance.now() - g.t0 < 300) {
+        const now = performance.now();
+        if (now - lastTap < 350) { lastTap = 0; hideHint(); setCrop(sameCrop(S.crop, FIT()) ? FILL() : FIT()); return; }
+        lastTap = now;
+      }
+      refresh();
+    };
+    cropBox.addEventListener("pointerup", endPtr);
+    cropBox.addEventListener("pointercancel", endPtr);
+    cropBox.addEventListener("wheel", (ev) => {
+      if (!S.visual || G.busy) return;
+      ev.preventDefault();
+      const p = localPt(ev);
+      S.crop = transformTo(S.crop, p, p, S.crop.z * Math.exp(-ev.deltaY * 0.0015));
+      hideHint();
+      applyCrop();
+      softRefresh();
+    }, { passive: false });
 
     async function setVisual(file) {
       await run("picture", async () => {
         picInfo.textContent = "Reading " + file.name + "…";
         S.visual = null; S.videoAudio = null;
-        picImg.style.display = "none"; vWrap.style.display = "none";
+        picImg.style.display = "none"; vWrap.style.display = "none"; vTrim.media.style.display = "none";
         vTrim.clear();
         try {
           if (isVideoFile(file)) {
@@ -378,6 +525,7 @@
             S.visual = { kind: "video", file, info };
             vTrim.load(file, { duration: info.duration, offset: info.offset });
             vWrap.style.display = "";
+            vTrim.media.style.display = "";
             let a = null;
             try { a = await WAAS.probeAudio(file); } catch (e) { log("info", "ui:video-without-audio", e); }
             S.videoAudio = a && a.peakMax > 0.0005 ? a : null;
@@ -393,6 +541,8 @@
             picImg.style.display = "";
             picInfo.textContent = `${file.name} · ${info.width}×${info.height}` + (anim ? ` · animated ${fmtT(anim.duration)}` : "");
           }
+          S.crop = store.get("waas-framing", "ajustar") === "recortar" ? FILL() : FIT();
+          requestAnimationFrame(applyCrop);
           // Sensible sound default for the new picture.
           // Keep a sound the user already chose; otherwise use the video's own sound when it has one.
           if (S.visual.kind === "video" && S.videoAudio && S.audioMode !== "file" && S.audioMode !== "mic") S.audioMode = "own";
@@ -408,28 +558,40 @@
     }
 
     // ---------------------------------------------------------------- 2. sound
-    const ownBtn = h("button", { textContent: "Video's sound" });
-    const fileBtn = h("button", { textContent: "Audio file" });
+    const ownBtn = h("button", { textContent: "Video" });
+    const fileBtn = h("button", { textContent: "File" });
     const micBtn = h("button", { textContent: "Record" });
+    const webBtn = h("button", { textContent: "Search" });
     const audInput = h("input", { type: "file", accept: "audio/*,video/*", style: "display:none" });
     const audPick = h("button", { class: "big alt", textContent: "Choose audio or video file" });
     const audInfo = h("div", { class: "muted", style: "margin-top:8px" });
     const aTrim = makeTrimmer("audio");
-    const aWrap = h("div", { style: "display:none" }, aTrim.el);
+    const matchBtn = h("button", { class: "btn" });
+    const matchInfo = h("span", { class: "muted grow" });
+    const aWrap = h("div", { style: "display:none" }, aTrim.el, h("div", { class: "row" }, matchBtn, matchInfo));
     const recBtn = h("button", { class: "rec", textContent: "REC" });
     const recInfo = h("div", { class: "muted" }, "Tap to start recording. Tap again to stop.");
     const recBox = h("div", { class: "row", style: "display:none;gap:14px" }, recBtn, h("div", { class: "grow" }, recInfo));
     const fitSel = h("select", null,
-      h("option", { value: "repetir", textContent: "Loop the picture until the sound ends" }),
+      h("option", { value: "auto", textContent: "Automatic (never cut the picture short)" }),
+      h("option", { value: "repetir", textContent: "Sticker as long as the sound (picture loops or is cut)" }),
       h("option", { value: "congelar", textContent: "Hold the last frame until the sound ends" }),
       h("option", { value: "independiente", textContent: "Keep each one's own length" }));
     fitSel.addEventListener("change", () => { S.fit = fitSel.value; refresh(); });
     const fitWrap = h("div", { style: "display:none" }, h("label", { class: "f" }, "If picture and sound have different lengths"), fitSel);
+    const qInput = h("input", { type: "search", placeholder: "Meme sounds: bruh, vine boom…", enterKeyHint: "search" });
+    const qBtn = h("button", { class: "btn on", textContent: "Search" });
+    const searchInfo = h("div", { class: "muted", style: "margin-top:6px" });
+    const results = h("div", { class: "results" });
+    const moreBtn = h("button", { class: "btn", textContent: "More results", style: "display:none;margin-top:8px" });
+    const searchBox = h("div", { style: "display:none" },
+      h("div", { class: "row nowrap", style: "margin-top:0" }, qInput, qBtn), searchInfo, results, moreBtn,
+      h("div", { class: "muted", style: "margin-top:8px" }, "Sounds from myinstants.com (community uploads). Tap ▶ to listen, «Use» to add it."));
     const soundSummary = h("div", { class: "muted", style: "margin-top:10px" });
     const ownNote = h("div", { class: "muted", style: "display:none;margin-top:8px" }, "The sticker uses the clip you chose above, with its sound.");
     const soundSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "2"), "Sound"),
-      h("div", { class: "seg" }, ownBtn, fileBtn, micBtn),
-      h("div", { style: "margin-top:12px" }, ownNote, h("div", { class: "fileui" }, audPick, audInfo, aWrap), recBox),
+      h("div", { class: "seg" }, ownBtn, fileBtn, micBtn, webBtn),
+      h("div", { style: "margin-top:12px" }, ownNote, searchBox, h("div", { class: "fileui" }, audPick, audInfo, aWrap), recBox),
       fitWrap, soundSummary, audInput);
 
     const setMode = (m) => {
@@ -442,6 +604,7 @@
     ownBtn.addEventListener("click", () => setMode("own"));
     fileBtn.addEventListener("click", () => setMode("file"));
     micBtn.addEventListener("click", () => setMode("mic"));
+    webBtn.addEventListener("click", () => { setMode("search"); if (!SR.loaded && !SR.loading) runSearch(""); });
     audPick.addEventListener("click", () => audInput.click());
     audInput.addEventListener("change", () => {
       const f = audInput.files && audInput.files[0];
@@ -449,6 +612,134 @@
       if (f) setAudioFile(f, "file");
     });
     aTrim.onChange(refresh);
+
+    // "Match picture length": the sound clip becomes exactly as long as the picture (video clip or GIF),
+    // starting where it starts now (or earlier if the sound ends too soon).
+    const pictureLen = () => {
+      const v = S.visual;
+      if (!v) return 0;
+      if (v.kind === "video") return vTrim.len;
+      if (v.kind === "gif") return v.info.duration || 0;
+      return 0;
+    };
+    matchBtn.addEventListener("click", () => {
+      const L = pictureLen();
+      if (!L || !aTrim.loaded) return;
+      if (aTrim.dur - aTrim.start >= L - 1e-3) aTrim.setRange(aTrim.start, aTrim.start + L);
+      else if (aTrim.dur >= L) aTrim.setRange(aTrim.dur - L, aTrim.dur);
+      else aTrim.setRange(0, aTrim.dur);
+      log("info", "ui:match-length", { picture: +L.toFixed(3), sound: +aTrim.len.toFixed(3) });
+      refresh();
+    });
+
+    // ---------------------------------------------------------------- online meme sounds (MyInstants)
+    // The page cannot call myinstants.com itself (no CORS, WhatsApp's CSP): the Android app does the
+    // requests and answers asynchronously through WAAS.net._done().
+    const NET = (WAAS.net = WAAS.net || { n: 0, pending: new Map() });
+    NET._done = (id, ok, payload) => {
+      const p = NET.pending.get(id);
+      if (!p) return;
+      NET.pending.delete(id);
+      clearTimeout(p.timer);
+      if (ok) p.resolve(payload); else p.reject(new Error(payload || "Network error"));
+    };
+    const netCall = (method, url, timeoutMs = 30000) => new Promise((resolve, reject) => {
+      const A = bridge();
+      if (!A || typeof A[method] !== "function") return reject(new Error("Online sounds only work inside the Android app"));
+      const id = "n" + ++NET.n;
+      const timer = setTimeout(() => { NET.pending.delete(id); reject(new Error("No answer from the server")); }, timeoutMs);
+      NET.pending.set(id, { resolve, reject, timer });
+      try { A[method](id, url); } catch (e) { clearTimeout(timer); NET.pending.delete(id); reject(e); }
+    });
+    const API = "https://www.myinstants.com/api/v1/instants/";
+    const SR = { q: "", page: 0, next: false, loading: false, loaded: false, items: [], selected: null, files: new Map(), playing: null };
+    const preview = h("audio", { preload: "auto" });
+    preview.addEventListener("ended", () => { if (SR.playing) { SR.playing.textContent = "▶"; SR.playing = null; } });
+
+    async function soundFile(item) {
+      if (SR.files.has(item.sound)) return SR.files.get(item.sound);
+      const info = JSON.parse(await netCall("soundDownload", item.sound, 60000));
+      const r = await fetch(info.url);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const blob = await r.blob();
+      const name = (String(item.name || "sound").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60) || "sound") + ".mp3";
+      const f = new File([blob], name, { type: info.type || blob.type || "audio/mpeg" });
+      SR.files.set(item.sound, f);
+      return f;
+    }
+
+    function renderResult(item) {
+      const play = h("button", { class: "play", textContent: "▶", title: "Listen" });
+      const use = h("button", { class: "use", textContent: "Use" });
+      const row = h("div", { class: "res" + (SR.selected === item.sound ? " sel" : "") },
+        h("span", { class: "dot", style: "background:#" + (/^[0-9a-f]{6}$/i.test(item.color || "") ? item.color : "00a884") }),
+        play, h("span", { class: "name", textContent: item.name || "(no name)" }), use);
+      play.addEventListener("click", async () => {
+        if (SR.playing === play) { preview.pause(); play.textContent = "▶"; SR.playing = null; return; }
+        if (SR.playing) SR.playing.textContent = "▶";
+        SR.playing = play;
+        play.textContent = "…";
+        try {
+          const f = await soundFile(item);
+          if (SR.playing !== play) return;
+          if (preview._url) URL.revokeObjectURL(preview._url);
+          preview._url = URL.createObjectURL(f);
+          preview.src = preview._url;
+          await preview.play();
+          play.textContent = "■";
+        } catch (e) {
+          play.textContent = "▶";
+          SR.playing = null;
+          searchInfo.textContent = "Could not play it: " + e.message;
+        }
+      });
+      use.addEventListener("click", async () => {
+        use.disabled = true;
+        use.textContent = "…";
+        try {
+          preview.pause();
+          const f = await soundFile(item);
+          SR.selected = item.sound;
+          results.querySelectorAll(".res.sel").forEach((x) => x.classList.remove("sel"));
+          row.classList.add("sel");
+          await setAudioFile(f, "search");
+        } catch (e) {
+          searchInfo.textContent = "Could not get it: " + e.message;
+        }
+        use.disabled = false;
+        use.textContent = "Use";
+      });
+      return row;
+    }
+
+    async function runSearch(q, more) {
+      if (SR.loading) return;
+      SR.loading = true;
+      if (!more) { SR.q = q; SR.page = 0; SR.items = []; results.textContent = ""; }
+      searchInfo.textContent = more ? "Loading more…" : q ? `Searching «${q}»…` : "Loading popular sounds…";
+      moreBtn.style.display = "none";
+      try {
+        const page = SR.page + 1;
+        const url = API + "?format=json&page=" + page + (SR.q ? "&name=" + encodeURIComponent(SR.q) : "");
+        const data = JSON.parse(await netCall("soundsApi", url));
+        const items = (data.results || []).filter((r) => r && typeof r.sound === "string" && r.sound.startsWith("https://www.myinstants.com/media/sounds/"));
+        SR.page = page;
+        SR.next = !!data.next;
+        SR.items.push(...items);
+        items.forEach((it) => results.append(renderResult(it)));
+        SR.loaded = true;
+        searchInfo.textContent = SR.items.length ? (SR.q ? `${data.count || SR.items.length} results for «${SR.q}»` : "Popular sounds") : `Nothing found for «${SR.q}»`;
+        moreBtn.style.display = SR.next ? "" : "none";
+        log("info", "ui:sound-search", { q: SR.q, page, results: items.length });
+      } catch (e) {
+        searchInfo.textContent = "Search failed: " + e.message;
+        log("warn", "ui:sound-search-error", e);
+      }
+      SR.loading = false;
+    }
+    qBtn.addEventListener("click", () => { qInput.blur(); runSearch(qInput.value.trim()); });
+    qInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); qInput.blur(); runSearch(qInput.value.trim()); } });
+    moreBtn.addEventListener("click", () => runSearch(SR.q, true));
 
     async function setAudioFile(file, from) {
       await run("audio", async () => {
@@ -458,7 +749,7 @@
           S.audioFile = file;
           S.audioFileFrom = from;
           S.audioMode = from;
-          aTrim.load(file, { duration: a.duration, peaks: a.peaks, peakMax: a.peakMax, len: from === "mic" ? a.duration : DEFAULT_LEN });
+          aTrim.load(file, { duration: a.duration, peaks: a.peaks, peakMax: a.peakMax, len: from === "file" ? DEFAULT_LEN : Math.min(a.duration, 30) });
           audInfo.textContent = `${file.name} · ${fmtT(a.duration)}${a.peakMax < 0.001 ? " · seems silent" : ""}`;
           vTrim.setMuted(true);
           log("info", "ui:audio", { from, type: file.type, bytes: file.size, duration: a.duration, peak: +a.peakMax.toFixed(4) });
@@ -530,14 +821,17 @@
       if (S.audioMode === "own") {
         if (v.kind !== "video" || !S.videoAudio) return { missing: "This picture has no sound: choose an audio file or record." };
         audio = { file: v.file, start: vTrim.start, dur: vTrim.len };
-      } else if ((S.audioMode === "file" || S.audioMode === "mic") && S.audioFile && aTrim.loaded && S.audioFileFrom === S.audioMode) {
+      } else if ((S.audioMode === "file" || S.audioMode === "mic" || S.audioMode === "search") && S.audioFile && aTrim.loaded && S.audioFileFrom === S.audioMode) {
         audio = { file: S.audioFile, start: aTrim.start, dur: aTrim.len };
       } else if (S.audioMode === "mic" && R.mr) {
         return { missing: "Stop the recording first." };
       } else {
-        return { missing: S.audioMode === "mic" ? "Record some sound." : "Choose an audio file." };
+        return { missing: S.audioMode === "mic" ? "Record some sound." : S.audioMode === "search" ? "Pick a sound from the list («Use»)." : "Choose an audio file." };
       }
-      const fitMode = S.audioMode === "own" ? "repetir" : S.fit;
+      // Automatic: a sound shorter than the picture plays over the whole picture (never cut the picture short);
+      // a longer sound makes the picture loop until the sound ends.
+      let fitMode = S.audioMode === "own" ? "repetir" : S.fit;
+      if (fitMode === "auto") fitMode = visual.kind !== "image" && audio.dur < visual.dur - 0.05 ? "independiente" : "repetir";
       return { visual, audio, fit: fitMode };
     }
     const fileId = (x) => (x ? x.name + "|" + x.size + "|" + x.lastModified : "");
@@ -545,7 +839,8 @@
       const p = params();
       if (p.missing) return null;
       return JSON.stringify([p.visual.kind, fileId(p.visual.file), +p.visual.start.toFixed(3), +p.visual.dur.toFixed(3),
-        fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.dur.toFixed(3), p.fit, S.mode]);
+        fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.dur.toFixed(3), p.fit,
+        +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3)]);
     }
     function stickerLength(p) {
       if (p.visual.kind === "image" || p.fit !== "independiente") return p.audio.dur;
@@ -597,7 +892,7 @@
       try {
         const res = await run("create", async (signal) => {
           setStatus("Reading frames…", 0.01);
-          const an = await WAAS.analyze({ ...p, mode: S.mode, captureMethod: accurateChk.checked ? "saltos" : "reproduccion", signal, onProgress: (txt, f) => setStatus(txt, 0.02 + f * 0.48) });
+          const an = await WAAS.analyze({ ...p, mode: { ...S.crop }, captureMethod: accurateChk.checked ? "saltos" : "reproduccion", signal, onProgress: (txt, f) => setStatus(txt, 0.02 + f * 0.48) });
           try {
             if (!an.auto) throw new Error("This clip does not fit WhatsApp's 1 MB limit even at the lowest quality. Make it shorter.");
             return await WAAS.create(an, {
@@ -721,9 +1016,9 @@
       picBtn.disabled = busy;
       picBtn.textContent = v ? "Change picture" : "Choose photo, GIF or video";
       framing.style.display = v ? "" : "none";
-      fitBtn.classList.toggle("on", S.mode === "ajustar");
-      cropBtn.classList.toggle("on", S.mode === "recortar");
-      fitBtn.disabled = cropBtn.disabled = busy;
+      fitBtn.classList.toggle("on", !!v && sameCrop(S.crop, FIT()));
+      fillBtn.classList.toggle("on", !!v && sameCrop(S.crop, FILL()));
+      fitBtn.disabled = fillBtn.disabled = busy;
 
       soundSection.classList.toggle("off", !v);
       const ownOk = !!(v && v.kind === "video" && S.videoAudio);
@@ -733,9 +1028,19 @@
       ownBtn.classList.toggle("on", S.audioMode === "own");
       fileBtn.classList.toggle("on", S.audioMode === "file");
       micBtn.classList.toggle("on", S.audioMode === "mic");
+      webBtn.classList.toggle("on", S.audioMode === "search");
+      webBtn.disabled = busy;
+      searchBox.style.display = S.audioMode === "search" ? "" : "none";
       ownNote.style.display = S.audioMode === "own" ? "" : "none";
-      const showTrim = (S.audioMode === "file" || S.audioMode === "mic") && S.audioFile && S.audioFileFrom === S.audioMode;
-      root.querySelector(".fileui").style.display = S.audioMode === "file" || (S.audioMode === "mic" && showTrim) ? "" : "none";
+      const showTrim = (S.audioMode === "file" || S.audioMode === "mic" || S.audioMode === "search") && S.audioFile && S.audioFileFrom === S.audioMode;
+      root.querySelector(".fileui").style.display = S.audioMode === "file" || showTrim ? "" : "none";
+      const L = pictureLen();
+      matchBtn.parentNode.style.display = showTrim && L > 0 ? "" : "none";
+      matchBtn.textContent = "⟷ Match picture length (" + fmtT(L) + ")";
+      matchBtn.disabled = busy;
+      const matched = showTrim && L > 0 && Math.abs(aTrim.len - L) < 0.02;
+      matchInfo.textContent = matched ? "✓ Same length" : showTrim && aTrim.dur < L - 0.02 ? `Sound is only ${fmtT(aTrim.dur)}` : "";
+      matchInfo.className = "grow " + (matched ? "ok" : "muted");
       audPick.style.display = S.audioMode === "file" ? "" : "none";
       audInfo.style.display = showTrim || S.audioMode === "file" ? "" : "none";
       if (!showTrim && aWrap.style.display !== "none") aTrim.stop();
@@ -839,6 +1144,8 @@
       get visible() { return visible; },
       _state: S,
       _root: root,
+      _vTrim: vTrim,
+      _aTrim: aTrim,
     };
     refresh();
     log("info", "ui:mounted", { scale: host.style.zoom });

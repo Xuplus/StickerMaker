@@ -98,9 +98,19 @@
   const srcW = (s) => s.videoWidth || s.displayWidth || s.width;
   const srcH = (s) => s.videoHeight || s.displayHeight || s.height;
 
+  // mode: "ajustar" (fit), "recortar" (fill) or a free crop { z, cx, cy }:
+  //   z  = zoom relative to "fit" (1 = whole picture visible, larger = closer);
+  //   cx, cy = point of the picture (0..1) that lands at the centre of the sticker.
   function drawFrame(ctx, v, mode, side) {
     const vw = srcW(v), vh = srcH(v);
     ctx.clearRect(0, 0, side, side);
+    if (mode && typeof mode === "object") {
+      const s = Math.min(side / vw, side / vh) * (mode.z > 0 ? mode.z : 1);
+      const w = vw * s, h = vh * s;
+      const cx = Number.isFinite(mode.cx) ? mode.cx : 0.5, cy = Number.isFinite(mode.cy) ? mode.cy : 0.5;
+      ctx.drawImage(v, side / 2 - cx * w, side / 2 - cy * h, w, h);
+      return;
+    }
     const s = mode === "recortar" ? Math.max(side / vw, side / vh) : Math.min(side / vw, side / vh);
     const w = vw * s, h = vh * s;
     ctx.drawImage(v, (side - w) / 2, (side - h) / 2, w, h);

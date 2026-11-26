@@ -48,7 +48,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * WhatsApp Web inside a WebView (presented as desktop Chrome) plus an injected "Audio sticker"
@@ -65,6 +69,10 @@ class MainActivity : ComponentActivity() {
         val LAYOUT_CHOICES = intArrayOf(600, 760, 980)
         val LAYOUT_LABELS = arrayOf("Narrow (600 px, bigger text)", "Medium (760 px)", "Wide (980 px, like a laptop)")
         const val DEFAULT_LAYOUT = 760
+        // Online meme sounds (MyInstants public API). The bridge only fetches from these prefixes.
+        const val SOUNDS_API = "https://www.myinstants.com/api/v1/instants/"
+        const val SOUNDS_MEDIA = "https://www.myinstants.com/media/sounds/"
+        const val MAX_SOUND_BYTES = 15 * 1024 * 1024
         const val KEY_FAB_BOTTOM = "fabBottom"
         val SCRIPT_FILES = listOf("logger.js", "convert.js", "wa.js", "ui.js", "main.js")
     }
@@ -74,6 +82,8 @@ class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
     private val sharedUris = ConcurrentHashMap<String, Uri>()
+    private val sharedTypes = ConcurrentHashMap<String, String>()
+    private val net = Executors.newFixedThreadPool(3)
     private val pendingShared = mutableListOf<JSONObject>()
     private var docStartInjected = false
     private lateinit var injectedScript: String
@@ -450,16 +460,95 @@ class MainActivity : ComponentActivity() {
         if (!s.startsWith(SHARED_PREFIX)) return null
         val uri = sharedUris[s.removePrefix(SHARED_PREFIX)] ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
         return try {
-            val type = contentResolver.getType(uri) ?: "application/octet-stream"
+            val type = sharedTypes[s.removePrefix(SHARED_PREFIX)] ?: contentResolver.getType(uri) ?: "application/octet-stream"
             WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), contentResolver.openInputStream(uri))
         } catch (e: Exception) {
             WebResourceResponse("text/plain", "utf-8", 500, "Error", mapOf(), null)
         }
     }
 
+    // ------------------------------------------------------------------ network (meme sounds)
+
+    /** Answers a pending JS request: WAAS.net._done(id, ok, payload). */
+    private fun netReply(id: String, ok: Boolean, payload: String) {
+        runOnUiThread {
+            web.evaluateJavascript("window.WAAS && WAAS.net && WAAS.net._done(${JSONObject.quote(id)}, $ok, ${JSONObject.quote(payload)})", null)
+        }
+    }
+
+    private fun httpOpen(url: String): HttpURLConnection {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 20000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "AudioStickers/${appVersion()} (Android)")
+        c.setRequestProperty("Accept", "application/json, audio/*;q=0.9, */*;q=0.5")
+        if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
+        return c
+    }
+
+    private fun fetchJson(id: String, url: String) {
+        if (!url.startsWith(SOUNDS_API)) return netReply(id, false, "URL not allowed")
+        net.execute {
+            try {
+                val c = httpOpen(url)
+                val text = c.inputStream.bufferedReader().use { it.readText() }
+                netReply(id, true, text)
+            } catch (e: Exception) {
+                netReply(id, false, e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun downloadSound(id: String, url: String) {
+        if (!url.startsWith(SOUNDS_MEDIA)) return netReply(id, false, "URL not allowed")
+        net.execute {
+            try {
+                val dir = File(cacheDir, "sounds").apply { mkdirs() }
+                val hash = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+                val ext = url.substringAfterLast('.', "mp3").take(5).lowercase()
+                val f = File(dir, "$hash.$ext")
+                var type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "audio/mpeg"
+                if (!f.exists() || f.length() == 0L) {
+                    val c = httpOpen(url)
+                    c.contentType?.substringBefore(';')?.takeIf { it.startsWith("audio/") }?.let { type = it }
+                    val tmp = File(dir, "$hash.part")
+                    c.inputStream.use { input ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                total += n
+                                if (total > MAX_SOUND_BYTES) throw Exception("Sound file is too big")
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    tmp.renameTo(f)
+                }
+                val key = UUID.randomUUID().toString()
+                sharedUris[key] = Uri.fromFile(f)
+                sharedTypes[key] = type
+                netReply(id, true, JSONObject().put("url", SHARED_PREFIX + key).put("type", type).put("size", f.length()).toString())
+            } catch (e: Exception) {
+                netReply(id, false, e.message ?: e.toString())
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ JS bridge
 
     inner class Bridge {
+        /** Async GET of a MyInstants API URL; the answer arrives through WAAS.net._done(id, ok, text). */
+        @JavascriptInterface
+        fun soundsApi(id: String, url: String) = fetchJson(id, url)
+
+        /** Async download of a MyInstants sound; answers with {url, type, size} (url is same-origin for the page). */
+        @JavascriptInterface
+        fun soundDownload(id: String, url: String) = downloadSound(id, url)
+
         @JavascriptInterface
         fun takeShared(): String = synchronized(pendingShared) {
             val arr = JSONArray()

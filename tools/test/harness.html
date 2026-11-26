@@ -8,6 +8,30 @@
   // Mimic what the Android app injects. ?android=1 simulates the scaled desktop layout of the WebView.
   const q = new URLSearchParams(location.search);
   window.WAAS_PLATFORM = q.get("android") ? { android: true, layoutWidth: 760, appVersion: "test" } : { appVersion: "test" };
+  // ?mockbridge=1: fake Android bridge. Sound search answers with two fake MyInstants results; downloads
+  // return the local test tone. Calls are recorded in window.__bridgeCalls.
+  if (q.get("mockbridge")) {
+    window.__bridgeCalls = [];
+    const later = (fn) => setTimeout(fn, 50);
+    window.WAASAndroid = {
+      soundsApi(id, url) {
+        __bridgeCalls.push(["soundsApi", url]);
+        const name = new URL(url).searchParams.get("name") || "";
+        const results = [
+          { name: (name || "Popular") + " one", sound: "https://www.myinstants.com/media/sounds/one.mp3", color: "ff0000" },
+          { name: (name || "Popular") + " two", sound: "https://www.myinstants.com/media/sounds/two.mp3", color: "00ff00" },
+        ];
+        later(() => WAAS.net._done(id, true, JSON.stringify({ count: 2, next: null, results })));
+      },
+      soundDownload(id, url) {
+        __bridgeCalls.push(["soundDownload", url]);
+        later(() => WAAS.net._done(id, true, JSON.stringify({ url: "/media/tone.mp3", type: "audio/mpeg", size: 1 })));
+      },
+      takeShared() { return "[]"; },
+      panelVisible() {},
+      toast() {},
+    };
+  }
 </script>
 <script src="/android/app/src/main/assets/waas/logger.js"></script>
 <script src="/android/app/src/main/assets/waas/convert.js"></script>

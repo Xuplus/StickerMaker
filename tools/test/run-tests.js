@@ -21,6 +21,12 @@ function makeMedia() {
     ff(["-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000,volume=0.6", "-t", "4", "tone.mp3"]);
   if (!fs.existsSync(path.join(MEDIA, "anim.gif")))
     ff(["-f", "lavfi", "-i", "testsrc=size=480x480:rate=10", "-t", "2", "anim.gif"]);
+  if (!fs.existsSync(path.join(MEDIA, "wide.png")))
+    execFileSync("python3", ["-c", `
+from PIL import Image, ImageDraw
+im = Image.new('RGB', (800, 400), (220, 30, 30)); d = ImageDraw.Draw(im)
+d.rectangle((350, 150, 450, 250), fill=(30, 30, 220))
+im.save(${JSON.stringify(path.join(MEDIA, "wide.png"))})`]);
   if (!fs.existsSync(path.join(MEDIA, "face.png")))
     execFileSync("python3", ["-c", `
 from PIL import Image, ImageDraw
@@ -91,12 +97,115 @@ async function pipelineTests(page) {
   }
 }
 
+// Crop editor, «Match picture length» and online sound search.
+async function featureTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui);
+  await page.evaluate(() => WAAS.ui.show());
+  const st = () => page.evaluate(() => JSON.parse(JSON.stringify(WAAS.ui._state.crop)));
+
+  // --- crop: an opaque 800×400 picture, so «fit» leaves transparent bands and «fill» does not.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "wide.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.waitForTimeout(300);
+  const c0 = await st();
+  check("crop: new picture starts at «fit»", Math.abs(c0.z - 1) < 1e-6 && c0.cx === 0.5 && c0.cy === 0.5, JSON.stringify(c0));
+
+  const box = await page.locator("#waas-root .crop").boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  // Pinch out (synthetic two-finger gesture): fingers move apart to twice the distance.
+  await page.evaluate(({ cx, cy, w }) => {
+    const el = WAAS.ui._root.querySelector(".crop");
+    const ev = (type, id, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true, pointerType: "touch", isPrimary: id === 1 }));
+    const d0 = w * 0.1, d1 = w * 0.2;
+    ev("pointerdown", 1, cx - d0, cy); ev("pointerdown", 2, cx + d0, cy);
+    for (let i = 1; i <= 5; i++) { const d = d0 + ((d1 - d0) * i) / 5; ev("pointermove", 1, cx - d, cy); ev("pointermove", 2, cx + d, cy); }
+    ev("pointerup", 1, cx - d1, cy); ev("pointerup", 2, cx + d1, cy);
+  }, { cx, cy, w: box.width });
+  const c1 = await st();
+  check("crop: pinch zooms ×2 around the fingers", Math.abs(c1.z - 2) < 0.05 && Math.abs(c1.cx - 0.5) < 0.01, JSON.stringify(c1));
+  await page.screenshot({ path: path.join(OUT, "ui-6-crop.png") });
+
+  // One-finger drag to the right moves the picture right (centre point moves left in the picture).
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + box.width * 0.2, cy, { steps: 6 }); await page.mouse.up();
+  const c2 = await st();
+  check("crop: drag pans the picture", c2.cx < c1.cx - 0.03 && Math.abs(c2.z - c1.z) < 1e-6, JSON.stringify(c2));
+
+  // Double-tap toggles between fit and fill.
+  const dtap = async () => { await page.mouse.click(cx, cy); await page.waitForTimeout(80); await page.mouse.click(cx, cy); await page.waitForTimeout(150); };
+  await dtap();
+  const c3 = await st();
+  check("crop: double-tap goes to «fit»", Math.abs(c3.z - 1) < 1e-6 && c3.cx === 0.5, JSON.stringify(c3));
+  await dtap();
+  const c4 = await st();
+  check("crop: double-tap again goes to «fill»", Math.abs(c4.z - 2) < 1e-6, JSON.stringify(c4));
+
+  // The crop reaches the sticker: «fill» → top-left pixel opaque red; «fit» → transparent.
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  const corner = async () => {
+    await page.getByRole("button", { name: /Create sticker/ }).click();
+    await page.waitForFunction(() => WAAS.ui._state.result && !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 60000 });
+    await page.waitForFunction(() => /Sticker ready/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 60000 });
+    return page.evaluate(async () => {
+      const bmp = await createImageBitmap(WAAS.ui._state.result.webp);
+      const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext("2d"); x.drawImage(bmp, 0, 0);
+      return Array.from(x.getImageData(4, 4, 1, 1).data);
+    });
+  };
+  const pFill = await corner();
+  check("crop: «fill» sticker has picture in the corner", pFill[3] > 250 && pFill[0] > 180, JSON.stringify(pFill));
+  await page.getByRole("button", { name: "Fit whole picture" }).click();
+  const pFit = await corner();
+  check("crop: «fit» sticker has transparent corner", pFit[3] < 5, JSON.stringify(pFit));
+
+  // --- match length: video clip 1.0–3.5 s (2.5 s) + 4 s audio file.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "clip.mp4"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "video", null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 3.5));
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.waitForTimeout(200);
+  const before = await page.evaluate(() => WAAS.ui._aTrim.len);
+  await page.getByRole("button", { name: /Match picture length/ }).click();
+  await page.waitForTimeout(200);
+  const m = await page.evaluate(() => ({ len: WAAS.ui._aTrim.len, start: WAAS.ui._aTrim.start, info: WAAS.ui._root.querySelector(".ok") && WAAS.ui._root.querySelector(".ok").textContent }));
+  check("match length: sound clip becomes the video clip's length", Math.abs(before - 4) < 0.01 && Math.abs(m.len - 2.5) < 0.01 && /Same length/.test(m.info || ""), JSON.stringify({ before, ...m }));
+  await page.evaluate(() => WAAS.ui._root.querySelector(".track.audio").scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: path.join(OUT, "ui-7-match.png") });
+
+  // --- online sounds (mock bridge): popular list, search, use.
+  await page.getByRole("button", { name: "Search", exact: true }).first().click();
+  await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".res").length === 2, null, { timeout: 10000 });
+  await page.locator("#waas-root input[type=search]").fill("bruh");
+  await page.locator("#waas-root input[type=search]").press("Enter");
+  await page.waitForFunction(() => /bruh one/.test(WAAS.ui._root.querySelector(".results").textContent), null, { timeout: 10000 });
+  await page.locator("#waas-root .res .use").first().click();
+  await page.waitForFunction(() => WAAS.ui._state.audioMode === "search" && WAAS.ui._state.audioFile && WAAS.ui._state.audioFile.name === "bruh one.mp3", null, { timeout: 15000 });
+  await page.waitForTimeout(300);
+  const calls = await page.evaluate(() => window.__bridgeCalls.map((c) => c[0] + " " + c[1]));
+  const srch = await page.evaluate(() => ({ len: WAAS.ui._aTrim.len, summary: [...WAAS.ui._root.querySelectorAll(".muted")].map((e) => e.textContent).find((t) => /Sticker length/.test(t)) }));
+  check("sound search: popular list, search and «Use» work through the bridge",
+    calls.some((c) => /soundsApi .*page=1$/.test(c)) && calls.some((c) => /name=bruh/.test(c)) && calls.some((c) => /soundDownload .*one\.mp3/.test(c)) && Math.abs(srch.len - 4) < 0.05,
+    JSON.stringify({ calls, ...srch }));
+  await page.evaluate(() => WAAS.ui._root.querySelector(".results").scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: path.join(OUT, "ui-8-search.png") });
+  // A short sound over a longer clip keeps the whole clip (automatic length rule).
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 1));
+  await page.waitForTimeout(100);
+  const auto = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".muted")].map((e) => e.textContent).find((t) => /Sticker length/.test(t)));
+  check("auto length: 1 s sound over a 2.5 s clip keeps the 2.5 s clip", /Sticker length: 2\.50 s/.test(auto || ""), auto);
+  await ctx.close();
+}
+
 async function uiTests(browser, base) {
   // Phone-like context: the page is laid out at 760 px (like in the app) and scaled to a 412 px screen.
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log("pageerror:", e.message));
-  await page.goto(base + "/tools/test/harness.html?android=1");
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
   await page.waitForFunction(() => window.WAAS && WAAS.ui);
   const dims = await page.evaluate(() => ({ iw: innerWidth, sw: screen.width, zoom: document.getElementById("waas-root").style.zoom }));
   check("ui: page is laid out wider than the screen and panel is scaled up", dims.iw === 760 && +dims.zoom > 1.5, JSON.stringify(dims));
@@ -172,6 +281,7 @@ async function uiTests(browser, base) {
     await pipelineTests(page);
     await page.close();
     await uiTests(browser, base);
+    await featureTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

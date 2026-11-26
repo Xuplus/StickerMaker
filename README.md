@@ -21,13 +21,19 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
 ## Make a sticker
 
 1. Tap the green **speaker button**.
-2. **Picture:** choose a photo, GIF or video. For a video, drag the green handles to choose the part you want. Pick *Fit* (whole picture, transparent edges) or *Crop to square*.
+2. **Picture:** choose a photo, GIF or video. The square is your sticker:
+   - pinch to zoom and drag to move the picture inside it;
+   - double-tap, or use the *Fit whole picture* / *Fill the square* buttons, to switch between showing everything (transparent edges) and filling the square;
+   - for a video, drag the green handles under the picture to choose the part you want.
 3. **Sound:**
-   - *Video's sound* uses the clip's own sound.
-   - *Audio file* lets you pick any audio, or a video to take its sound from, and trim it.
+   - *Video* uses the clip's own sound.
+   - *File* lets you pick any audio, or a video to take its sound from.
    - *Record* uses the microphone.
+   - *Search* finds meme sounds on [myinstants.com](https://www.myinstants.com) without downloading anything yourself: ▶ to listen, **Use** to pick one.
 
-   If the picture and the sound have different lengths, choose whether the picture loops or holds its last frame.
+   Trim the sound with the handles. **⟷ Match picture length** makes it exactly as long as the video clip or GIF, for a perfect loop.
+
+   *If picture and sound have different lengths* defaults to *Automatic*: a short sound plays over the whole picture, and a longer sound makes the picture loop.
 4. **Create:** the app picks the best size and frame rate that fit WhatsApp's 1 MB limit. Tap **Play with sound** to preview.
 5. **Send:**
    - **Send to open chat:** first open the chat in WhatsApp (close the panel with ×), then come back.
