@@ -10,11 +10,19 @@ A() { timeout 60 adb "$@"; }
 alive() { [ "$(timeout 10 adb get-state 2>/dev/null)" = "device" ]; }
 
 A install -r "$APK" || exit 1
+# A freshly booted emulator restarts Google Play services for a while; WebView depends on its font
+# provider, and Android kills apps using it when it restarts. Let it settle first.
+sleep 60
 A logcat -c
 A shell am start -n $PKG/.MainActivity
-for t in 20 45 75; do
+relaunched=0
+for t in 25 50 75 100; do
   sleep 25
   alive || { echo "SMOKE: emulator went offline after ~${t}s"; break; }
+  if [ -z "$(A shell pidof $PKG | tr -d '\r')" ]; then
+    echo "SMOKE: app process gone at ${t}s:"; A logcat -d | grep -E "Killing [0-9]+:$PKG|FATAL" | tail -3
+    if [ $relaunched = 0 ]; then relaunched=1; A shell am start -n $PKG/.MainActivity; continue; fi
+  fi
   A exec-out screencap -p > $OUT/start-${t}s.png
   A logcat -d -s WAAS:I AndroidRuntime:E chromium:E > $OUT/log-${t}s.txt
   echo "== log at ${t}s =="; tail -15 $OUT/log-${t}s.txt
