@@ -83,9 +83,30 @@
   .crop.active .grid { opacity: 1; }
   .crop .hint { position: absolute; left: 10px; right: 10px; bottom: 10px; text-align: center; font-size: 12px; color: #fff; background: rgba(0,0,0,.5);
           border-radius: 10px; padding: 5px 8px; pointer-events: none; transition: opacity .4s; }
-  .crop .zoom { position: absolute; top: 8px; right: 8px; font-size: 12px; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 2px 8px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+  .crop .zoom { position: absolute; top: 10px; left: 10px; font-size: 12px; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 2px 8px; pointer-events: none; opacity: 0; transition: opacity .2s; }
   .crop.active .zoom { opacity: 1; }
   .nowrap { flex-wrap: nowrap; }
+  .crop .cap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .playfab { flex: none; width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-fg); font-size: 16px; padding: 0; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 12px -14px 0; padding: 2px 14px 4px; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; position: relative; padding: 9px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px; }
+  .tab.on { background: var(--fg); border-color: var(--fg); color: var(--bg); font-weight: 600; }
+  .tab.has::after { content: ""; position: absolute; top: 5px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .pane { margin-top: 12px; }
+  .tiles { display: flex; gap: 10px; overflow-x: auto; margin: 0 -14px; padding: 4px 14px 6px; scrollbar-width: none; }
+  .tiles::-webkit-scrollbar { display: none; }
+  .tile { flex: none; width: 74px; border: none; background: none; padding: 0; color: var(--fg); font-size: 12px; text-align: center; }
+  .tile canvas { display: block; width: 74px; height: 74px; border-radius: 14px; margin: 0 0 5px; box-shadow: inset 0 0 0 1px var(--line);
+          background: repeating-conic-gradient(#c8c8c8 0 25%, #eee 0 50%) 50% / 12px 12px; }
+  .tile.on canvas { box-shadow: 0 0 0 3px var(--accent); }
+  .tile.on { color: var(--accent); font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chipb { padding: 9px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px; }
+  .chipb.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .chipb .ic { display: inline-block; min-width: 1.1em; margin-right: 5px; text-align: center; }
+  .fxbar { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 340px; margin: 0 auto; font-size: 13px; }
+  .fxbar .link { padding: 4px 0; }
   input[type=search] { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
   .results { margin-top: 8px; max-height: 320px; overflow-y: auto; border-radius: 10px; }
   .res { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
@@ -214,7 +235,7 @@
     };
 
     // ---------------------------------------------------------------- trimmer (video or audio)
-    function makeTrimmer(kind) {
+    function makeTrimmer(kind, opts = {}) {
       const isVideo = kind === "video";
       const media = isVideo ? h("video", { playsInline: true, preload: "auto" }) : h("audio", { preload: "auto" });
       const wave = isVideo ? null : h("canvas");
@@ -349,6 +370,10 @@
         t.stopAt = to;
         seeking = false; pendingSeek = null;
         media.currentTime = t.offset + from;
+        // Preview at the chosen speed; the pitch follows, as it will in the sticker.
+        const rate = opts.rate ? opts.rate() : 1;
+        media.preservesPitch = rate === 1;
+        media.playbackRate = rate;
         playBtn.textContent = "■ Stop";
         return media.play().then(() => { raf = requestAnimationFrame(tick); }).catch((e) => { playBtn.textContent = "▶ Play clip"; log("warn", "ui:play", e); });
       };
@@ -385,7 +410,11 @@
       layout();
       return {
         el, media, load, clear, stop, drawWave, setRange,
+        toggle: () => { if (!media.paused) stop(); else if (t.dur) play(t.start, t.end); },
         get dur() { return t.dur; },
+        get offset() { return t.offset; },
+        get peaks() { return t.peaks; },
+        get peakMax() { return t.peakMax; },
         onChange: (fn) => listeners.add(fn),
         setMuted: (m) => { media.muted = m; },
         get loaded() { return t.dur > 0; },
@@ -396,21 +425,71 @@
       };
     }
 
-    // ---------------------------------------------------------------- 1. picture + crop
+    // ---------------------------------------------------------------- 1. picture, crop and effects
+    const FX = WAAS.fx;
+    S.fx = FX.normalize({});
+    S.tab = "crop";
     const picInput = h("input", { type: "file", accept: "image/*,video/*", style: "display:none" });
     const picBtn = h("button", { class: "big", textContent: "Choose photo, GIF or video" });
     const picInfo = h("div", { class: "muted", style: "margin-top:8px" });
     const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
-    const vTrim = makeTrimmer("video");
+    const vTrim = makeTrimmer("video", { rate: () => fxNow().speed });
     const cropGrid = h("div", { class: "grid" });
     const cropZoom = h("div", { class: "zoom" });
     const cropHint = h("div", { class: "hint" }, "Pinch to zoom · drag to move · double-tap: fit / fill");
+    const capCanvas = h("canvas", { class: "cap" });
+    const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
-    const cropBox = h("div", { class: "crop" }, picImg, vTrim.media, cropGrid, cropZoom, cropHint);
-    const vWrap = h("div", { style: "display:none" }, vTrim.el);
+    // It also previews the effects live (CSS on the picture + the caption drawn on top).
+    const cropBox = h("div", { class: "crop" }, picImg, vTrim.media, capCanvas, cropGrid, cropZoom, cropHint);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
-    const framing = h("div", { style: "display:none" }, cropBox, h("div", { class: "seg", style: "margin-top:8px" }, fitBtn, fillBtn));
+    const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
+
+    // Crop tab: framing and flips.
+    const mirrorBtn = chipBtn("⇆", "Mirror", () => setFx({ mirror: !S.fx.mirror }));
+    const flipBtn = chipBtn("⇅", "Upside down", () => setFx({ flipV: !S.fx.flipV }));
+    // Filters tab: one tile per filter, showing the picture with that filter.
+    const tiles = FX.FILTERS.map((f) => {
+      const c = h("canvas", { width: 148, height: 148 });
+      const b = h("button", { class: "tile", onclick: () => setFx({ filter: f.id }) }, c, f.label);
+      return { f, b, c };
+    });
+    // Animate tab: one motion, any fades.
+    const motionBtns = FX.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(m.icon, m.label, () => setFx({ motion: m.id })) }));
+    const fadeBtns = [["fadeIn", "Fade in"], ["fadeOut", "Fade out"], ["fadeBW", "Fade to B&W"]]
+      .map(([k, label]) => ({ k, b: chipBtn(null, label, () => setFx({ [k]: !S.fx[k] })) }));
+    const pulseNote = h("div", { class: "muted", style: "margin-top:8px" });
+    // Text tab: classic meme captions.
+    const topInput = h("input", { type: "text", maxLength: FX.MAX_TEXT, placeholder: "Top text", enterKeyHint: "next" });
+    const botInput = h("input", { type: "text", maxLength: FX.MAX_TEXT, placeholder: "Bottom text", enterKeyHint: "done" });
+    // Speed tab (video and GIF).
+    const speedBtns = FX.SPEEDS.map((v) => ({ v, b: h("button", { textContent: (v === 0.5 ? "½" : String(v)) + "×", onclick: () => setFx({ speed: v }) }) }));
+    const dirBtns = FX.DIRS.map((d) => ({ id: d.id, b: h("button", { textContent: d.label, onclick: () => setFx({ dir: d.id }) }) }));
+    const speedNote = h("div", { class: "muted", style: "margin-top:10px" });
+
+    const panes = {
+      trim: h("div", { class: "pane" }, vTrim.el),
+      crop: h("div", { class: "pane" }, h("div", { class: "seg" }, fitBtn, fillBtn),
+        h("div", { class: "chips", style: "margin-top:10px" }, mirrorBtn, flipBtn),
+        h("div", { class: "muted", style: "margin-top:8px" }, "Pinch to zoom and drag the picture inside the square. Anything outside the picture stays transparent.")),
+      filters: h("div", { class: "pane" }, h("div", { class: "tiles" }, tiles.map((x) => x.b))),
+      animate: h("div", { class: "pane" },
+        h("label", { class: "f", style: "margin-top:0" }, "Motion"), h("div", { class: "chips" }, motionBtns.map((x) => x.b)), pulseNote,
+        h("label", { class: "f", style: "margin-top:12px" }, "Fades (combine any)"), h("div", { class: "chips" }, fadeBtns.map((x) => x.b))),
+      text: h("div", { class: "pane" }, topInput, h("div", { style: "height:8px" }), botInput,
+        h("div", { class: "muted", style: "margin-top:8px" }, "White capitals with a black outline, the classic meme style. Long text shrinks to fit.")),
+      speed: h("div", { class: "pane" },
+        h("label", { class: "f", style: "margin-top:0" }, "Speed"), h("div", { class: "seg" }, speedBtns.map((x) => x.b)),
+        h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, dirBtns.map((x) => x.b)), speedNote),
+    };
+    const TABS = [["trim", "Trim"], ["crop", "Crop"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
+    const tabBtns = Object.fromEntries(TABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.tab = id; refresh(); if (id === "filters") drawTiles(); } })]));
+    const fxSummary = h("span", { class: "muted grow" });
+    const fxReset = h("button", { class: "link", textContent: "Reset effects" });
+    // Right under the square: preview play button, the active effects and «Reset».
+    const fxBar = h("div", { class: "fxbar" }, playFab, fxSummary, fxReset);
+    const framing = h("div", { style: "display:none" }, cropBox, fxBar, h("div", { class: "tabs" }, Object.values(tabBtns)), Object.values(panes));
     picBtn.addEventListener("click", () => picInput.click());
     picInput.addEventListener("change", () => {
       const f = picInput.files && picInput.files[0];
@@ -418,7 +497,146 @@
       if (f) setVisual(f);
     });
     vTrim.onChange(refresh);
-    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture"), picBtn, picInfo, framing, vWrap, picInput);
+    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture & effects"), picBtn, picInfo, framing, picInput);
+
+    // ---------------------------------------------------------------- effects: state and live preview
+    const fxNow = () => FX.forKind(S.fx, S.visual ? S.visual.kind : "image");
+    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || kind !== "image"));
+    const PV = { raf: 0, playing: false, t0: 0, L: 3 };
+    function setFx(patch) {
+      const wasAnim = FX.isAnimated(S.fx);
+      S.fx = FX.normalize({ ...S.fx, ...patch });
+      const anim = FX.isAnimated(S.fx);
+      // Show a newly chosen moving effect right away: animate the photo, or play the video clip.
+      const moving = anim && ("motion" in patch || "fadeIn" in patch || "fadeOut" in patch || "fadeBW" in patch || patch.filter === "rainbow");
+      if (moving && S.visual) {
+        if (S.visual.kind === "video") { if (vTrim.media.paused) vTrim.toggle(); }
+        else { PV.playing = true; PV.t0 = performance.now(); }
+      }
+      if (!anim && wasAnim) PV.playing = false;
+      if ("speed" in patch && S.visual && S.visual.kind === "video" && !vTrim.media.paused) { vTrim.media.playbackRate = S.fx.speed; vTrim.media.preservesPitch = S.fx.speed === 1; }
+      if ("top" in patch || "bottom" in patch) drawCap();
+      log("info", "ui:effects", { [Object.keys(patch)[0]]: Object.values(patch)[0] });
+      renderPreview();
+      kick();
+      refresh();
+    }
+    fxReset.addEventListener("click", () => {
+      S.fx = FX.normalize({});
+      topInput.value = botInput.value = "";
+      PV.playing = false;
+      drawCap(); renderPreview(); refresh();
+    });
+    const onText = () => {
+      S.fx = FX.normalize({ ...S.fx, top: topInput.value, bottom: botInput.value });
+      drawCap();
+      softRefresh();
+    };
+    topInput.addEventListener("input", onText);
+    botInput.addEventListener("input", onText);
+    const loadFont = () => FX.loadFont().then(drawCap);
+    topInput.addEventListener("focus", loadFont);
+    botInput.addEventListener("focus", loadFont);
+    topInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); botInput.focus(); } });
+    botInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); botInput.blur(); } });
+
+    // Loudness of the chosen sound, for «Pulse to sound» in the preview (the sticker uses the exact sound).
+    let peakCache = { key: "", max: 1 };
+    function soundPeaks() {
+      let o = null;
+      if (S.audioMode === "own" && S.videoAudio && S.visual && S.visual.kind === "video") o = { peaks: S.videoAudio.peaks, dur: S.videoAudio.duration, start: vTrim.start, len: vTrim.len, rate: fxNow().speed };
+      else if (aTrim.loaded && aTrim.peaks && S.audioFileFrom === S.audioMode) o = { peaks: aTrim.peaks, dur: aTrim.dur, start: aTrim.start, len: aTrim.len, rate: 1 };
+      if (!o || !o.dur) return null;
+      const key = [o.dur, o.start, o.len, o.peaks.length].join();
+      if (peakCache.key !== key) {
+        const n = o.peaks.length;
+        let max = 0;
+        for (let i = Math.floor((o.start / o.dur) * n); i < Math.min(n, Math.ceil(((o.start + o.len) / o.dur) * n)); i++) max = Math.max(max, o.peaks[i]);
+        peakCache = { key, max: max || 1 };
+      }
+      o.max = peakCache.max;
+      return o;
+    }
+    function envAt(t) {
+      const o = soundPeaks();
+      if (!o) return null;
+      const x = t * o.rate;
+      if (x > o.len) return 0;
+      const v = o.peaks[Math.min(o.peaks.length - 1, Math.floor(((o.start + x) / o.dur) * o.peaks.length))] / o.max;
+      return v * v;
+    }
+    // Sticker time shown in the square, or null to show the picture still (while framing or paused).
+    function previewT() {
+      if (!S.visual || ptrs.size) return null;
+      if (S.visual.kind === "video") {
+        const m = vTrim.media;
+        return m.paused ? null : Math.max(0, (m.currentTime - vTrim.offset - vTrim.start) / fxNow().speed);
+      }
+      if (!PV.playing || !FX.isAnimated(S.fx)) return null;
+      return ((performance.now() - PV.t0) / 1000) % PV.L;
+    }
+    function renderPreview() {
+      if (!S.visual) return;
+      const t = previewT();
+      const st = FX.at(fxNow(), t == null ? 0 : t, PV.L, t == null ? null : envAt(t), t == null);
+      const el = S.visual.kind === "video" ? vTrim.media : picImg;
+      const B = cropBox.clientWidth;
+      el.style.transformOrigin = `${B / 2 - (parseFloat(el.style.left) || 0)}px ${B / 2 - (parseFloat(el.style.top) || 0)}px`;
+      el.style.transform = FX.cssTransform(st, B);
+      el.style.filter = st.filter;
+      el.style.opacity = String(st.alpha);
+      capCanvas.style.opacity = String(st.alpha);
+      const playing = S.visual.kind === "video" ? !vTrim.media.paused : PV.playing && FX.isAnimated(S.fx);
+      playFab.textContent = playing ? "❚❚" : "▶";
+      playFab.style.display = S.visual.kind === "video" || FX.isAnimated(S.fx) ? "" : "none";
+      cropHint.style.display = FX.hasText(S.fx) ? "none" : "";
+    }
+    const wantsLoop = () => visible && S.visual && (S.visual.kind === "video" ? !vTrim.media.paused : PV.playing && FX.isAnimated(S.fx));
+    function loop() {
+      PV.raf = 0;
+      renderPreview();
+      if (wantsLoop()) PV.raf = requestAnimationFrame(loop);
+    }
+    const kick = () => { if (!PV.raf) PV.raf = requestAnimationFrame(loop); };
+    vTrim.media.addEventListener("play", kick);
+    vTrim.media.addEventListener("pause", () => requestAnimationFrame(renderPreview));
+    playFab.addEventListener("click", () => {
+      if (!S.visual) return;
+      if (S.visual.kind === "video") vTrim.toggle();
+      else { PV.playing = !PV.playing; PV.t0 = performance.now(); }
+      renderPreview();
+      kick();
+    });
+    // Caption overlay, drawn with the sticker's own text code at the screen's resolution.
+    function drawCap() {
+      const B = cropBox.clientWidth;
+      if (!B) return;
+      const px = Math.round(B * Math.min(3, (window.devicePixelRatio || 1) * (parseFloat(host.style.zoom) || 1)));
+      if (capCanvas.width !== px) { capCanvas.width = px; capCanvas.height = px; }
+      const ctx = capCanvas.getContext("2d");
+      ctx.clearRect(0, 0, px, px);
+      if (S.visual && FX.hasText(S.fx)) FX.drawCaption(ctx, S.fx, px);
+    }
+    // Filter tiles: a small snapshot of the framed picture, drawn once per filter.
+    function drawTiles() {
+      const v = S.visual, d = srcDims();
+      if (!v || !d) return;
+      const el = v.kind === "video" ? vTrim.media : picImg;
+      if (v.kind === "video" ? el.readyState < 2 : !el.complete) return;
+      const N = 148, snap = new OffscreenCanvas(N, N), sx = snap.getContext("2d");
+      const k = Math.min(N / d.w, N / d.h) * S.crop.z, w = d.w * k, hh = d.h * k;
+      try { sx.drawImage(el, N / 2 - S.crop.cx * w, N / 2 - S.crop.cy * hh, w, hh); } catch (e) { return; }
+      for (const { f, c } of tiles) {
+        const ctx = c.getContext("2d");
+        ctx.clearRect(0, 0, N, N);
+        ctx.filter = f.id === "rainbow" ? "saturate(1.6) hue-rotate(140deg)" : f.css || "none";
+        ctx.drawImage(snap, 0, 0);
+        ctx.filter = "none";
+      }
+    }
+    const tilesSoon = () => { if (S.tab === "filters") requestAnimationFrame(drawTiles); };
+    picImg.addEventListener("load", () => { drawCap(); tilesSoon(); });
+    vTrim.media.addEventListener("seeked", () => { if (vTrim.media.paused) tilesSoon(); });
 
     // Crop = { z, cx, cy }: zoom relative to "fit", and the picture point (0..1) at the centre of the sticker.
     const srcDims = () => {
@@ -443,12 +661,14 @@
       el.style.left = B / 2 - S.crop.cx * w + "px";
       el.style.top = B / 2 - S.crop.cy * hh + "px";
       cropZoom.textContent = Math.round(S.crop.z * 100) + "%";
+      renderPreview();
     }
-    if (typeof ResizeObserver !== "undefined") new ResizeObserver(applyCrop).observe(cropBox);
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { applyCrop(); drawCap(); }).observe(cropBox);
     const setCrop = (c, remember) => {
       S.crop = c;
       if (remember) store.set("waas-framing", remember);
       applyCrop();
+      tilesSoon();
       refresh();
     };
     fitBtn.addEventListener("click", () => setCrop(FIT(), "ajustar"));
@@ -492,6 +712,7 @@
       ptrs.set(ev.pointerId, localPt(ev));
       beginGesture();
       cropBox.classList.add("active");
+      renderPreview();
       ev.preventDefault();
     });
     cropBox.addEventListener("pointermove", (ev) => {
@@ -513,6 +734,8 @@
       const g = gest;
       gest = null;
       cropBox.classList.remove("active");
+      tilesSoon();
+      renderPreview();
       if (g && g.n === 1 && g.moved < 8 && performance.now() - g.t0 < 300) {
         const now = performance.now();
         if (now - lastTap < 350) { lastTap = 0; hideHint(); setCrop(sameCrop(S.crop, FIT()) ? FILL() : FIT()); return; }
@@ -537,7 +760,11 @@
         picInfo.textContent = "Reading " + file.name + "…";
         try { file = await ownCopy(file); } catch (e) { picInfo.textContent = e.message; log("error", "ui:picture-copy", e); return; }
         S.visual = null; S.videoAudio = null;
-        picImg.style.display = "none"; vWrap.style.display = "none"; vTrim.media.style.display = "none";
+        picImg.style.display = "none"; vTrim.media.style.display = "none";
+        S.fx = FX.normalize({});
+        topInput.value = botInput.value = "";
+        PV.playing = false;
+        for (const el of [picImg, vTrim.media]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
         vTrim.clear();
         try {
           if (isVideoFile(file)) {
@@ -545,7 +772,6 @@
             if (!info.width) throw new Error("This video has no picture");
             S.visual = { kind: "video", file, info };
             vTrim.load(file, { duration: info.duration, offset: info.offset });
-            vWrap.style.display = "";
             vTrim.media.style.display = "";
             let a = null;
             try { a = await WAAS.probeAudio(file); } catch (e) { log("info", "ui:video-without-audio", e); }
@@ -563,7 +789,8 @@
             picInfo.textContent = `${file.name} · ${info.width}×${info.height}` + (anim ? ` · animated ${fmtT(anim.duration)}` : "");
           }
           S.crop = store.get("waas-framing", "ajustar") === "recortar" ? FILL() : FIT();
-          requestAnimationFrame(applyCrop);
+          S.tab = S.visual.kind === "video" ? "trim" : "crop";
+          requestAnimationFrame(() => { applyCrop(); drawCap(); });
           // Sensible sound default for the new picture.
           // Keep a sound the user already chose; otherwise use the video's own sound when it has one.
           if (S.visual.kind === "video" && S.videoAudio && S.audioMode !== "file" && S.audioMode !== "mic") S.audioMode = "own";
@@ -636,11 +863,12 @@
 
     // "Match picture length": the sound clip becomes exactly as long as the picture (video clip or GIF),
     // starting where it starts now (or earlier if the sound ends too soon).
+    // Length of the picture as it will play (speed and boomerang included).
     const pictureLen = () => {
       const v = S.visual;
       if (!v) return 0;
-      if (v.kind === "video") return vTrim.len;
-      if (v.kind === "gif") return v.info.duration || 0;
+      if (v.kind === "video") return FX.displayLen(vTrim.len, fxNow());
+      if (v.kind === "gif") return FX.displayLen(v.info.duration || 0, fxNow());
       return 0;
     };
     matchBtn.addEventListener("click", () => {
@@ -832,17 +1060,21 @@
 
     // ---------------------------------------------------------------- parameters for the converter
     // Returns { visual, audio, fit } or { missing: "reason" }.
+    // visual.dur is the source clip; visual.disp how long it plays with the speed/direction effects.
     function params() {
       const v = S.visual;
       if (!v) return { missing: "Choose a picture first." };
+      const effects = fxNow();
       let visual;
       if (v.kind === "video") visual = { kind: "video", file: v.file, start: vTrim.start, dur: vTrim.len };
       else if (v.kind === "gif") visual = { kind: "gif", file: v.file, start: 0, dur: v.info.duration };
       else visual = { kind: "image", file: v.file, start: 0, dur: 0 };
+      visual.disp = FX.displayLen(visual.dur, effects);
       let audio = null;
       if (S.audioMode === "own") {
         if (v.kind !== "video" || !S.videoAudio) return { missing: "This picture has no sound: choose an audio file or record." };
-        audio = { file: v.file, start: vTrim.start, dur: vTrim.len };
+        // The video's own sound follows the picture's speed and direction.
+        audio = { file: v.file, start: vTrim.start, dur: visual.disp, srcDur: vTrim.len, tfx: FX.hasTime(effects) ? { speed: effects.speed, dir: effects.dir } : null };
       } else if ((S.audioMode === "file" || S.audioMode === "mic" || S.audioMode === "search") && S.audioFile && aTrim.loaded && S.audioFileFrom === S.audioMode) {
         audio = { file: S.audioFile, start: aTrim.start, dur: aTrim.len };
       } else if (S.audioMode === "mic" && R.mr) {
@@ -853,8 +1085,8 @@
       // Automatic: a sound shorter than the picture plays over the whole picture (never cut the picture short);
       // a longer sound makes the picture loop until the sound ends.
       let fitMode = S.audioMode === "own" ? "repetir" : S.fit;
-      if (fitMode === "auto") fitMode = visual.kind !== "image" && audio.dur < visual.dur - 0.05 ? "independiente" : "repetir";
-      return { visual, audio, fit: fitMode };
+      if (fitMode === "auto") fitMode = visual.kind !== "image" && audio.dur < visual.disp - 0.05 ? "independiente" : "repetir";
+      return { visual, audio, fit: fitMode, effects };
     }
     const fileId = (x) => (x ? x.name + "|" + x.size + "|" + x.lastModified : "");
     function paramsKey() {
@@ -862,11 +1094,11 @@
       if (p.missing) return null;
       return JSON.stringify([p.visual.kind, fileId(p.visual.file), +p.visual.start.toFixed(3), +p.visual.dur.toFixed(3),
         fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.dur.toFixed(3), p.fit,
-        +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3)]);
+        +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects]);
     }
     function stickerLength(p) {
       if (p.visual.kind === "image" || p.fit !== "independiente") return p.audio.dur;
-      return p.visual.dur;
+      return p.visual.disp;
     }
 
     // ---------------------------------------------------------------- 3. create
@@ -1041,6 +1273,39 @@
       fitBtn.classList.toggle("on", !!v && sameCrop(S.crop, FIT()));
       fillBtn.classList.toggle("on", !!v && sameCrop(S.crop, FILL()));
       fitBtn.disabled = fillBtn.disabled = busy;
+      if (v) {
+        const fx = fxNow();
+        const avail = tabsFor(v.kind);
+        if (!avail.includes(S.tab)) S.tab = avail[0];
+        const has = { crop: fx.mirror || fx.flipV, filters: fx.filter !== "none", animate: fx.motion !== "none" || fx.fadeIn || fx.fadeOut || fx.fadeBW, text: FX.hasText(fx), speed: FX.hasTime(fx) };
+        for (const [id, b] of Object.entries(tabBtns)) {
+          b.style.display = avail.includes(id) ? "" : "none";
+          b.classList.toggle("on", S.tab === id);
+          b.classList.toggle("has", !!has[id]);
+          panes[id].style.display = S.tab === id ? "" : "none";
+        }
+        mirrorBtn.classList.toggle("on", fx.mirror);
+        flipBtn.classList.toggle("on", fx.flipV);
+        for (const x of tiles) x.b.classList.toggle("on", fx.filter === x.f.id);
+        for (const x of motionBtns) x.b.classList.toggle("on", fx.motion === x.id);
+        for (const x of fadeBtns) x.b.classList.toggle("on", fx[x.k]);
+        for (const x of speedBtns) x.b.classList.toggle("on", fx.speed === x.v);
+        for (const x of dirBtns) x.b.classList.toggle("on", fx.dir === x.id);
+        pulseNote.textContent = fx.motion === "pulse" ? (soundPeaks() ? "The picture jumps with the loud parts of your sound." : "Follows the loudness of your sound once you choose one below.") : "";
+        pulseNote.style.display = pulseNote.textContent ? "" : "none";
+        const L = pictureLen(), src = v.kind === "video" ? vTrim.len : v.info.duration || 0;
+        speedNote.textContent = [
+          Math.abs(L - src) > 0.01 ? `Picture plays for ${fmtT(L)} instead of ${fmtT(src)}.` : "",
+          S.audioMode === "own" && FX.hasTime(fx) ? "The video's own sound follows: faster sounds higher, slower sounds deeper" + (fx.dir !== "normal" ? ", and it plays backwards too." : ".") : "",
+          fx.dir !== "normal" ? "Reverse and boomerang show in the created sticker (the preview here plays forwards)." : "",
+        ].filter(Boolean).join(" ");
+        const names = FX.summary(fx, v.kind);
+        fxSummary.textContent = names.length ? names.join(" · ") : "No effects yet: try Filters, Animate or Text below.";
+        fxReset.style.display = names.length ? "" : "none";
+        const p0 = params();
+        PV.L = p0.missing ? pictureLen() || 3 : stickerLength(p0);
+        renderPreview();
+      }
 
       soundSection.classList.toggle("off", !v);
       const ownOk = !!(v && v.kind === "video" && S.videoAudio);
@@ -1074,7 +1339,7 @@
       fitSel.value = S.fit;
 
       const p = params();
-      soundSummary.textContent = p.missing ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (p.visual.kind !== "image" && Math.abs(p.visual.dur - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.dur)}, sound ${fmtT(p.audio.dur)})` : "");
+      soundSummary.textContent = p.missing ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (p.visual.kind !== "image" && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
 
       createSection.classList.toggle("off", !!p.missing && !S.result);
       missing.textContent = p.missing && v ? p.missing : "";
@@ -1106,10 +1371,12 @@
       host.style.display = "";
       visible = true;
       refresh();
+      kick();
       try { bridge() && bridge().panelVisible(true); } catch (e) { /* ignore */ }
     }
     function hide() {
       vTrim.stop(); aTrim.stop();
+      PV.playing = false;
       try { resAudio.pause(); } catch (e) { /* ignore */ }
       host.style.display = "none";
       visible = false;
@@ -1168,6 +1435,7 @@
       _root: root,
       _vTrim: vTrim,
       _aTrim: aTrim,
+      _setFx: (patch) => setFx(patch),
     };
     refresh();
     log("info", "ui:mounted", { scale: host.style.zoom });

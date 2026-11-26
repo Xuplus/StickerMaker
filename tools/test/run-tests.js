@@ -27,6 +27,11 @@ from PIL import Image, ImageDraw
 im = Image.new('RGB', (800, 400), (220, 30, 30)); d = ImageDraw.Draw(im)
 d.rectangle((350, 150, 450, 250), fill=(30, 30, 220))
 im.save(${JSON.stringify(path.join(MEDIA, "wide.png"))})`]);
+  if (!fs.existsSync(path.join(MEDIA, "lr.png")))
+    execFileSync("python3", ["-c", `
+from PIL import Image, ImageDraw
+im = Image.new('RGB', (400, 400), (230, 20, 20)); ImageDraw.Draw(im).rectangle((200, 0, 399, 399), fill=(20, 20, 230))
+im.save(${JSON.stringify(path.join(MEDIA, "lr.png"))})`]);
   if (!fs.existsSync(path.join(MEDIA, "face.png")))
     execFileSync("python3", ["-c", `
 from PIL import Image, ImageDraw
@@ -37,10 +42,12 @@ im.save(${JSON.stringify(path.join(MEDIA, "face.png"))})`]);
 }
 
 function serve() {
-  const types = { ".html": "text/html", ".js": "text/javascript", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".gif": "image/gif", ".png": "image/png", ".webm": "video/webm" };
+  const types = { ".html": "text/html", ".js": "text/javascript", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".gif": "image/gif", ".png": "image/png", ".webm": "video/webm", ".ttf": "font/ttf" };
   const srv = http.createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    const file = u.startsWith("/media/") ? path.join(MEDIA, u.slice(7)) : path.join(ROOT, u);
+    // Like the Android app: bundled assets are served under /__waas_shared__/asset/.
+    const file = u.startsWith("/media/") ? path.join(MEDIA, u.slice(7))
+      : u.startsWith("/__waas_shared__/asset/") ? path.join(ROOT, "android/app/src/main/assets/waas/fonts", u.slice(23)) : path.join(ROOT, u);
     if (!file.startsWith(ROOT) && !file.startsWith(MEDIA)) { res.writeHead(403); return res.end(); }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); return res.end("not found"); }
@@ -95,6 +102,147 @@ async function pipelineTests(page) {
     check(`pipeline: ${c.name}`, v.ok && Math.abs(v.webpDuration - c.expectDur) < 0.15 && Math.abs(v.oggDuration - c.expectDur) < 0.1,
       `${r.info.lado}px ${r.info.fps || "-"}fps, ${v.frames} frames, webp ${Math.round(v.webpBytes / 1000)}KB/${v.webpDuration}s, ogg ${Math.round(v.oggBytes / 1000)}KB/${v.oggDuration}s, ${ms}ms${v.problems.length ? ", problems: " + v.problems.join("; ") : ""}`);
   }
+}
+
+// Effects: run the converter with effects and look at the sticker's pixels, frames and lengths.
+async function effectsTests(page) {
+  // Runs analyze + create with the given effects; returns sticker facts and pixels of chosen frames.
+  const make = (o) => page.evaluate(async (o) => {
+    const vf = await fetchFile("/media/" + o.pic, o.pic, o.type);
+    const af = o.audio ? await fetchFile("/media/" + o.audio, o.audio, "audio/mpeg") : vf;
+    const fx = WAAS.fx.normalize(o.fx);
+    const kind = o.type.startsWith("video") ? "video" : "image";
+    const visual = { kind, file: vf, start: kind === "video" ? 1 : 0, dur: kind === "video" ? o.len : 0 };
+    const disp = WAAS.fx.displayLen(visual.dur, WAAS.fx.forKind(fx, kind));
+    const audio = o.audio ? { file: af, start: 0, dur: o.audioDur }
+      : { file: vf, start: 1, dur: disp, srcDur: o.len, tfx: WAAS.fx.hasTime(fx) ? { speed: fx.speed, dir: fx.dir } : null };
+    const an = await WAAS.analyze({ visual, audio, fit: "repetir", effects: fx, mode: o.mode || "ajustar" });
+    let res;
+    try { res = await WAAS.create(an, { side: an.auto.side, fps: an.auto.fps, audio }); } finally { WAAS.release(an); }
+    // Decode frames of the sticker (animated WebP) to check their pixels.
+    const dec = new ImageDecoder({ data: await res.webp.arrayBuffer(), type: "image/webp" });
+    await dec.tracks.ready;
+    const n = dec.tracks.selectedTrack.frameCount;
+    const px = async (i, pts) => {
+      const { image } = await dec.decode({ frameIndex: Math.min(n - 1, i < 0 ? n + i : i) });
+      const c = new OffscreenCanvas(image.displayWidth, image.displayHeight), x = c.getContext("2d");
+      x.drawImage(image, 0, 0); image.close();
+      return pts.map(([fx, fy]) => Array.from(x.getImageData(Math.floor(fx * c.width), Math.floor(fy * c.height), 1, 1).data));
+    };
+    const out = { n, info: res.info, webp: await b64(res.webp), ogg: await b64(res.ogg), first: await px(0, o.pts || [[0.5, 0.5]]), last: await px(-1, o.pts || [[0.5, 0.5]]) };
+    if (o.band) {
+      // Share of white and black pixels in the top fifth (where the caption goes).
+      const { image } = await dec.decode({ frameIndex: 0 });
+      const c = new OffscreenCanvas(image.displayWidth, image.displayHeight), x = c.getContext("2d");
+      x.drawImage(image, 0, 0); image.close();
+      const d = x.getImageData(0, 0, c.width, Math.floor(c.height / 5)).data;
+      let white = 0, black = 0, tot = d.length / 4;
+      for (let i = 0; i < d.length; i += 4) { if (d[i + 3] > 200 && d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230) white++; if (d[i + 3] > 200 && d[i] < 30 && d[i + 1] < 30 && d[i + 2] < 30) black++; }
+      out.band = { white: white / tot, black: black / tot };
+    }
+    dec.close();
+    return out;
+  }, o).catch((e) => ({ error: String(e && e.stack || e) }));
+  const validate = (r, name) => {
+    const base = path.join(OUT, "fx-" + name);
+    fs.writeFileSync(base + ".webp", Buffer.from(r.webp, "base64"));
+    fs.writeFileSync(base + ".ogg", Buffer.from(r.ogg, "base64"));
+    return JSON.parse(execFileSync("python3", [path.join(__dirname, "validate.py"), base + ".webp", base + ".ogg"]).toString());
+  };
+  const gray = (p) => Math.max(Math.abs(p[0] - p[1]), Math.abs(p[1] - p[2]), Math.abs(p[0] - p[2])) < 6;
+
+  let r = await make({ pic: "face.png", type: "image/png", audio: "tone.mp3", audioDur: 2, fx: { filter: "bw" } });
+  if (r.error) check("effects: B&W photo", false, r.error);
+  else { const v = validate(r, "bw"); check("effects: B&W photo stays a single still frame and is grey", v.ok && r.n === 1 && gray(r.first[0]) && r.first[0][3] > 250, JSON.stringify({ frames: r.n, px: r.first[0], efectos: r.info.efectos })); }
+
+  r = await make({ pic: "lr.png", type: "image/png", audio: "tone.mp3", audioDur: 2, fx: { mirror: true }, pts: [[0.1, 0.5], [0.9, 0.5]] });
+  if (r.error) check("effects: mirror", false, r.error);
+  else check("effects: mirror swaps left and right", r.first[0][2] > 180 && r.first[0][0] < 80 && r.first[1][0] > 180, JSON.stringify(r.first));
+
+  r = await make({ pic: "face.png", type: "image/png", audio: "tone.mp3", audioDur: 3, fx: { motion: "spin", fadeIn: true, fadeOut: true } });
+  if (r.error) check("effects: spin + fades on a photo", false, r.error);
+  else {
+    const v = validate(r, "spin");
+    check("effects: spin + fades turn a photo into an animation that fades in and out",
+      v.ok && r.n > 20 && Math.abs(v.webpDuration - 3) < 0.15 && r.first[0][3] < 120 && r.last[0][3] < 120,
+      JSON.stringify({ frames: r.n, fps: r.info.fps, kb: Math.round(v.webpBytes / 1000), dur: v.webpDuration, firstAlpha: r.first[0][3], lastAlpha: r.last[0][3], problems: v.problems }));
+  }
+
+  r = await make({ pic: "face.png", type: "image/png", audio: "tone.mp3", audioDur: 2, fx: { top: "when the code", bottom: "works" }, band: true });
+  if (r.error) check("effects: caption", false, r.error);
+  else check("effects: caption draws white text with a black outline at the top", r.band.white > 0.05 && r.band.black > 0.03, JSON.stringify(r.band));
+
+  r = await make({ pic: "clip.mp4", type: "video/mp4", len: 2, fx: { dir: "boomerang" } });
+  if (r.error) check("effects: boomerang", false, r.error);
+  else {
+    const v = validate(r, "boomerang");
+    // A boomerang ends where it starts: the last frame matches the first.
+    const same = r.first[0].every((c, i) => Math.abs(c - r.last[0][i]) < 40);
+    check("effects: boomerang video plays there and back (picture and its sound 2× long)",
+      v.ok && Math.abs(v.webpDuration - 4) < 0.15 && Math.abs(v.oggDuration - 4) < 0.1 && same,
+      JSON.stringify({ webp: v.webpDuration, ogg: v.oggDuration, first: r.first[0], last: r.last[0], problems: v.problems }));
+  }
+
+  r = await make({ pic: "clip.mp4", type: "video/mp4", len: 3, fx: { speed: 2 } });
+  if (r.error) check("effects: speed 2×", false, r.error);
+  else { const v = validate(r, "fast"); check("effects: 2× speed halves the picture and its sound", v.ok && Math.abs(v.webpDuration - 1.5) < 0.12 && Math.abs(v.oggDuration - 1.5) < 0.1, JSON.stringify({ webp: v.webpDuration, ogg: v.oggDuration })); }
+
+  r = await make({ pic: "clip.mp4", type: "video/mp4", len: 1, fx: { speed: 0.5, dir: "reverse", filter: "fried", motion: "pulse" } });
+  if (r.error) check("effects: slow reverse + deep fried + pulse", false, r.error);
+  else { const v = validate(r, "slowrev"); check("effects: ½× reverse video with deep fried and pulse to sound", v.ok && Math.abs(v.webpDuration - 2) < 0.15 && Math.abs(v.oggDuration - 2) < 0.1, JSON.stringify({ webp: v.webpDuration, ogg: v.oggDuration, kb: Math.round(v.webpBytes / 1000), efectos: r.info.efectos })); }
+}
+
+// Effects editor in the panel: tabs, live preview, and the created sticker follows.
+async function effectsUiTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui);
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual, null, { timeout: 30000 });
+  const tabs = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".tab")].filter((b) => b.style.display !== "none").map((b) => b.textContent));
+  check("effects ui: a photo gets Crop, Filters, Animate and Text tabs", tabs.join() === "Crop,Filters,Animate,Text", tabs.join());
+
+  await page.locator("#waas-root .tab", { hasText: "Filters" }).click();
+  await page.locator("#waas-root .tile", { hasText: "B&W" }).click();
+  await page.locator("#waas-root .tab", { hasText: "Animate" }).click();
+  await page.locator("#waas-root .chipb", { hasText: "Shake" }).click();
+  await page.waitForTimeout(300);
+  const pv = await page.evaluate(() => { const img = WAAS.ui._root.querySelector(".crop img"); return { filter: img.style.filter, transform: img.style.transform, summary: WAAS.ui._root.querySelector(".fxbar").textContent }; });
+  check("effects ui: the square previews the filter and the motion", /grayscale\(1\)/.test(pv.filter) && /translate/.test(pv.transform) && /B&W · Shake/.test(pv.summary), JSON.stringify(pv));
+  await page.locator("#waas-root .tab", { hasText: "Text" }).click();
+  await page.locator('#waas-root input[placeholder="Top text"]').fill("me when");
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._root.querySelector(".crop").scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: path.join(OUT, "ui-9-effects.png") });
+  await page.getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
+  const res = await page.evaluate(() => ({ status: WAAS.ui._root.querySelector(".status").textContent, info: WAAS.ui._state.result && WAAS.ui._state.result.info }));
+  check("effects ui: created sticker carries the effects", /Sticker ready/.test(res.status) && res.info && res.info.isAnimated && res.info.efectos.join() === "B&W,Shake,Text",
+    JSON.stringify({ status: res.status, efectos: res.info && res.info.efectos, fps: res.info && res.info.fps, kb: res.info && Math.round(res.info.webpBytes / 1000) }));
+  await page.locator("#waas-root .tab", { hasText: "Filters" }).click();
+  await page.locator("#waas-root .tile", { hasText: "Invert" }).click();
+  const stale = await page.evaluate(() => WAAS.ui._root.querySelector(".note").style.display !== "none");
+  check("effects ui: changing an effect marks the sticker as out of date", stale);
+
+  // Video: speed changes the picture length shown in the sound summary.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "clip.mp4"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "video", null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 3));
+  const reset = await page.evaluate(() => WAAS.ui._state.fx.filter);
+  await page.getByRole("button", { name: "Video", exact: true }).click();
+  await page.locator("#waas-root .tab", { hasText: "Speed" }).click();
+  await page.locator("#waas-root .seg button", { hasText: "Boomerang" }).click();
+  await page.locator("#waas-root .seg button", { hasText: "2×" }).click();
+  await page.waitForTimeout(200);
+  const sum = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".muted")].map((e) => e.textContent).find((t) => /Sticker length/.test(t)));
+  check("effects ui: new picture resets effects; 2× boomerang of a 2 s clip makes a 2 s sticker", reset === "none" && /Sticker length: 2\.00 s/.test(sum || ""), JSON.stringify({ reset, sum }));
+  await page.evaluate(() => WAAS.ui._root.querySelector(".crop").scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: path.join(OUT, "ui-10-speed.png") });
+  await ctx.close();
 }
 
 // Crop editor, «Match picture length» and online sound search.
@@ -310,7 +458,9 @@ async function uiTests(browser, base) {
     const caps = await page.evaluate(() => WAAS.capabilities());
     check("browser can encode WebP and Opus", caps.webpEncode === "image/webp" && caps.opus === true, JSON.stringify(caps));
     await pipelineTests(page);
+    await effectsTests(page);
     await page.close();
+    await effectsUiTests(browser, base);
     await uiTests(browser, base);
     await featureTests(browser, base);
     await staleFileTests(browser, base);

@@ -415,10 +415,24 @@
 
   function u24(arr, off, v) { arr[off] = v & 255; arr[off + 1] = (v >> 8) & 255; arr[off + 2] = (v >> 16) & 255; }
 
+  // A frame is either a captured picture { bmp, fp } or an effect frame { src, st, key, fx } that is
+  // drawn on demand from its source picture (so effects never multiply the memory used).
+  function drawSticker(ctx, f, side) {
+    if (f.src) { WAAS.fx.draw(ctx, f.src.bmp, f.st, side, f.fx); return; }
+    ctx.clearRect(0, 0, side, side);
+    ctx.drawImage(f.bmp, 0, 0, side, side);
+  }
+  // Whether two frames look the same (repeated frames are merged and cost almost nothing).
+  function sameFrame(a, b) {
+    if (a === b) return true;
+    if (a.key || b.key) return !!a.key && a.key === b.key;
+    return sameBytes(a.fp, b.fp);
+  }
+  const bitmapOf = (f) => (f.src ? f.src.bmp : f.bmp);
+
   // Codifica un cuadro como WebP estático y devuelve los sub-chunks de imagen (ALPH + VP8 / VP8L).
-  async function encodeStaticFrame(bitmap, quality, canvas, ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  async function encodeStaticFrame(frame, quality, canvas, ctx) {
+    drawSticker(ctx, frame, canvas.width);
     const blob = await canvas.convertToBlob({ type: "image/webp", quality });
     if (blob.type !== "image/webp") throw new Error("This browser cannot encode WebP (returned " + blob.type + "). Use Chrome or Edge.");
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -534,9 +548,9 @@
         const f = frames[p[k].idx];
         const prev = out[out.length - 1];
         // Cuadro repetido (mismo criterio que la estimación): se alarga el anterior y no se codifica.
-        if (prev && prevF && (f === prevF || sameBytes(f.fp, prevF.fp))) { prev.durationMs += p[k].durationMs; continue; }
+        if (prev && prevF && sameFrame(f, prevF)) { prev.durationMs += p[k].durationMs; continue; }
         let enc = cache.get(f);
-        if (!enc) { enc = await encodeStaticFrame(f.bmp, q, canvas, ctx); cache.set(f, enc); }
+        if (!enc) { enc = await encodeStaticFrame(f, q, canvas, ctx); cache.set(f, enc); }
         prevF = f;
         if (prev && sameBytes(prev.payload, enc.payload)) prev.durationMs += p[k].durationMs;
         else out.push({ payload: enc.payload, hasAlpha: enc.hasAlpha, durationMs: p[k].durationMs });
@@ -610,17 +624,28 @@
     return { duration: d.duration, channels: d.numberOfChannels, peaks, peakMax: max };
   }
 
-  async function extractAudio(file, start, dur, fadeMs = 0) {
+  // tfx { speed, dir }: the sound is sped up / slowed down (pitch follows, like a record) and played
+  // backwards or forwards-then-backwards, to follow the picture when it uses the video's own sound.
+  async function extractAudio(file, start, dur, fadeMs = 0, tfx = null) {
     const decoded = await decodeAudioFile(file);
     if (decoded.duration < start + 0.05) throw new Error(`Audio is ${decoded.duration.toFixed(2)} s long and the clip starts at ${start.toFixed(2)} s`);
-    const len = Math.max(1, Math.round(dur * SAMPLE_RATE));
+    const speed = tfx && tfx.speed > 0 ? tfx.speed : 1;
+    const len = Math.max(1, Math.round((dur / speed) * SAMPLE_RATE));
     const octx = new OfflineAudioContext(1, len, SAMPLE_RATE);
     const src = octx.createBufferSource();
     src.buffer = decoded;
+    src.playbackRate.value = speed;
     src.connect(octx.destination); // mezcla a mono
-    src.start(0, start, dur);
+    if (speed === 1) src.start(0, start, dur); else src.start(0, start);
     const rendered = await octx.startRendering();
-    const pcm = rendered.getChannelData(0);
+    let pcm = rendered.getChannelData(0);
+    if (tfx && tfx.dir === "reverse") pcm.reverse();
+    else if (tfx && tfx.dir === "boomerang") {
+      const both = new Float32Array(pcm.length * 2);
+      both.set(pcm);
+      both.set(pcm.slice().reverse(), pcm.length);
+      pcm = both;
+    }
     // Fundido muy corto en los bordes: un corte a mitad de una onda suena como un "clic".
     if (fadeMs > 0) {
       const f = Math.min(Math.floor(pcm.length / 2), Math.round((fadeMs / 1000) * SAMPLE_RATE));
@@ -796,6 +821,56 @@
     return new Blob([concat([riff, body])], { type: "image/webp" });
   }
 
+  // Loudness of the sound for each sticker frame (0..1): fast rise, slower fall, like a VU meter.
+  function envelope(pcm, n, fps) {
+    const raw = new Float32Array(n);
+    const per = SAMPLE_RATE / fps;
+    let max = 0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * per), b = Math.min(pcm.length, Math.floor((i + 1) * per));
+      let s = 0;
+      for (let k = a; k < b; k++) s += pcm[k] * pcm[k];
+      raw[i] = b > a ? Math.sqrt(s / (b - a)) : 0;
+      if (raw[i] > max) max = raw[i];
+    }
+    const out = new Array(n);
+    const fall = Math.exp(-1 / (fps * 0.15));
+    let prev = 0;
+    for (let i = 0; i < n; i++) {
+      const v = max > 1e-4 ? raw[i] / max : 0;
+      prev = Math.max(v, prev * fall);
+      out[i] = Math.round(prev * prev * 100) / 100; // squared: quiet parts stay still, hits jump
+    }
+    return out;
+  }
+
+  // Applies the effects to the sticker timeline. Every frame becomes an effect frame keyed by its
+  // source picture and effect state, so identical frames are still detected (and merged).
+  async function applyEffects(frames, fx, dur, fps, audio, signal) {
+    await WAAS.fx.ready(fx);
+    let env = null;
+    if (WAAS.fx.needsEnvelope(fx)) {
+      try {
+        const pcm = await extractAudio(audio.file, audio.start, audio.srcDur || audio.dur, 0, audio.tfx);
+        env = envelope(pcm, frames.length, fps);
+      } catch (e) { log("warn", "efectos:envolvente", String(e && e.message || e)); }
+    }
+    checkAbort(signal);
+    const ids = new Map();
+    const cache = new Map();
+    let nextId = 0, prev = null;
+    return frames.map((b, i) => {
+      let id = ids.get(b);
+      if (id == null) { id = prev && sameBytes(b.fp, prev.fp) ? ids.get(prev) : nextId++; ids.set(b, id); }
+      prev = b;
+      const st = WAAS.fx.at(fx, (i + 0.5) / fps, dur, env ? env[i] : null);
+      const key = id + "|" + WAAS.fx.stateKey(st);
+      let f = cache.get(key);
+      if (!f) { f = { src: b, st, key, fx }; cache.set(key, f); }
+      return f;
+    });
+  }
+
   // ---------------------------------------------------------------- API pública
   // Paso 1: captura el tramo una sola vez y estima cuánto pesaría cada combinación de
   // resolución y fps. Los cuadros quedan en memoria para crear el sticker sin recapturar.
@@ -809,40 +884,72 @@
   //   "independiente" cada uno conserva su duración (WhatsApp no exige que coincidan).
   // Si la animación es más larga que el audio, con "repetir"/"congelar" se corta al largo del audio.
   // Una imagen fija siempre dura lo que el audio.
-  async function analyze({ file, start = 0, duration, mode = "ajustar", visual, audio, fit = "repetir", captureMethod = "saltos", onProgress, signal }) {
+  async function analyze({ file, start = 0, duration, mode = "ajustar", visual, audio, fit = "repetir", effects = null, captureMethod = "saltos", onProgress, signal }) {
     if (!visual) visual = { kind: "video", file, start, dur: duration };
     if (!audio) audio = { file: visual.file, start: visual.start, dur: visual.dur };
     const prog = onProgress || (() => {});
     const t0 = performance.now();
-    const vDur = visual.kind === "image" ? audio.dur : visual.dur;
-    const dur = visual.kind === "image" || fit !== "independiente" ? audio.dur : vDur; // duración del sticker
-    const capDur = Math.min(vDur, dur);                                                // lo que se captura
-    const base = { file: visual.file, start: visual.start || 0, visual, audio, fit, dur, vDur, mode };
+    const isImage = visual.kind === "image";
+    // visual.dur is the length of the source clip; speed and direction change how long it shows.
+    const fx = WAAS.fx.forKind(WAAS.fx.normalize(effects), visual.kind);
+    const withFx = WAAS.fx.isActive(fx);
+    const vDur = isImage ? audio.dur : WAAS.fx.displayLen(visual.dur, fx);
+    const dur = isImage || fit !== "independiente" ? audio.dur : vDur; // duración del sticker
+    const base = { file: visual.file, start: visual.start || 0, visual, audio, fit, dur, vDur, mode, fx };
+    const fxLog = withFx ? WAAS.fx.summary(fx, visual.kind) : [];
 
-    if (visual.kind === "image") {
+    if (isImage && !WAAS.fx.isAnimated(fx)) {
       // Un solo cuadro que dura todo el audio: no hay combinaciones de fps que elegir.
-      log("info", "analizar:parametros", { tipo: "imagen", archivo: visual.file.name, bytes: visual.file.size, duracionAudio: audio.dur, modo: mode });
+      log("info", "analizar:parametros", { tipo: "imagen", archivo: visual.file.name, bytes: visual.file.size, duracionAudio: audio.dur, modo: mode, efectos: fxLog });
       prog("Reading image…", 0.3);
-      const f = await captureImage(visual.file, SIDE, mode);
+      let frames = [await captureImage(visual.file, SIDE, mode)];
+      if (withFx) frames = await applyEffects(frames, fx, dur, 1, audio, signal);
       const cells = SIDES.map((side) => ({ side, fps: 1, estado: "ok", score: side }));
-      const an = { ...base, frames: [f], captureFps: 1, captureSide: SIDE, distinct: { 1: 1 }, cells, auto: cells[0], ms: Math.round(performance.now() - t0) };
+      const an = { ...base, frames, captureFps: 1, captureSide: SIDE, distinct: { 1: 1 }, cells, auto: cells[0], animated: false, ms: Math.round(performance.now() - t0) };
       prog("Image ready", 1);
       return an;
     }
 
     const captureFps = captureFpsFor(dur);
-    const slots = Math.ceil(capDur * captureFps);
-    const captureSide = Math.max(64, Math.min(SIDE, Math.floor(Math.sqrt(CAPTURE_MEM_BYTES / (4 * slots)))));
-    log("info", "analizar:parametros", {
-      tipo: visual.kind, archivo: visual.file.name, bytes: visual.file.size, inicio: visual.start || 0, duracionImagen: vDur,
-      audioAparte: audio.file !== visual.file, duracionAudio: audio.dur, ajuste: fit, duracionSticker: dur, modo: mode, captureFps, captureSide,
-    });
-    const capProg = (t, f) => prog(t, f * 0.8);
-    const captured = visual.kind === "gif"
-      ? await captureAnimation(visual.file, capDur, captureFps, captureSide, mode, capProg, signal)
-      : await captureFrames(visual.file, visual.start || 0, capDur, captureFps, captureSide, mode, capProg, signal, captureMethod);
-    const frames = fitTimeline(captured, capDur, dur, captureFps, fit);
+    let captureSide, display, dispDur;
+    if (isImage) {
+      // A photo with moving effects becomes an animation of the same picture.
+      captureSide = SIDE;
+      log("info", "analizar:parametros", { tipo: "imagen animada", archivo: visual.file.name, bytes: visual.file.size, duracionAudio: audio.dur, modo: mode, captureFps, efectos: fxLog });
+      prog("Reading image…", 0.1);
+      const f = await captureImage(visual.file, SIDE, mode);
+      dispDur = dur;
+      display = new Array(Math.max(1, Math.round(dur * captureFps))).fill(f);
+    } else {
+      // Source frames are read at captureFps × speed, then laid out on the sticker's timeline
+      // (sped up, slowed down, reversed or there-and-back).
+      const srcFps = Math.min(60, captureFps * fx.speed);
+      const capSrc = fx.dir !== "normal" ? visual.dur : Math.min(visual.dur, Math.min(vDur, dur) * fx.speed);
+      const slots = Math.ceil(capSrc * srcFps);
+      captureSide = Math.max(64, Math.min(SIDE, Math.floor(Math.sqrt(CAPTURE_MEM_BYTES / (4 * slots)))));
+      log("info", "analizar:parametros", {
+        tipo: visual.kind, archivo: visual.file.name, bytes: visual.file.size, inicio: visual.start || 0, duracionImagen: vDur, duracionFuente: visual.dur,
+        audioAparte: audio.file !== visual.file, duracionAudio: audio.dur, ajuste: fit, duracionSticker: dur, modo: mode, captureFps, srcFps, captureSide, efectos: fxLog,
+      });
+      const capProg = (t, f) => prog(t, f * 0.8);
+      const captured = visual.kind === "gif"
+        ? await captureAnimation(visual.file, capSrc, srcFps, captureSide, mode, capProg, signal)
+        : await captureFrames(visual.file, visual.start || 0, capSrc, srcFps, captureSide, mode, capProg, signal, captureMethod);
+      dispDur = WAAS.fx.displayLen(capSrc, fx);
+      if (!WAAS.fx.hasTime(fx)) display = captured;
+      else {
+        display = Array.from({ length: Math.max(1, Math.round(dispDur * captureFps)) }, (_, i) =>
+          captured[Math.max(0, Math.min(captured.length - 1, Math.floor(WAAS.fx.srcTime((i + 0.5) / captureFps, capSrc, fx) * srcFps)))]);
+        const used = new Set(display);
+        for (const c of new Set(captured)) if (!used.has(c)) c.bmp.close();
+      }
+    }
+    let frames = fitTimeline(display, dispDur, dur, captureFps, fit);
     try {
+      if (withFx) {
+        prog("Applying effects…", 0.8);
+        frames = await applyEffects(frames, fx, dur, captureFps, audio, signal);
+      }
       const sides = SIDES.filter((x) => x <= captureSide);
       const fpsList = FPS_LIST.filter((x) => x <= captureFps);
       // Cuadros distintos para cada fps (los repetidos se fusionan y casi no pesan).
@@ -852,14 +959,14 @@
         let d = 0;
         for (let k = 0; k < p.length; k++) {
           const a = frames[p[k].idx], b = k ? frames[p[k - 1].idx] : null;
-          if (!b || (a !== b && !sameBytes(a.fp, b.fp))) d++;
+          if (!b || !sameFrame(a, b)) d++;
         }
         distinct[f] = d;
       }
       // Muestra: hasta 24 cuadros distintos repartidos por el tramo, con un desplazamiento
       // irregular para no coincidir con contenidos que se repiten en ciclos (p. ej. cada segundo).
       const uniq = [];
-      for (let i = 0; i < frames.length; i++) if (!i || (frames[i] !== frames[i - 1] && !sameBytes(frames[i].fp, frames[i - 1].fp))) uniq.push(frames[i]);
+      for (let i = 0; i < frames.length; i++) if (!i || !sameFrame(frames[i], frames[i - 1])) uniq.push(frames[i]);
       const M = Math.min(24, uniq.length);
       const sample = Array.from({ length: M }, (_, i) => uniq[Math.min(uniq.length - 1, Math.floor(((i + ((i * 0.618) % 1)) * uniq.length) / M))]);
       const sampleBytes = {};
@@ -871,7 +978,7 @@
         for (const q of [Q_BY_SIDE[side], 0.35, Q_MIN]) {
           if (sampleBytes[side][q] != null) continue;
           let sum = 0;
-          for (const f of sample) { checkAbort(signal); sum += (await encodeStaticFrame(f.bmp, q, canvas, ctx)).payload.length; }
+          for (const f of sample) { checkAbort(signal); sum += (await encodeStaticFrame(f, q, canvas, ctx)).payload.length; }
           sampleBytes[side][q] = sum / sample.length;
         }
         prog("Calculating options…", 0.8 + (0.2 * ++done) / sides.length);
@@ -888,7 +995,7 @@
       }
       const pick = (st) => cells.filter((c) => c.estado === st).sort((x, y) => y.score - x.score)[0];
       const auto = pick("ok") || pick("baja") || null;
-      const an = { ...base, frames, captureFps, captureSide, sampleBytes, distinct, cells, auto, ms: Math.round(performance.now() - t0) };
+      const an = { ...base, frames, captureFps, captureSide, sampleBytes, distinct, cells, auto, animated: true, ms: Math.round(performance.now() - t0) };
       log("info", "analizar:resultado", {
         ms: an.ms, captureFps, captureSide, distintos: distinct, muestra: M,
         auto: auto && { side: auto.side, fps: auto.fps, est: auto.est, estado: auto.estado },
@@ -904,7 +1011,7 @@
 
   function release(an) {
     if (!an || !an.frames) return;
-    for (const f of new Set(an.frames)) { try { f.bmp.close(); } catch (e) { /* ya cerrado */ } }
+    for (const b of new Set(an.frames.map(bitmapOf))) { try { b.close(); } catch (e) { /* ya cerrado */ } }
     an.frames = null;
   }
 
@@ -912,7 +1019,7 @@
   async function create(an, { side, fps, syncMs = 0, still = false, audio = null, onProgress, signal, packName = "", publisher = "" }) {
     if (!an || !an.frames) throw new Error("Calculate options for the clip first");
     syncMs = Math.max(0, Math.min(1000, Math.round(+syncMs || 0)));
-    still = !!still && an.visual.kind === "image";
+    still = !!still && an.visual.kind === "image" && !an.animated;
     const prog = onProgress || (() => {});
     const t0 = performance.now();
     const { dur } = an;
@@ -929,7 +1036,7 @@
     if ((bitrate / 8) * A.dur > 0.97 * MAX_AUDIO_BYTES) throw new Error(`At ${Math.round(A.dur)} s the audio exceeds 1 MB (WhatsApp limit). Max is about ${Math.floor((0.9 * MAX_AUDIO_BYTES * 8) / 12000 / 60)} minutes.`);
     prog("Extracting audio…", 0);
     // Un audio aparte se corta donde el usuario quiera: se suaviza el corte para evitar clics.
-    const pcm = await extractAudio(A.file, A.start, A.dur, A.file !== an.visual.file ? 8 : 0);
+    const pcm = await extractAudio(A.file, A.start, A.srcDur || A.dur, A.file !== an.visual.file ? 8 : 0, A.tfx);
     checkAbort(signal);
     prog("Encoding audio…", 0.05);
     const { packets, preSkip, config } = await encodeOpus(pcm, bitrate);
@@ -945,7 +1052,7 @@
     const info = {
       tipo: an.visual.kind, ajuste: an.fit,
       duracion: dur, duracionAudio: A.dur, segundosAudio: Math.max(1, Math.round(A.dur)),
-      fps: an.visual.kind === "image" ? null : w.fps, calidad: w.q, lado: w.side, cuadros: w.frames, isAnimated: !still,
+      fps: an.animated ? w.fps : null, efectos: an.fx ? WAAS.fx.summary(an.fx, an.visual.kind) : [], calidad: w.q, lado: w.side, cuadros: w.frames, isAnimated: !still,
       compensacionMs: syncMs, webpBytes: w.bytes.length, estimado: cell && cell.est,
       oggBytes: ogg.length, audioKbps: Math.round(bitrate / 1000), soundSha256: soundSha, paquete: exifMeta["sticker-pack-name"] || "", autor: exifMeta["sticker-pack-publisher"] || "",
       msTotal: Math.round(performance.now() - t0),
@@ -1000,5 +1107,6 @@
   WAAS.create = create;
   WAAS.release = release;
   WAAS.limits = { SIDE, MAX_STICKER_BYTES, MAX_AUDIO_BYTES, SIDES, FPS_LIST };
-  WAAS._internals = { buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score };
+  WAAS.drawCrop = drawFrame;
+  WAAS._internals = { envelope, sameFrame, buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score };
 })();

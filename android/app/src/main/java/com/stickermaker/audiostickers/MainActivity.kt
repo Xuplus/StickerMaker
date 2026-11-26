@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         const val SOUNDS_MEDIA = "https://www.myinstants.com/media/sounds/"
         const val MAX_SOUND_BYTES = 15 * 1024 * 1024
         const val KEY_FAB_BOTTOM = "fabBottom"
-        val SCRIPT_FILES = listOf("logger.js", "convert.js", "wa.js", "ui.js", "main.js")
+        val SCRIPT_FILES = listOf("logger.js", "effects.js", "convert.js", "wa.js", "ui.js", "main.js")
     }
 
     private lateinit var web: WebView
@@ -458,6 +458,16 @@ class MainActivity : ComponentActivity() {
     private fun serveShared(url: Uri): WebResourceResponse? {
         val s = url.toString()
         if (!s.startsWith(SHARED_PREFIX)) return null
+        // Files bundled with the app (the meme caption font), served on WhatsApp's origin.
+        val asset = s.removePrefix(SHARED_PREFIX).removePrefix("asset/")
+        if (asset != s.removePrefix(SHARED_PREFIX)) {
+            if (!Regex("[a-z0-9_-]+\\.ttf").matches(asset)) return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
+            return try {
+                WebResourceResponse("font/ttf", null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), assets.open("waas/fonts/$asset"))
+            } catch (e: Exception) {
+                WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
+            }
+        }
         val uri = sharedUris[s.removePrefix(SHARED_PREFIX)] ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
         return try {
             val type = sharedTypes[s.removePrefix(SHARED_PREFIX)] ?: contentResolver.getType(uri) ?: "application/octet-stream"

@@ -25,6 +25,16 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - pinch to zoom and drag to move the picture inside it;
    - double-tap, or use the *Fit whole picture* / *Fill the square* buttons, to switch between showing everything (transparent edges) and filling the square;
    - for a video, drag the green handles under the picture to choose the part you want.
+
+   **Effects** (tabs under the square; the square previews them live, ▶ plays the preview, *Reset effects* undoes everything):
+   - **Crop:** *Mirror* and *Upside down*, as well as Fit / Fill.
+   - **Filters:** B&W, Noir, Old photo, Sad blue, Vivid, Deep fried, Invert, Rainbow (the colours cycle).
+   - **Animate:**
+     - one motion: Shake, Pulse to sound (the picture throbs with the sound's loud parts), Spin, Wobble, Bounce or Slow zoom;
+     - plus any combination of Fade in, Fade out and Fade to B&W.
+     - These also work on a still photo, which turns it into an animated sticker.
+   - **Text:** classic meme captions at the top and bottom, in white with a black outline; long lines shrink to fit.
+   - **Speed** (videos and GIFs): ½× to 3×, and Forward, Reverse or Boomerang (plays forwards and then backwards). If you use the video's own sound, it follows the speed and direction.
 3. **Sound:**
    - *Video* uses the clip's own sound.
    - *File* lets you pick any audio, or a video to take its sound from.
@@ -62,6 +72,7 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 |---|---|
 | Android app: WhatsApp Web in a WebView presented as desktop Chrome; file picker, mic permission, share target, menu | `android/app/src/main/java/.../MainActivity.kt` |
 | Converter: video/GIF/image + audio → animated WebP (≤ 1 MB, WhatsApp EXIF with `sound-sha256`) + Ogg/Opus mono 48 kHz | `android/app/src/main/assets/waas/convert.js` |
+| Effects: filters, motions, fades, captions, speed and direction (shared by the live preview and the converter) | `android/app/src/main/assets/waas/effects.js` |
 | WhatsApp Web integration: upload the audio, send `stickerMessage` with `stickerAudio`, open Forward | `android/app/src/main/assets/waas/wa.js` |
 | Mobile panel | `android/app/src/main/assets/waas/ui.js` |
 | Start-up (page width, wait for WhatsApp) and log | `main.js`, `logger.js` |
@@ -80,5 +91,7 @@ Locally: `cd android && ./gradlew assembleRelease`, and `node tools/test/run-tes
 The signing key in `android/keystore/` is committed on purpose, so that every CI build installs as an update over the previous one.
 
 ## Credits and license
+
+The meme caption font is [Anton](https://fonts.google.com/specimen/Anton) by Vernon Adams, used under the SIL Open Font License (`android/app/src/main/assets/waas/fonts/OFL-Anton.txt`).
 
 The conversion and WhatsApp Web integration are adapted from [WA-audio-stickers](https://github.com/Shirtep/WA-audio-stickers) by **Shirtep** and its [English fork](https://github.com/vish-4-1/WA-audio-stickers-en) by **vish-4-1**. Both are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md), and so is this project: **non-commercial use only**.
