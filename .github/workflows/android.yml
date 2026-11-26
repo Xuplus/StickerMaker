@@ -1,0 +1,99 @@
+name: Build app
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build signed APK
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../AudioStickers.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AudioStickers-apk
+          path: AudioStickers.apk
+
+      # One rolling release, so the download link never changes:
+      # https://github.com/<owner>/<repo>/releases/latest/download/AudioStickers.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete app-latest --yes --cleanup-tag || true
+          gh release create app-latest AudioStickers.apk \
+            --target "$GITHUB_SHA" \
+            --latest \
+            --title "Audio Stickers 1.0.${{ github.run_number }}" \
+            --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Download **AudioStickers.apk** below on your phone and open it to install or update."
+
+  test-panel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install test tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-pil > /dev/null
+          npm install --no-save playwright@1.64.1
+          npx playwright install --with-deps chromium
+      - name: Run converter and panel tests
+        run: node tools/test/run-tests.js tools/test/out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: panel-test-output
+          path: tools/test/out
+
+  smoke-emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: AudioStickers-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: sh tools/ci/smoke.sh AudioStickers.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-output
+          path: smoke

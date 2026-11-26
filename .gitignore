@@ -1,0 +1,4 @@
+tools/test/out/
+node_modules/
+smoke/
+*.apk

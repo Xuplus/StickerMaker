@@ -1,0 +1,58 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// CI passes the run number so every build installs over the previous one.
+val buildNumber = (System.getenv("BUILD_NUMBER") ?: "1").toInt()
+
+android {
+    namespace = "com.stickermaker.audiostickers"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.stickermaker.audiostickers"
+        minSdk = 30
+        targetSdk = 36
+        versionCode = buildNumber
+        versionName = "1.0.$buildNumber"
+    }
+
+    signingConfigs {
+        // Fixed key kept in the repo so that every build (local or CI) can update the installed app.
+        // It only identifies this personal app; it is not a secret worth protecting.
+        create("shared") {
+            storeFile = file("../keystore/audiostickers.jks")
+            storePassword = "audiostickers"
+            keyAlias = "audiostickers"
+            keyPassword = "audiostickers"
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("shared")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.webkit:webkit:1.14.0")
+}

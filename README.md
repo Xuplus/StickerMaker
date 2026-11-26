@@ -1,0 +1,78 @@
+# Audio Stickers (Android)
+
+An Android app for making **WhatsApp stickers with sound** on your phone. Pick a photo, GIF or video, add a sound (the video's own, an audio file, or a recording) and send it as a sound sticker. You don't need WhatsApp's built-in sound-sticker creator.
+
+> Unofficial. It works by running WhatsApp Web inside the app, so it can break when WhatsApp changes WhatsApp Web.
+
+## Install (on the phone)
+
+1. On your phone, open **<https://github.com/Xuplus/StickerMaker/releases/latest/download/AudioStickers.apk>**. If the repository is private, sign in to GitHub in the browser first.
+2. Open the downloaded file. If Android asks, allow your browser to *install unknown apps*, then tap **Install**.
+3. Updates: download the same link again and install over the old version. Your WhatsApp link is kept.
+
+## First run: link WhatsApp
+
+The app opens WhatsApp Web, which needs to be linked as one of your devices:
+
+1. On the login page, tap **Log in with phone number** (or *Link with phone number instead*) and enter your number.
+2. The page shows an 8-character code. Open **WhatsApp → ⋮ → Linked devices → Link a device → Link with phone number instead** and type the code.
+3. Your chats load in the app. Pinch to zoom if the page looks small, or change the width from the menu (see below).
+
+## Make a sticker
+
+1. Tap the green **speaker button**.
+2. **Picture:** choose a photo, GIF or video. For a video, drag the green handles to choose the part you want. Pick *Fit* (whole picture, transparent edges) or *Crop to square*.
+3. **Sound:**
+   - *Video's sound* uses the clip's own sound.
+   - *Audio file* lets you pick any audio, or a video to take its sound from, and trim it.
+   - *Record* uses the microphone.
+
+   If the picture and the sound have different lengths, choose whether the picture loops or holds its last frame.
+4. **Create:** the app picks the best size and frame rate that fit WhatsApp's 1 MB limit. Tap **Play with sound** to preview.
+5. **Send:**
+   - **Send to open chat:** first open the chat in WhatsApp (close the panel with ×), then come back.
+   - **Send to «You», then choose chats…:** opens WhatsApp's Forward window so you can pick several chats.
+   - **Only save to «You» chat**
+   - **Save files to Downloads** saves the `.webp` sticker and `.ogg` sound to `Downloads/AudioStickers`.
+
+To reuse a sticker later: send it to «You», then in the normal WhatsApp app long-press it and **add it to favourites**.
+
+You can also share a photo, video or audio from your gallery and choose **Make audio sticker**.
+
+**Long-press** the green button for a menu with these options:
+- **Page width:** bigger text or more room.
+- **Reload**
+- **Share debug log:** send this to whoever is helping if something fails.
+
+## Good to know
+
+- **People without sound-sticker support** see "This message is not supported in your version of WhatsApp" until they update WhatsApp. Your own phone may be one of them if sound stickers haven't reached your account yet.
+- **The feature is switched on locally.** The app turns on WhatsApp Web's sound-sticker switches in its own session and sends through WhatsApp Web's internal code. That isn't an official API: a WhatsApp update can break it, and it may go against WhatsApp's terms. Use it at your own risk.
+- **Everything stays on the phone.** Converting runs on the phone. Nothing is sent anywhere except to WhatsApp.
+
+## How it works
+
+| Part | Where |
+|---|---|
+| Android app: WhatsApp Web in a WebView presented as desktop Chrome; file picker, mic permission, share target, menu | `android/app/src/main/java/.../MainActivity.kt` |
+| Converter: video/GIF/image + audio → animated WebP (≤ 1 MB, WhatsApp EXIF with `sound-sha256`) + Ogg/Opus mono 48 kHz | `android/app/src/main/assets/waas/convert.js` |
+| WhatsApp Web integration: upload the audio, send `stickerMessage` with `stickerAudio`, open Forward | `android/app/src/main/assets/waas/wa.js` |
+| Mobile panel | `android/app/src/main/assets/waas/ui.js` |
+| Start-up (page width, wait for WhatsApp) and log | `main.js`, `logger.js` |
+
+The scripts are injected into `web.whatsapp.com` before the page's own scripts run.
+
+### Build and tests
+
+Every push runs `.github/workflows/android.yml`, which:
+- builds the signed APK and publishes it as the `app-latest` release;
+- runs the converter and panel tests (`tools/test/run-tests.js`, headless Chromium);
+- runs a smoke test on an Android emulator (`tools/ci/smoke.sh`).
+
+Locally: `cd android && ./gradlew assembleRelease`, and `node tools/test/run-tests.js`. The tests need Playwright, ffmpeg and Pillow.
+
+The signing key in `android/keystore/` is committed on purpose, so that every CI build installs as an update over the previous one.
+
+## Credits and license
+
+The conversion and WhatsApp Web integration are adapted from [WA-audio-stickers](https://github.com/Shirtep/WA-audio-stickers) by **Shirtep** and its [English fork](https://github.com/vish-4-1/WA-audio-stickers-en) by **vish-4-1**. Both are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md), and so is this project: **non-commercial use only**.

@@ -1,0 +1,478 @@
+package com.stickermaker.audiostickers
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.util.Log
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.webkit.ServiceWorkerClientCompat
+import androidx.webkit.ServiceWorkerControllerCompat
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * WhatsApp Web inside a WebView (presented as desktop Chrome) plus an injected "Audio sticker"
+ * panel that converts media and sends sound stickers through WhatsApp Web's own code.
+ */
+class MainActivity : ComponentActivity() {
+
+    companion object {
+        const val WA_URL = "https://web.whatsapp.com/"
+        const val WA_ORIGIN = "https://web.whatsapp.com"
+        const val SHARED_PREFIX = "https://web.whatsapp.com/__waas_shared__/"
+        const val PREFS = "settings"
+        const val KEY_LAYOUT = "layoutWidth"
+        val LAYOUT_CHOICES = intArrayOf(600, 760, 980)
+        val LAYOUT_LABELS = arrayOf("Narrow (600 px, bigger text)", "Medium (760 px)", "Wide (980 px, like a laptop)")
+        const val DEFAULT_LAYOUT = 760
+        val SCRIPT_FILES = listOf("logger.js", "convert.js", "wa.js", "ui.js", "main.js")
+    }
+
+    private lateinit var web: WebView
+    private lateinit var fab: ImageButton
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingPermission: PermissionRequest? = null
+    private val sharedUris = ConcurrentHashMap<String, Uri>()
+    private val pendingShared = mutableListOf<JSONObject>()
+    private var docStartInjected = false
+    private lateinit var injectedScript: String
+
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val cb = fileCallback
+        fileCallback = null
+        if (cb == null) return@registerForActivityResult
+        val data = res.data
+        if (res.resultCode != RESULT_OK || data == null) {
+            cb.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+        val uris = mutableListOf<Uri>()
+        val clip = data.clipData
+        if (clip != null) for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+        else data.data?.let { uris.add(it) }
+        cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+    }
+
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val req = pendingPermission
+        pendingPermission = null
+        if (req == null) return@registerForActivityResult
+        if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else req.deny()
+    }
+
+    // ------------------------------------------------------------------ setup
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        injectedScript = buildInjectedScript()
+
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.WHITE)
+        web = WebView(this)
+        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val size = (56 * resources.displayMetrics.density).toInt()
+        fab = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_fab)
+            setBackgroundResource(R.drawable.fab_bg)
+            elevation = 8 * resources.displayMetrics.density
+            contentDescription = "Audio sticker"
+            setOnClickListener { web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.toggle()", null) }
+            setOnLongClickListener { showMenu(); true }
+        }
+        val lp = FrameLayout.LayoutParams(size, size, Gravity.BOTTOM or Gravity.END)
+        lp.setMargins(0, 0, (16 * resources.displayMetrics.density).toInt(), (88 * resources.displayMetrics.density).toInt())
+        root.addView(fab, lp)
+        setContentView(root)
+
+        // Edge-to-edge (targetSdk 35+): keep content clear of the system bars and the keyboard.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsets.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            WindowInsets.CONSUMED
+        }
+
+        configureWebView()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript("(window.WAAS && WAAS.ui && WAAS.ui.back) ? WAAS.ui.back() : false") { r ->
+                    if (r != "true") moveTaskToBack(true)
+                }
+            }
+        })
+
+        handleShareIntent(intent)
+        if (savedInstanceState == null) web.loadUrl(WA_URL) else web.restoreState(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
+        WebView.setWebContentsDebuggingEnabled(true)
+        val s = web.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.mediaPlaybackRequiresUserGesture = false
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+        s.setSupportZoom(true)
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+        s.allowFileAccess = false
+        s.allowContentAccess = true
+        s.javaScriptCanOpenWindowsAutomatically = false
+        s.cacheMode = WebSettings.LOAD_DEFAULT
+
+        // WhatsApp Web only runs on desktop browsers: present the WebView's own Chromium as desktop Chrome on Linux.
+        val def = WebSettings.getDefaultUserAgent(this)
+        val full = Regex("Chrome/([\\d.]+)").find(def)?.groupValues?.get(1) ?: "140.0.0.0"
+        val major = full.substringBefore('.')
+        s.userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            try {
+                val brands = listOf(
+                    UserAgentMetadata.BrandVersion.Builder().setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build(),
+                    UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setMajorVersion(major).setFullVersion(full).build(),
+                    UserAgentMetadata.BrandVersion.Builder().setBrand("Not_A Brand").setMajorVersion("24").setFullVersion("24.0.0.0").build(),
+                )
+                val md = UserAgentMetadata.Builder()
+                    .setBrandVersionList(brands)
+                    .setFullVersion(full)
+                    .setPlatform("Linux")
+                    .setPlatformVersion("6.0.0")
+                    .setArchitecture("x86")
+                    .setBitness(64)
+                    .setMobile(false)
+                    .setModel("")
+                    .build()
+                WebSettingsCompat.setUserAgentMetadata(s, md)
+            } catch (e: Throwable) { /* keep the plain user agent */ }
+        }
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+
+        web.addJavascriptInterface(Bridge(), "WAASAndroid")
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(web, injectedScript, setOf(WA_ORIGIN))
+            docStartInjected = true
+        }
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) {
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? = serveShared(request.url)
+            })
+        }
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = serveShared(request.url)
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                val host = url.host ?: return false
+                if (url.scheme == "https" && host == "web.whatsapp.com") return false
+                // Everything else (help pages, links in chats) opens in the normal browser.
+                try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (e: ActivityNotFoundException) { /* ignore */ }
+                return true
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (!docStartInjected && url.startsWith(WA_URL)) view.evaluateJavascript(injectedScript, null)
+                deliverShared()
+            }
+        }
+
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                // Only the panel's own log lines; WhatsApp's console stays out of logcat.
+                if (m.message().contains("[WAAS]")) Log.i("WAAS", m.message().take(1000))
+                return true
+            }
+
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                val mimes = params.acceptTypes
+                    .flatMap { it.split(',') }
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotEmpty() }
+                    .map { if (it.startsWith(".")) MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.drop(1)) ?: "*/*" else it }
+                    .distinct()
+                val intent = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+                when {
+                    mimes.isEmpty() || mimes.contains("*/*") -> intent.type = "*/*"
+                    mimes.size == 1 -> intent.type = mimes[0]
+                    else -> {
+                        intent.type = "*/*"
+                        intent.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
+                    }
+                }
+                if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                return try {
+                    pickFiles.launch(intent)
+                    true
+                } catch (e: ActivityNotFoundException) {
+                    fileCallback = null
+                    callback.onReceiveValue(null)
+                    false
+                }
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if (request.origin.host != "web.whatsapp.com" || !wantsAudio) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        pendingPermission?.deny()
+                        pendingPermission = request
+                        micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+            }
+        }
+
+        web.setDownloadListener { url, _, _, _, _ ->
+            if (url.startsWith("http")) try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) { /* ignore */ }
+        }
+    }
+
+    /** Concatenates the injected scripts, preceded by the layout width (viewport) setup. */
+    private fun buildInjectedScript(): String {
+        val sb = StringBuilder()
+        sb.append("(function(){if(window.top!==window||window.__waasInjected)return;window.__waasInjected=true;\n")
+        sb.append("window.WAAS_PLATFORM={android:true,layoutWidth:").append(layoutWidth()).append(",appVersion:")
+            .append(JSONObject.quote(appVersion())).append("};\n")
+        for (f in SCRIPT_FILES) {
+            sb.append("try{\n")
+            sb.append(assets.open("waas/$f").bufferedReader().use { it.readText() })
+            sb.append("\n}catch(e){console.error('[WAAS] ").append(f).append("',e);}\n")
+        }
+        sb.append("})();")
+        return sb.toString()
+    }
+
+    private fun layoutWidth(): Int = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_LAYOUT, DEFAULT_LAYOUT)
+
+    private fun appVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (e: Exception) { "?" }
+
+    // ------------------------------------------------------------------ long-press menu
+
+    private fun showMenu() {
+        val items = arrayOf("Page width…", "Reload WhatsApp", "Share debug log", "About")
+        AlertDialog.Builder(this)
+            .setTitle("Audio Stickers ${appVersion()}")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> chooseLayout()
+                    1 -> web.reload()
+                    2 -> web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.shareLog && WAAS.ui.shareLog()", null)
+                    3 -> AlertDialog.Builder(this)
+                        .setTitle("About")
+                        .setMessage(
+                            "Unofficial tool. Runs WhatsApp Web and adds a panel to create stickers with sound.\n\n" +
+                                "Tap the green button to open the panel. Long-press it for this menu.\n\n" +
+                                "Conversion and sending code adapted from WA-audio-stickers by Shirtep " +
+                                "(PolyForm Noncommercial 1.0.0) and its English fork by vish-4-1."
+                        )
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun chooseLayout() {
+        val current = LAYOUT_CHOICES.indexOf(layoutWidth()).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("WhatsApp page width")
+            .setSingleChoiceItems(LAYOUT_LABELS, current) { d, which ->
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_LAYOUT, LAYOUT_CHOICES[which]).apply()
+                d.dismiss()
+                Toast.makeText(this, "Restarting…", Toast.LENGTH_SHORT).show()
+                recreateWithNewScript()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun recreateWithNewScript() {
+        // Document-start scripts cannot be replaced in place: restart the activity.
+        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(i)
+        finish()
+        Runtime.getRuntime().exit(0)
+    }
+
+    // ------------------------------------------------------------------ shared files
+
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val uris = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { uris.add(it) }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+            }
+            else -> return
+        }
+        if (uris.isEmpty()) return
+        synchronized(pendingShared) {
+            for (u in uris) {
+                val id = UUID.randomUUID().toString()
+                sharedUris[id] = u
+                var name = "shared"
+                try {
+                    contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) name = c.getString(0) ?: name
+                    }
+                } catch (e: Exception) { /* keep default */ }
+                val type = contentResolver.getType(u) ?: intent.type ?: "application/octet-stream"
+                pendingShared.add(JSONObject().put("url", SHARED_PREFIX + id).put("name", name).put("type", type))
+            }
+        }
+        intent.action = null
+        deliverShared()
+    }
+
+    private fun deliverShared() {
+        if (!::web.isInitialized) return
+        web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.pullShared && WAAS.ui.pullShared()", null)
+    }
+
+    private fun serveShared(url: Uri): WebResourceResponse? {
+        val s = url.toString()
+        if (!s.startsWith(SHARED_PREFIX)) return null
+        val uri = sharedUris[s.removePrefix(SHARED_PREFIX)] ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
+        return try {
+            val type = contentResolver.getType(uri) ?: "application/octet-stream"
+            WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), contentResolver.openInputStream(uri))
+        } catch (e: Exception) {
+            WebResourceResponse("text/plain", "utf-8", 500, "Error", mapOf(), null)
+        }
+    }
+
+    // ------------------------------------------------------------------ JS bridge
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun takeShared(): String = synchronized(pendingShared) {
+            val arr = JSONArray()
+            pendingShared.forEach { arr.put(it) }
+            pendingShared.clear()
+            arr.toString()
+        }
+
+        /** Saves a file (base64) to Downloads/AudioStickers. Returns "" on success or an error message. */
+        @JavascriptInterface
+        fun saveFile(name: String, mime: String, base64: String): String = try {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AudioStickers")
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Exception("MediaStore refused the file")
+            contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw Exception("Could not open the file")
+            ""
+        } catch (e: Exception) {
+            e.message ?: e.toString()
+        }
+
+        /** Opens the Android share sheet with a text file (used for the debug log). */
+        @JavascriptInterface
+        fun shareText(name: String, text: String) {
+            runOnUiThread {
+                try {
+                    val dir = File(cacheDir, "shared").apply { mkdirs() }
+                    val f = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                    f.writeText(text)
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f)
+                    val send = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .putExtra(Intent.EXTRA_SUBJECT, name)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    startActivity(Intent.createChooser(send, "Share debug log"))
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Could not share: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun toast(text: String) {
+            runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show() }
+        }
+
+        /** Hides the floating button while the panel is open (it would cover the panel's buttons). */
+        @JavascriptInterface
+        fun panelVisible(visible: Boolean) {
+            runOnUiThread { fab.visibility = if (visible) View.GONE else View.VISIBLE }
+        }
+    }
+}

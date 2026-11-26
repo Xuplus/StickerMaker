@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Audio Stickers test harness</title>
+<style>body { font-family: sans-serif; margin: 0; padding: 20px; background: #efeae2; } .fake { height: 2000px; }</style>
+<script>
+  // Mimic what the Android app injects. ?android=1 simulates the scaled desktop layout of the WebView.
+  const q = new URLSearchParams(location.search);
+  window.WAAS_PLATFORM = q.get("android") ? { android: true, layoutWidth: 760, appVersion: "test" } : { appVersion: "test" };
+</script>
+<script src="/android/app/src/main/assets/waas/logger.js"></script>
+<script src="/android/app/src/main/assets/waas/convert.js"></script>
+<script src="/android/app/src/main/assets/waas/wa.js"></script>
+<script src="/android/app/src/main/assets/waas/ui.js"></script>
+<script src="/android/app/src/main/assets/waas/main.js"></script>
+</head>
+<body>
+<div class="fake">Fake WhatsApp Web page (no WhatsApp internals here).</div>
+<script>
+  // Helpers used by run-tests.js
+  window.fetchFile = async (url, name, type) => {
+    const r = await fetch(url);
+    const b = await r.blob();
+    return new File([b], name, { type: type || b.type });
+  };
+  window.b64 = async (blob) => {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+</script>
+</body>
+</html>
