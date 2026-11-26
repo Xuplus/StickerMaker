@@ -200,6 +200,37 @@ async function featureTests(browser, base) {
   await ctx.close();
 }
 
+// Regression (1.0.6 bug report): on Android a picked file is a link to the gallery's copy; if it becomes
+// unreadable or changes after picking, «Create» failed ("could not be decoded" / MEDIA_ELEMENT_ERROR).
+// Simulate by rewriting the picked file on disk before creating.
+async function staleFileTests(browser, base) {
+  const tmpDir = path.join(OUT, "picked");
+  fs.mkdirSync(tmpDir, { recursive: true });
+  for (const name of ["face.png", "clip.mp4"]) {
+    const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+    await page.waitForFunction(() => window.WAAS && WAAS.ui);
+    await page.evaluate(() => WAAS.ui.show());
+    const tmp = path.join(tmpDir, name);
+    fs.copyFileSync(path.join(MEDIA, name), tmp);
+    await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(tmp);
+    await page.waitForFunction(() => WAAS.ui._state.visual, null, { timeout: 30000 });
+    const audio = path.join(tmpDir, "tone-" + name + ".mp3");
+    fs.copyFileSync(path.join(MEDIA, "tone.mp3"), audio);
+    await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(audio);
+    await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+    if (name.endsWith(".mp4")) await page.getByRole("button", { name: "File", exact: true }).click();
+    fs.writeFileSync(tmp, "changed after picking");
+    fs.writeFileSync(audio, "changed after picking");
+    await page.getByRole("button", { name: /Create sticker/ }).click();
+    await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 90000 });
+    const st = await page.evaluate(() => WAAS.ui._root.querySelector(".status").textContent);
+    check(`picked ${name} still works after the gallery file changes`, /Sticker ready/.test(st), st);
+    await ctx.close();
+  }
+}
+
 async function uiTests(browser, base) {
   // Phone-like context: the page is laid out at 760 px (like in the app) and scaled to a 412 px screen.
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -282,6 +313,7 @@ async function uiTests(browser, base) {
     await page.close();
     await uiTests(browser, base);
     await featureTests(browser, base);
+    await staleFileTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

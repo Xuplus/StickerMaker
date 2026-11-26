@@ -140,6 +140,26 @@
     });
   }
 
+  // Files picked on Android are links to the gallery's copy, read again on every use. If the gallery
+  // (e.g. Google Photos) revokes access or reports a change, later reads fail ("could not be decoded",
+  // "MEDIA_ELEMENT_ERROR"). Copy the bytes once, right after picking, so the sticker never depends on it.
+  const MAX_COPY = 300e6;
+  async function ownCopy(file) {
+    if (!file || file.size > MAX_COPY) return file;
+    try {
+      const buf = await file.arrayBuffer();
+      return new File([buf], file.name, { type: file.type, lastModified: file.lastModified });
+    } catch (e) {
+      throw new Error("Could not read the file from your gallery (" + (e && e.message ? e.message : e) + ")");
+    }
+  }
+  // Explains the errors browsers give when a file can no longer be read.
+  function friendly(e) {
+    const m = String((e && e.message) || e);
+    if (/could not be decoded|MEDIA_ELEMENT_ERROR|NotReadable|could not be read/i.test(m)) return m + " — choose the file again.";
+    return m;
+  }
+
   function download(blob, name) {
     const a = h("a", { href: URL.createObjectURL(blob), download: name });
     document.body.append(a);
@@ -515,6 +535,7 @@
     async function setVisual(file) {
       await run("picture", async () => {
         picInfo.textContent = "Reading " + file.name + "…";
+        try { file = await ownCopy(file); } catch (e) { picInfo.textContent = e.message; log("error", "ui:picture-copy", e); return; }
         S.visual = null; S.videoAudio = null;
         picImg.style.display = "none"; vWrap.style.display = "none"; vTrim.media.style.display = "none";
         vTrim.clear();
@@ -744,6 +765,7 @@
     async function setAudioFile(file, from) {
       await run("audio", async () => {
         audInfo.textContent = "Reading " + file.name + "…";
+        try { file = await ownCopy(file); } catch (e) { audInfo.textContent = e.message; log("error", "ui:audio-copy", e); return; }
         try {
           const a = await WAAS.probeAudio(file);
           S.audioFile = file;
@@ -916,7 +938,7 @@
         result.style.display = "";
         setTimeout(() => sendSection.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
       } catch (e) {
-        setStatus(e.name === "AbortError" ? "Cancelled." : "Error: " + e.message, 0, e.name !== "AbortError");
+        setStatus(e.name === "AbortError" ? "Cancelled." : "Error: " + friendly(e), 0, e.name !== "AbortError");
       }
       refresh();
     });
