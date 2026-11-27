@@ -672,7 +672,7 @@ async function themeTests(browser, base) {
   await page.screenshot({ path: path.join(OUT, "ui-15-trim.png") });
 
   // Theme menu in the header.
-  await page.getByRole("button", { name: "Theme" }).click();
+  await page.getByRole("button", { name: "More options" }).click();
   await page.screenshot({ path: path.join(OUT, "ui-16-theme-menu.png") });
   await page.locator("#waas-root .menu button", { hasText: "Dark" }).click();
   const dark = await page.evaluate(() => ({
@@ -700,6 +700,197 @@ async function themeTests(browser, base) {
   await ctx.close();
 }
 
+// Undo / redo: effects, captions, the picture itself and the sound file.
+async function undoTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui);
+  await page.evaluate(() => WAAS.ui.show());
+  const st = () => page.evaluate(() => {
+    const s = WAAS.ui._snapshot();
+    return { kind: s.visual && s.visual.kind, filter: s.fx && s.fx.filter, top: s.fx && s.fx.top, audio: !!s.audio, trim: s.audio && s.audio.trim, n: WAAS.ui._history.stack.length, i: WAAS.ui._history.idx };
+  });
+  const settle = () => page.waitForTimeout(700);
+  const undo = page.getByRole("button", { name: "Undo" }), redo = page.getByRole("button", { name: "Redo" });
+  check("undo: nothing to undo at first", await undo.isDisabled(), "");
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await settle();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Filters" }).click();
+  await page.locator("#waas-root .tile", { hasText: "B&W" }).click();
+  await settle();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Text" }).click();
+  await page.locator('#waas-root input[placeholder="Top text"]').fill("HELLO");
+  await settle();
+  const s0 = await st();
+  await undo.click();
+  await settle();
+  const s1 = await st();
+  await undo.click();
+  await settle();
+  const s2 = await st();
+  await redo.click();
+  await settle();
+  const s3 = await st();
+  const caption = await page.locator('#waas-root input[placeholder="Top text"]').inputValue();
+  check("undo: steps back through caption and filter, redo brings them back",
+    s0.top === "HELLO" && s0.filter === "bw" && s1.top === "" && s1.filter === "bw" && s2.filter === "none" && s3.filter === "bw" && s3.top === "" && caption === "",
+    JSON.stringify({ s0, s1, s2, s3, caption }));
+  // A new change after undoing drops the redo branch.
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Filters" }).click();
+  await page.locator("#waas-root .tile", { hasText: "Noir" }).click();
+  await settle();
+  check("undo: a new change clears redo", await redo.isDisabled() && (await st()).filter === "noir", "");
+  // Picture and sound.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "anim.gif"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "gif", null, { timeout: 30000 });
+  await settle();
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await settle();
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0.5, 2));
+  await settle();
+  const t0 = await st();
+  await undo.click(); await settle();
+  const t1 = await st();
+  await undo.click(); await settle();
+  const t2 = await st();
+  await undo.click(); await settle();
+  const t3 = await st();
+  check("undo: sound trim, sound file and picture change are undone in order",
+    t0.trim.join() === "0.5,2" && t1.audio && t1.trim[0] === 0 && !t2.audio && t2.kind === "gif" && t3.kind === "image" && t3.filter === "noir",
+    JSON.stringify({ t0, t1, t2, t3 }));
+  await redo.click(); await settle();
+  await redo.click(); await settle();
+  await redo.click(); await settle();
+  const t4 = await st();
+  check("redo: picture, sound and trim come back", t4.kind === "gif" && t4.audio && t4.trim.join() === "0.5,2", JSON.stringify(t4));
+  await ctx.close();
+}
+
+async function libraryTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.lib);
+  // Start from an empty library (the test profile is reused between groups).
+  await page.evaluate(async () => { for (const it of await WAAS.lib.list()) await WAAS.lib.remove(it.id); });
+  await page.evaluate(() => {
+    WAAS.ui.show();
+    WAAS.waReady = true;
+    WAAS.wa.getActiveChat = () => ({ formattedTitle: "Test chat" });
+    WAAS.wa.publish = async (r, o) => { window.__published = { dest: o.destino, fwd: o.abrirReenviar, webp: r.webp.size, ogg: r.ogg.size }; };
+  });
+  const lib = page.getByRole("button", { name: "My stickers" });
+  await lib.click();
+  await page.waitForSelector("#waas-root .empty");
+  check("library: empty state explains what it is for", /No stickers yet/.test(await page.locator("#waas-root .empty").innerText()), "");
+  await page.screenshot({ path: path.join(OUT, "lib-0-empty.png") });
+  await page.getByRole("button", { name: "Make a sticker" }).click();
+
+  // Make one: photo + tone, B&W.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._setFx({ filter: "bw" }));
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0.5, 2));
+  await page.waitForTimeout(300);
+  const createBtn = page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ });
+  // Creates, and waits until the new sticker is in My stickers.
+  const create = async () => {
+    await page.evaluate(() => { window.__prev = WAAS.ui._state.result; });
+    await createBtn.click();
+    await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result !== window.__prev && WAAS.ui._state.result.libId, null, { timeout: 60000 });
+  };
+  await create();
+  let n = await page.evaluate(async () => (await WAAS.lib.list()).length);
+  check("library: a created sticker is kept", n === 1, String(n));
+  // A tweak, then create again: the same entry is updated.
+  await page.evaluate(() => WAAS.ui._setFx({ filter: "noir" }));
+  await page.waitForTimeout(300);
+  await create();
+  n = await page.evaluate(async () => (await WAAS.lib.list()).length);
+  check("library: creating again after a tweak updates the entry (not a copy)", n === 1, String(n));
+  // Send it, then change and create again: now a second entry (the sent one is kept as it was).
+  await page.getByRole("button", { name: /Only save to/ }).click();
+  await page.waitForFunction(() => window.__published, null, { timeout: 10000 });
+  await page.evaluate(() => { window.__published = null; WAAS.ui._setFx({ filter: "none" }); });
+  await page.waitForTimeout(300);
+  await create();
+  const list = await page.evaluate(async () => (await WAAS.lib.list()).map((x) => ({ sent: x.sent, editable: x.editable, thumb: !!x.thumb })));
+  check("library: after sending, a new version is a new entry", list.length === 2 && list[1].sent === 1 && list[0].sent === 0 && list.every((x) => x.editable && x.thumb), JSON.stringify(list));
+
+  // Grid → detail → send again.
+  await lib.click();
+  await page.waitForSelector("#waas-root .ltile");
+  const tiles = await page.locator("#waas-root .ltile").count();
+  const head = await page.locator("#waas-root h1").innerText();
+  const undoHidden = await page.getByRole("button", { name: "Undo" }).isHidden();
+  check("library: grid shows every sticker, header becomes «My stickers»", tiles === 2 && head === "My stickers" && undoHidden, JSON.stringify({ tiles, head, undoHidden }));
+  await page.screenshot({ path: path.join(OUT, "lib-1-grid.png") });
+  await page.locator("#waas-root .ltile").nth(1).click();
+  await page.getByRole("button", { name: "Edit again" }).waitFor();
+  await page.screenshot({ path: path.join(OUT, "lib-2-detail.png") });
+  const meta = await page.locator("#waas-root .lib").innerText();
+  check("library: detail shows when it was made and that it was sent", /sent once/.test(meta) && /Today/.test(meta), meta.slice(0, 200));
+  // Android back: detail → grid → editor.
+  await page.evaluate(() => WAAS.ui.back());
+  await page.waitForSelector("#waas-root .ltile");
+  check("library: back from a sticker returns to the grid", (await page.locator("#waas-root h1").innerText()) === "My stickers", "");
+  await page.locator("#waas-root .ltile").nth(1).click();
+  await page.getByRole("button", { name: /Send to open chat/ }).click();
+  await page.waitForFunction(() => window.__published, null, { timeout: 10000 });
+  const pub = await page.evaluate(() => ({ p: window.__published, visible: WAAS.ui.visible }));
+  const sent = await page.evaluate(async () => (await WAAS.lib.list()).map((x) => x.sent));
+  check("library: send again from My stickers", pub.p.dest === "abierto" && !pub.visible && sent[0] === 2, JSON.stringify({ pub, sent }));
+
+  // Edit again: puts the project back (B&W was the first version; the sent entry has noir).
+  await page.evaluate(() => { window.__published = null; WAAS.ui.show(); });
+  await page.waitForSelector("#waas-root .lib .preview");
+  // Change the editor first so we can check that undo brings it back.
+  await page.evaluate(() => WAAS.ui.back());
+  await page.waitForSelector("#waas-root .ltile");
+  await page.evaluate(() => WAAS.ui.back());
+  await page.evaluate(() => WAAS.ui._setFx({ filter: "sepia" }));
+  await page.waitForTimeout(700);
+  await lib.click();
+  await page.locator("#waas-root .ltile").first().click(); // most recently used: the sent one (noir)
+  await page.getByRole("button", { name: "Edit again" }).click();
+  await page.waitForFunction(() => !WAAS.ui._lib.open && WAAS.ui._state.fx && WAAS.ui._state.fx.filter === "noir", null, { timeout: 30000 });
+  await page.waitForTimeout(700);
+  const ed = await page.evaluate(() => {
+    const s = WAAS.ui._snapshot();
+    return { filter: s.fx.filter, trim: s.audio && s.audio.trim, kind: s.visual.kind, created: [...WAAS.ui._root.querySelectorAll(".body .big")].map((b) => b.textContent).join("|") };
+  });
+  check("library: edit again restores picture, effects and sound trim, shown as created",
+    ed.filter === "noir" && ed.kind === "image" && ed.trim && ed.trim.join() === "0.5,2" && /Created/.test(ed.created), JSON.stringify(ed));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(700);
+  const back = await page.evaluate(() => WAAS.ui._snapshot().fx.filter);
+  check("library: undo after «Edit again» brings back what you had", back === "sepia", back);
+
+  // Delete (with a confirmation).
+  await lib.click();
+  await page.locator("#waas-root .ltile").first().click();
+  await page.getByRole("button", { name: "Delete from My stickers" }).click();
+  await page.screenshot({ path: path.join(OUT, "lib-3-delete.png") });
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".ltile").length === 1, null, { timeout: 10000 });
+  const files = await page.evaluate(() => new Promise((res) => {
+    const r = indexedDB.open("waas-library");
+    r.onsuccess = () => { const q = r.result.transaction("files").objectStore("files").count(); q.onsuccess = () => res(q.result); };
+  }));
+  check("library: delete removes it (source files still used by the other one are kept)", files === 2, String(files));
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: path.join(OUT, "lib-4-dark.png") });
+  await ctx.close();
+}
+
 (async () => {
   makeMedia();
   const srv = await serve();
@@ -724,6 +915,8 @@ async function themeTests(browser, base) {
     if (want("feature")) await featureTests(browser, base);
     if (want("stale")) await staleFileTests(browser, base);
     if (want("theme")) await themeTests(browser, base);
+    if (want("undo")) await undoTests(browser, base);
+    if (want("library")) await libraryTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

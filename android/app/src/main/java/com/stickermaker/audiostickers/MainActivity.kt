@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
         // Behind the status bar: WhatsApp Web's background in each theme.
         const val BAR_LIGHT = 0xFFFFFFFF.toInt()
         const val BAR_DARK = 0xFF111B21.toInt()
-        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "audiofx.js", "convert.js", "wa.js", "ui.js", "main.js")
+        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "audiofx.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
     }
 
     private lateinit var web: WebView
@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
     private val pendingShared = mutableListOf<JSONObject>()
     private var docStartInjected = false
     private lateinit var injectedScript: String
+    private lateinit var updater: Updater
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val cb = fileCallback
@@ -167,8 +168,18 @@ class MainActivity : ComponentActivity() {
             }
         })
 
+        updater = Updater(this, net) { dialog() }
         handleShareIntent(intent)
-        if (savedInstanceState == null) web.loadUrl(WA_URL) else web.restoreState(savedInstanceState)
+        if (savedInstanceState == null) {
+            web.loadUrl(WA_URL)
+            // After WhatsApp has had time to load, so the question does not get in the way.
+            root.postDelayed({ if (!isFinishing) updater.autoCheck() }, 6000)
+        } else web.restoreState(savedInstanceState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::updater.isInitialized) updater.onResume()
     }
 
     // ------------------------------------------------------------------ theme
@@ -422,7 +433,7 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------ long-press menu
 
     private fun showMenu() {
-        val items = arrayOf("Theme…", "Page width…", "Reload WhatsApp", "Share debug log", "About")
+        val items = arrayOf("Theme…", "Page width…", "Reload WhatsApp", "Check for updates", "Share debug log", "About")
         dialog()
             .setTitle("Audio Stickers ${appVersion()}")
             .setItems(items) { _, which ->
@@ -430,8 +441,9 @@ class MainActivity : ComponentActivity() {
                     0 -> chooseTheme()
                     1 -> chooseLayout()
                     2 -> web.reload()
-                    3 -> web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.shareLog && WAAS.ui.shareLog()", null)
-                    4 -> dialog()
+                    3 -> updater.check(manual = true)
+                    4 -> web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.shareLog && WAAS.ui.shareLog()", null)
+                    5 -> dialog()
                         .setTitle("About")
                         .setMessage(
                             "Unofficial tool. Runs WhatsApp Web and adds a panel to create stickers with sound.\n\n" +
@@ -665,6 +677,15 @@ class MainActivity : ComponentActivity() {
         fun setTheme(mode: String) {
             runOnUiThread { setThemeMode(mode, false) }
         }
+
+        /** «Check for updates» in the panel's menu. */
+        @JavascriptInterface
+        fun checkUpdates() {
+            runOnUiThread { updater.check(manual = true) }
+        }
+
+        @JavascriptInterface
+        fun appVersion(): String = this@MainActivity.appVersion()
 
         @JavascriptInterface
         fun toast(text: String) {

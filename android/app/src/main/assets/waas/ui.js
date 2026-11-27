@@ -23,20 +23,38 @@
            --err:#f15c6d; --warn:#e0b44c; --sel:rgba(0,168,132,.32); --chk1:#2f3d46; --chk2:#202c33; --dim:rgba(11,20,26,.72);
            --wave:#aebac1; --shadow:0 6px 24px rgba(0,0,0,.55); color-scheme: dark; }
   header { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 4px 0 14px; border-bottom: 1px solid var(--line); flex: none; position: relative; }
-  header h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ibtn:disabled { opacity: .3; background: none; }
   .chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: var(--card); color: var(--muted); white-space: nowrap; margin-right: 4px; }
   .chip.ok { color: var(--accent); }
   .x, .ibtn { border: none; background: none; color: var(--fg); font-size: 24px; line-height: 1; width: 40px; height: 40px; border-radius: 20px; padding: 0;
            display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .x:active, .ibtn:active, .ibtn.open { background: var(--card); }
   svg.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .menu { position: absolute; top: 46px; right: 48px; z-index: 5; min-width: 220px; padding: 6px; border-radius: 14px; background: var(--bg);
+  .menu { position: absolute; top: 46px; right: 44px; z-index: 5; min-width: 220px; padding: 6px; border-radius: 14px; background: var(--bg);
           border: 1px solid var(--line); box-shadow: var(--shadow); }
   .menu .mt { font-size: 12px; color: var(--muted); padding: 6px 10px 4px; }
   .menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 10px; border: none; border-radius: 10px; background: none; color: var(--fg); font-size: 15px; text-align: left; }
   .menu button.on { background: var(--sel); font-weight: 600; }
   .menu button .ck { margin-left: auto; color: var(--accent); visibility: hidden; }
   .menu button.on .ck { visibility: visible; }
+  header.sub { padding-left: 4px; }
+  .lgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .ltile { position: relative; aspect-ratio: 1; border: none; border-radius: 12px; padding: 6px; overflow: hidden;
+           background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 16px 16px; }
+  .ltile img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .ltile .len { position: absolute; right: 5px; bottom: 5px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
+  .lhead { margin: 2px 0 10px; }
+  .empty { text-align: center; padding: 48px 16px 20px; }
+  .empty .ic { width: 52px; height: 52px; color: var(--muted); }
+  .empty b { display: block; margin: 10px 0 6px; font-size: 17px; }
+  .danger { color: var(--err) !important; }
+  .confirm { display: flex; align-items: center; gap: 8px; text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--card); font-size: 14px; }
+  .menu hr { border: none; border-top: 1px solid var(--line); margin: 6px 4px; }
+  .menu .ver { font-size: 12px; color: var(--muted); padding: 4px 10px 6px; }
+  .toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 6; max-width: 86%; padding: 9px 16px; border-radius: 20px;
+           background: var(--fg); color: var(--bg); font-size: 14px; box-shadow: var(--shadow); pointer-events: none; opacity: 0; transition: opacity .2s; text-align: center; }
+  .toast.on { opacity: 1; }
   .body { flex: 1; overflow-y: auto; padding: 10px 12px 28px; overscroll-behavior: contain; }
   section { background: var(--card); border-radius: 14px; padding: 14px; margin: 0 0 12px; }
   section.off { opacity: .45; pointer-events: none; }
@@ -206,6 +224,14 @@
     light: () => icon("M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"),
     dark: () => icon("M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"),
     auto: () => icon("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", { d: "M12 3v18a9 9 0 0 0 0-18z", fill: true }),
+    undo: () => icon("M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"),
+    redo: () => icon("M15 14l5-5-5-5", "M20 9H9.5a5.5 5.5 0 0 0 0 11H13"),
+    library: () => icon("M5 4h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M14 4h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
+      "M5 13h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z", "M16.5 13v7M13 16.5h7"),
+    more: () => icon({ d: "M12 3.5a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0-3.6zM12 10.2a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0-3.6zM12 16.9a1.8 1.8 0 1 0 0 3.6a1.8 1.8 0 1 0 0-3.6z", fill: true }),
+    back: () => icon("M15 5l-7 7 7 7"),
+    update: () => icon("M12 4v11", "M7 10l5 5 5-5", "M5 20h14"),
+    log: () => icon("M7 3h7l5 5v13H7z", "M14 3v5h5", "M10 13h6M10 17h6"),
   };
   const THEME_NAMES = { auto: "Auto (follow the phone)", light: "Light", dark: "Dark" };
   const isVideoFile = (f) => /^video\//i.test(f.type || "") || /\.(mp4|m4v|mov|webm|mkv|3gp|avi)$/i.test(f.name || "");
@@ -282,6 +308,7 @@
       fit: "auto",
       result: null,
       resultKey: null,
+      lib: { last: null, lastSent: false, lastVisual: null }, // the My stickers entry this project last made
       urls: [],
     };
     const refreshers = new Set();
@@ -1007,10 +1034,11 @@
       softRefresh();
     }, { passive: false });
 
-    async function setVisual(file) {
+    // o.own: the file is already ours (undo, library), no need to copy it. file = null removes the picture.
+    async function setVisual(file, o = {}) {
       await run("picture", async () => {
-        picInfo.textContent = "Reading " + file.name + "…";
-        try { file = await ownCopy(file); } catch (e) { picInfo.textContent = e.message; log("error", "ui:picture-copy", e); return; }
+        if (file) picInfo.textContent = "Reading " + file.name + "…";
+        if (file && !o.own) try { file = await ownCopy(file); } catch (e) { picInfo.textContent = e.message; log("error", "ui:picture-copy", e); return; }
         stopAll();
         S.visual = null; S.videoAudio = null;
         if (S.gif) { S.gif.frames.forEach((f) => f.bmp.close()); S.gif = null; }
@@ -1019,6 +1047,7 @@
         topInput.value = botInput.value = "";
         for (const el of [picImg, vTrim.media, gifCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
         vTrim.clear();
+        if (!file) { picInfo.textContent = ""; return; }
         try {
           if (isVideoFile(file)) {
             const info = await WAAS.probeVideo(file);
@@ -1342,10 +1371,11 @@
     qInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); qInput.blur(); runSearch(qInput.value.trim()); } });
     moreBtn.addEventListener("click", () => runSearch(SR.q, true));
 
-    async function setAudioFile(file, from) {
+    async function setAudioFile(file, from, o = {}) {
       await run("audio", async () => {
+        if (!file) { S.audioFile = null; aTrim.clear(); audInfo.textContent = ""; return; }
         audInfo.textContent = "Reading " + file.name + "…";
-        try { file = await ownCopy(file); } catch (e) { audInfo.textContent = e.message; log("error", "ui:audio-copy", e); return; }
+        if (!o.own) try { file = await ownCopy(file); } catch (e) { audInfo.textContent = e.message; log("error", "ui:audio-copy", e); return; }
         try {
           const a = await WAAS.probeAudio(file);
           S.audioFile = file;
@@ -1588,6 +1618,20 @@
     };
     const revoke = () => { S.urls.forEach((u) => URL.revokeObjectURL(u)); S.urls = []; };
 
+    // The sticker shown under «Create»: just made, or opened from My stickers.
+    function showResult(res, key) {
+      revoke();
+      S.result = res;
+      S.resultKey = key;
+      const u1 = URL.createObjectURL(res.webp), u2 = URL.createObjectURL(res.ogg);
+      S.urls.push(u1, u2);
+      resImg.src = u1;
+      resAudio.src = u2;
+      const i = res.info;
+      resInfo.textContent = `${fmtT(i.duracion)} · ${i.lado} px${i.fps ? " · " + i.fps + " fps" : ""} · sticker ${fmtB(i.webpBytes)} · sound ${fmtB(i.oggBytes)}`;
+      result.style.display = "";
+    }
+
     createBtn.addEventListener("click", async () => {
       const p = params();
       if (p.missing) return;
@@ -1609,17 +1653,10 @@
           }
         });
         saveMeta();
-        S.result = res;
-        S.resultKey = key;
-        const u1 = URL.createObjectURL(res.webp), u2 = URL.createObjectURL(res.ogg);
-        S.urls.push(u1, u2);
-        resImg.src = u1;
-        resAudio.src = u2;
-        const i = res.info;
-        resInfo.textContent = `${fmtT(i.duracion)} · ${i.lado} px${i.fps ? " · " + i.fps + " fps" : ""} · sticker ${fmtB(i.webpBytes)} · sound ${fmtB(i.oggBytes)}`;
+        showResult(res, key);
         setStatus("Sticker ready. Check it, then send it below.", 1);
-        result.style.display = "";
         setTimeout(() => sendSection.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+        keepInLibrary(res);
       } catch (e) {
         setStatus(e.name === "AbortError" ? "Cancelled." : "Error: " + friendly(e), 0, e.name !== "AbortError");
       }
@@ -1656,71 +1693,94 @@
       } catch (e) { return null; }
     };
 
-    async function send(dest, forward) {
-      if (!S.result) return;
-      sendStatus.className = "status";
+    // Sends a sticker (the one just made, or one from My stickers). Returns true when sent.
+    async function sendSticker(res, dest, forward, statusEl, retag) {
+      statusEl.className = "status";
       try {
         await run("send", async () => {
-          const i = S.result.info;
-          if (packInput.value.trim() !== (i.paquete || "") || authorInput.value.trim() !== (i.autor || "")) {
-            S.result.webp = await WAAS.retagWebp(S.result.webp, { packName: packInput.value, publisher: authorInput.value, soundSha: i.soundSha256 });
+          const i = res.info;
+          if (retag && (packInput.value.trim() !== (i.paquete || "") || authorInput.value.trim() !== (i.autor || ""))) {
+            res.webp = await WAAS.retagWebp(res.webp, { packName: packInput.value, publisher: authorInput.value, soundSha: i.soundSha256 });
             i.paquete = packInput.value.trim(); i.autor = authorInput.value.trim();
           }
-          saveMeta();
-          await WAAS.wa.publish(S.result, { destino: dest, abrirReenviar: forward, onProgress: (txt) => { sendStatus.textContent = txt; } });
+          if (retag) saveMeta();
+          await WAAS.wa.publish(res, { destino: dest, abrirReenviar: forward, onProgress: (txt) => { statusEl.textContent = txt; } });
         });
-        sendStatus.textContent = forward ? "Sent. Pick the chats in WhatsApp's Forward window." : "Sent ✓";
-        if (forward || dest === "abierto") {
-          hide();
-          toast(forward ? "Choose chats to forward to" : "Sticker sent");
-        }
       } catch (e) {
-        sendStatus.textContent = "Could not send: " + e.message;
-        sendStatus.className = "status err";
+        statusEl.textContent = "Could not send: " + e.message;
+        statusEl.className = "status err";
+        return false;
       }
+      statusEl.textContent = forward ? "Sent. Pick the chats in WhatsApp's Forward window." : "Sent ✓";
+      if (res.libId) {
+        if (S.lib.last === res.libId) S.lib.lastSent = true;
+        WAAS.lib.markSent(res.libId).catch((e) => log("warn", "ui:lib-sent", e));
+      }
+      if (forward || dest === "abierto") {
+        hide();
+        toast(forward ? "Choose chats to forward to" : "Sticker sent");
+      }
+      return true;
     }
+    const send = (dest, forward) => (S.result ? sendSticker(S.result, dest, forward, sendStatus, true) : null);
     sendOpenBtn.addEventListener("click", () => send("abierto", false));
     sendFwdBtn.addEventListener("click", () => send("propio", true));
     sendSelfBtn.addEventListener("click", () => send("propio", false));
-    saveBtn.addEventListener("click", async () => {
-      if (!S.result) return;
-      const base = baseName(S.visual && S.visual.file) + "-sound";
+    async function saveFiles(res, base, statusEl) {
       const A = bridge();
       try {
         if (A && A.saveFile) {
-          const e1 = A.saveFile(base + ".webp", "image/webp", await toB64(S.result.webp));
-          const e2 = A.saveFile(base + ".ogg", "audio/ogg", await toB64(S.result.ogg));
+          const e1 = A.saveFile(base + ".webp", "image/webp", await toB64(res.webp));
+          const e2 = A.saveFile(base + ".ogg", "audio/ogg", await toB64(res.ogg));
           if (e1 || e2) throw new Error(e1 || e2);
-          sendStatus.className = "status";
-          sendStatus.textContent = "Saved to Downloads/AudioStickers (" + base + ".webp and .ogg).";
+          statusEl.className = "status";
+          statusEl.textContent = "Saved to Downloads/AudioStickers (" + base + ".webp and .ogg).";
         } else {
-          download(S.result.webp, base + ".webp");
-          download(S.result.ogg, base + ".ogg");
+          download(res.webp, base + ".webp");
+          download(res.ogg, base + ".ogg");
         }
       } catch (e) {
-        sendStatus.className = "status err";
-        sendStatus.textContent = "Could not save: " + e.message;
+        statusEl.className = "status err";
+        statusEl.textContent = "Could not save: " + e.message;
       }
-    });
+    }
+    saveBtn.addEventListener("click", () => { if (S.result) saveFiles(S.result, baseName(S.visual && S.visual.file) + "-sound", sendStatus); });
 
     // ---------------------------------------------------------------- frame
-    const waChip = h("span", { class: "chip" });
     const closeBtn = h("button", { class: "x", textContent: "×", title: "Close", "aria-label": "Close" });
     const logBtn = h("button", { class: "link", textContent: "Share debug log" });
-    // Theme: a button in the header opens Auto / Light / Dark.
-    const themeBtn = h("button", { class: "ibtn", title: "Theme", "aria-label": "Theme" });
+    // Header: undo, redo, my stickers, and a menu with the theme and the rest.
+    const undoBtn = h("button", { class: "ibtn", title: "Undo", "aria-label": "Undo", disabled: true }, ICONS.undo());
+    const redoBtn = h("button", { class: "ibtn", title: "Redo", "aria-label": "Redo", disabled: true }, ICONS.redo());
+    const libBtn = h("button", { class: "ibtn", title: "My stickers", "aria-label": "My stickers" }, ICONS.library());
+    const menuBtn = h("button", { class: "ibtn", title: "More options", "aria-label": "More options" }, ICONS.more());
     const themeItems = (WAAS.theme ? WAAS.theme.MODES : []).map((m) => {
       const b = h("button", { "data-mode": m }, ICONS[m](), h("span", null, THEME_NAMES[m]), h("span", { class: "ck" }, "✓"));
       b.addEventListener("click", () => { WAAS.theme.set(m); closeMenu(); });
       return { m, b };
     });
-    const menu = h("div", { class: "menu", style: "display:none", role: "menu" }, h("div", { class: "mt" }, "Theme"), themeItems.map((x) => x.b));
-    const closeMenu = () => { menu.style.display = "none"; themeBtn.classList.remove("open"); };
-    themeBtn.addEventListener("click", () => {
+    const canUpdate = () => !!(bridge() && typeof bridge().checkUpdates === "function");
+    const updBtn = h("button", null, ICONS.update(), h("span", null, "Check for updates"));
+    updBtn.addEventListener("click", () => { closeMenu(); try { bridge().checkUpdates(); } catch (e) { log("warn", "ui:update", e); } });
+    const menuLogBtn = h("button", null, ICONS.log(), h("span", null, "Share debug log"));
+    menuLogBtn.addEventListener("click", () => { closeMenu(); shareLog(); });
+    const menu = h("div", { class: "menu", style: "display:none", role: "menu" },
+      ...(WAAS.theme ? [h("div", { class: "mt" }, "Theme"), ...themeItems.map((x) => x.b), h("hr")] : []),
+      canUpdate() ? updBtn : null, menuLogBtn, h("div", { class: "ver" }, "Audio Stickers " + WAAS.VERSION));
+    const closeMenu = () => { menu.style.display = "none"; menuBtn.classList.remove("open"); };
+    menuBtn.addEventListener("click", () => {
       const open = menu.style.display === "none";
-      if (open) { menu.style.display = ""; themeBtn.classList.add("open"); } else closeMenu();
+      if (open) { menu.style.display = ""; menuBtn.classList.add("open"); } else closeMenu();
     });
-    if (!WAAS.theme) themeBtn.style.display = "none";
+    const toastEl = h("div", { class: "toast", role: "status" });
+    let toastTimer = 0;
+    // Short message inside the panel (the Android toast is for when the panel closes).
+    const ptoast = (txt) => {
+      toastEl.textContent = txt;
+      toastEl.classList.add("on");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("on"), 1800);
+    };
     // Bottom bar: the next step stays in reach while you scroll through the options.
     const dockTxt = h("div", { class: "txt" });
     const dockBarIn = h("div");
@@ -1729,17 +1789,183 @@
     const dock = h("div", { class: "dock", style: "display:none" }, h("div", { class: "txt" }, dockTxt, dockBar), dockBtn);
     const body = h("div", { class: "body" }, picSection, soundSection, createSection, sendSection,
       h("footer", { class: "foot" }, logBtn, h("span", { class: "muted" }, "v" + WAAS.VERSION)));
-    const sheet = h("div", { class: "sheet" },
-      h("header", null, h("h1", null, "Audio sticker"), waChip, themeBtn, closeBtn, menu),
-      body, dock);
+    const backBtn = h("button", { class: "ibtn", title: "Back", "aria-label": "Back", style: "display:none" }, ICONS.back());
+    const titleEl = h("h1", null, "Audio sticker");
+    const libView = h("div", { class: "body lib", style: "display:none" });
+    const header = h("header", null, backBtn, titleEl, undoBtn, redoBtn, libBtn, menuBtn, closeBtn, menu);
+    const sheet = h("div", { class: "sheet" }, header, body, libView, dock, toastEl);
     root.append(sheet);
     closeBtn.addEventListener("click", () => hide());
     logBtn.addEventListener("click", () => shareLog());
     sheet.addEventListener("pointerdown", (ev) => {
       if (menu.style.display === "none") return;
       const path = ev.composedPath();
-      if (!path.includes(menu) && !path.includes(themeBtn)) closeMenu();
+      if (!path.includes(menu) && !path.includes(menuBtn)) closeMenu();
     });
+
+    // ---------------------------------------------------------------- my stickers (library)
+    // Replaces the editor while open: a grid of everything you made, then one sticker to send again,
+    // edit again, save or delete. The editor underneath stays as it was.
+    const LIB = { open: false, detail: null, urls: [], gen: 0 };
+    const libRevoke = () => { LIB.urls.forEach((u) => URL.revokeObjectURL(u)); LIB.urls = []; };
+    const libUrl = (blob) => { const u = URL.createObjectURL(blob); LIB.urls.push(u); return u; };
+    const fmtDate = (ts) => {
+      const d = new Date(ts), now = new Date();
+      const day = d.toDateString() === now.toDateString() ? "Today"
+        : d.toDateString() === new Date(now - 864e5).toDateString() ? "Yesterday"
+        : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+      return day + ", " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    };
+    const setHeader = () => {
+      const on = LIB.open;
+      backBtn.style.display = on ? "" : "none";
+      header.classList.toggle("sub", on);
+      titleEl.textContent = !on ? "Audio sticker" : LIB.detail ? "Sticker" : "My stickers";
+      for (const b of [undoBtn, redoBtn, libBtn]) b.style.display = on ? "none" : "";
+    };
+    function openLibrary() {
+      closeMenu();
+      vTrim.stop(); aTrim.stop(); stopAll();
+      try { resAudio.pause(); } catch (e) { /* ignore */ }
+      LIB.open = true;
+      body.style.display = "none";
+      libView.style.display = "";
+      renderGrid();
+    }
+    function closeLibrary() {
+      if (!LIB.open) return;
+      LIB.open = false;
+      LIB.detail = null;
+      LIB.gen++;
+      libRevoke();
+      libView.replaceChildren();
+      libView.style.display = "none";
+      body.style.display = "";
+      setHeader();
+      refresh();
+    }
+    async function renderGrid() {
+      const gen = ++LIB.gen;
+      LIB.detail = null;
+      setHeader();
+      libRevoke();
+      libView.scrollTop = 0;
+      let items, use;
+      try {
+        [items, use] = await Promise.all([WAAS.lib.list(), WAAS.lib.usage()]);
+      } catch (e) {
+        if (gen === LIB.gen) libView.replaceChildren(h("div", { class: "status err" }, "Could not open My stickers: " + friendly(e)));
+        return;
+      }
+      if (gen !== LIB.gen) return;
+      if (!items.length) {
+        const make = h("button", { class: "big", style: "margin-top:18px" }, "Make a sticker");
+        make.addEventListener("click", closeLibrary);
+        libView.replaceChildren(h("div", { class: "empty" }, ICONS.library(), h("b", null, "No stickers yet"),
+          h("div", { class: "muted" }, "Every sticker you create is kept here, so you can send it again or change it later."), make));
+        return;
+      }
+      const tiles = items.map((it) => {
+        const b = h("button", { class: "ltile", "data-id": it.id, "aria-label": "Sticker, " + fmtT(it.info.duracion) + ", " + fmtDate(it.created) },
+          it.thumb ? h("img", { src: libUrl(it.thumb), alt: "" }) : h("span", { class: "muted" }, "?"),
+          h("span", { class: "len" }, fmtT(it.info.duracion)));
+        b.addEventListener("click", () => openDetail(it.id));
+        return b;
+      });
+      libView.replaceChildren(
+        h("div", { class: "muted lhead" }, `${use.count} sticker${use.count === 1 ? "" : "s"} · ${fmtB(use.bytes)} on this phone`),
+        h("div", { class: "lgrid" }, ...tiles),
+        h("div", { class: "muted", style: "margin-top:14px" }, "Tap a sticker to send it again, change it or delete it."));
+    }
+    async function openDetail(id) {
+      const gen = ++LIB.gen;
+      let rec;
+      try { rec = await WAAS.lib.get(id); } catch (e) { ptoast(friendly(e)); renderGrid(); return; }
+      if (gen !== LIB.gen) return;
+      LIB.detail = rec;
+      setHeader();
+      libRevoke();
+      libView.scrollTop = 0;
+      const res = { webp: rec.webp, ogg: rec.ogg, info: rec.info, libId: rec.id };
+      const img = h("img", { class: "preview", src: libUrl(rec.webp), alt: "sticker" });
+      const au = h("audio", { preload: "auto", src: libUrl(rec.ogg) });
+      const play = h("button", { class: "btn" }, "▶ Play with sound");
+      play.addEventListener("click", () => {
+        const u = img.src; img.src = ""; img.src = u;
+        au.currentTime = 0;
+        au.play().catch((e) => log("warn", "ui:lib-play", e));
+      });
+      const i = rec.info;
+      const st = h("div", { class: "status" });
+      const chat = activeChatName();
+      const sOpen = h("button", { class: "big" }, "Send to open chat ", h("span", null, chat ? "(" + chat.slice(0, 28) + ")" : ""));
+      const sFwd = h("button", { class: "big alt" }, "Send to «You», then choose chats…");
+      const edit = h("button", { class: "big alt" }, "Edit again");
+      const save = h("button", { class: "big alt" }, "Save files to Downloads");
+      const del = h("button", { class: "link danger" }, "Delete from My stickers");
+      sOpen.disabled = !WAAS.waReady || !chat;
+      sFwd.disabled = !WAAS.waReady;
+      edit.disabled = !rec.editable;
+      const notes = [
+        !WAAS.waReady ? "WhatsApp is not connected yet: link your phone to send." : !chat ? "No chat is open in WhatsApp: close this panel and open one to use «Send to open chat»." : "",
+        !rec.editable ? "This one can't be edited again: what it was made from was too big to keep." : "",
+      ].filter(Boolean);
+      const busyAll = (on) => { for (const b of [sOpen, sFwd, edit, save, del]) b.disabled = on || (b === edit && !rec.editable) || (b === sOpen && (!WAAS.waReady || !chat)) || (b === sFwd && !WAAS.waReady); };
+      sOpen.addEventListener("click", async () => { busyAll(true); await sendSticker(res, "abierto", false, st, false); busyAll(false); });
+      sFwd.addEventListener("click", async () => { busyAll(true); await sendSticker(res, "propio", true, st, false); busyAll(false); });
+      save.addEventListener("click", () => saveFiles(res, "sticker-" + new Date(rec.created).toISOString().slice(0, 16).replace(/[-:T]/g, ""), st));
+      edit.addEventListener("click", async () => {
+        if (G.busy) return;
+        busyAll(true);
+        st.className = "status";
+        st.textContent = "Opening…";
+        try {
+          const files = await WAAS.lib.files(rec);
+          const had = !!S.visual;
+          noteNow(); // what you had stays one «Undo» away
+          closeLibrary();
+          await restore(rec.project, files);
+          showResult(res, paramsKey());
+          S.lib = { last: rec.id, lastSent: (rec.sent || 0) > 0, lastVisual: rec.project.visual && rec.project.visual.file };
+          setStatus("", 0);
+          refresh();
+          noteNow();
+          body.scrollTop = 0;
+          ptoast(had ? "Opened. Undo brings back what you had." : "Opened for editing");
+        } catch (e) {
+          log("warn", "ui:lib-edit", e);
+          if (LIB.open) { st.className = "status err"; st.textContent = "Could not open it: " + friendly(e); busyAll(false); }
+          else ptoast("Could not open it: " + friendly(e));
+        }
+      });
+      del.addEventListener("click", () => {
+        const yes = h("button", { class: "btn danger" }, "Delete");
+        const no = h("button", { class: "btn" }, "Keep");
+        const ask = h("div", { class: "confirm" }, h("span", { class: "grow" }, "Delete this sticker from My stickers? Copies already sent in WhatsApp stay."), yes, no);
+        del.replaceWith(ask);
+        no.addEventListener("click", () => ask.replaceWith(del));
+        yes.addEventListener("click", async () => {
+          try {
+            await WAAS.lib.remove(rec.id);
+            if (S.lib.last === rec.id) S.lib = { last: null, lastSent: false, lastVisual: null };
+            if (S.result && S.result.libId === rec.id) delete S.result.libId;
+            ptoast("Deleted");
+            renderGrid();
+          } catch (e) { st.className = "status err"; st.textContent = "Could not delete: " + friendly(e); }
+        });
+      });
+      const meta = [fmtDate(rec.created), (rec.sent ? `sent ${rec.sent === 1 ? "once" : rec.sent + " times"}` : "not sent yet")].join(" · ");
+      libView.replaceChildren(
+        h("div", { class: "result", style: "margin-top:4px" }, img, h("div", { class: "row", style: "justify-content:center" }, play),
+          h("div", { class: "muted" }, `${fmtT(i.duracion)} · ${i.lado} px · ${fmtB(rec.webp.size + rec.ogg.size)}`),
+          h("div", { class: "muted" }, meta)),
+        au,
+        ...notes.map((t) => h("div", { class: "note", style: "margin-top:12px" }, t)),
+        h("div", { class: "stack", style: "margin-top:14px" }, sOpen, sFwd, edit, save), st,
+        h("div", { style: "margin-top:18px;text-align:center" }, del));
+    }
+    libBtn.addEventListener("click", openLibrary);
+    backBtn.addEventListener("click", () => (LIB.detail ? renderGrid() : closeLibrary()));
 
     // Is the element (mostly) out of view inside the scrolling body?
     const offScreen = (el) => {
@@ -1748,6 +1974,7 @@
     };
     let dockMode = "";
     const updateDock = () => {
+      if (LIB.open) { dockMode = ""; dock.style.display = "none"; return; }
       const busy = G.busy && WAAS.activeRun && /^create/.test(WAAS.activeRun);
       const p = S.visual ? params() : { missing: true };
       const stale = !!S.result && S.resultKey !== paramsKey();
@@ -1789,6 +2016,133 @@
     let scrollRaf = 0;
     body.addEventListener("scroll", () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateDock(); }); }, { passive: true });
     if (WAAS.theme) WAAS.theme.onChange(() => { refresh(); requestAnimationFrame(() => { aTrim.drawWave(); vTrim.drawWave(); }); });
+
+    // ---------------------------------------------------------------- project: snapshot, undo / redo
+    // A project is everything you set up, as plain data (files by id). Undo/redo and the library use it.
+    const FILES = new Map();                 // id -> File
+    const FILE_IDS = new WeakMap();          // File -> id
+    let fileSeq = 0;
+    const fid = (f) => {
+      if (!f) return null;
+      let id = FILE_IDS.get(f);
+      if (!id) { id = "f" + Date.now().toString(36) + (++fileSeq); FILE_IDS.set(f, id); }
+      FILES.set(id, f);
+      return id;
+    };
+    const r3 = (x) => Math.round(x * 1000) / 1000;
+    function snapshot() {
+      const v = S.visual;
+      return {
+        v: 1,
+        visual: v ? { kind: v.kind, file: fid(v.file) } : null,
+        crop: v ? { z: r3(S.crop.z), cx: r3(S.crop.cx), cy: r3(S.crop.cy) } : null,
+        vtrim: v && v.kind === "video" && vTrim.loaded ? [r3(vTrim.start), r3(vTrim.end)] : null,
+        fx: v ? S.fx : null,
+        audioMode: S.audioMode,
+        audio: S.audioFile ? { file: fid(S.audioFile), from: S.audioFileFrom, trim: aTrim.loaded ? [r3(aTrim.start), r3(aTrim.end)] : null } : null,
+        afx: S.afx,
+        fit: S.fit,
+      };
+    }
+    // Puts a snapshot back. files: extra id -> File (projects from the library).
+    async function restore(snap, files) {
+      if (files) for (const [id, f] of Object.entries(files)) { FILES.set(id, f); FILE_IDS.set(f, id); }
+      H.restoring = true;
+      try {
+        stopAll(); vTrim.stop(); aTrim.stop();
+        if (R.mr) stopRecording(true);
+        const vf = snap.visual ? FILES.get(snap.visual.file) : null;
+        if (!vf) { if (S.visual) await setVisual(null); }
+        else if (!S.visual || fid(S.visual.file) !== snap.visual.file) await setVisual(vf, { own: true });
+        if (S.visual) {
+          if (snap.vtrim && vTrim.loaded) vTrim.setRange(snap.vtrim[0], snap.vtrim[1]);
+          S.fx = FX.normalize(snap.fx || {});
+          topInput.value = S.fx.top || "";
+          botInput.value = S.fx.bottom || "";
+          if (snap.crop) S.crop = { ...snap.crop };
+        }
+        const af = snap.audio ? FILES.get(snap.audio.file) : null;
+        if (!af) { if (S.audioFile) await setAudioFile(null); }
+        else if (!S.audioFile || fid(S.audioFile) !== snap.audio.file || S.audioFileFrom !== snap.audio.from) await setAudioFile(af, snap.audio.from, { own: true });
+        if (af && snap.audio.trim && aTrim.loaded) aTrim.setRange(snap.audio.trim[0], snap.audio.trim[1]);
+        S.audioMode = snap.audioMode;
+        S.afx = AFX.normalize(snap.afx || {});
+        S.fit = snap.fit || "auto";
+        vTrim.setMuted(S.audioMode !== "own");
+        requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
+      } finally {
+        H.restoring = false;
+        refresh();
+      }
+    }
+
+    // Every sticker you create goes to My stickers with its project. Creating again right after a tweak
+    // updates that entry instead of piling up near-copies, unless it was already sent.
+    async function keepInLibrary(res) {
+      if (!WAAS.lib) return;
+      try {
+        const snap = snapshot();
+        const files = {};
+        for (const ref of [snap.visual, snap.audio]) if (ref && FILES.get(ref.file)) files[ref.file] = FILES.get(ref.file);
+        const vis = snap.visual && snap.visual.file;
+        const replace = S.lib.last && !S.lib.lastSent && S.lib.lastVisual === vis ? S.lib.last : null;
+        const id = await WAAS.lib.add({ webp: res.webp, ogg: res.ogg, info: res.info, project: snap, files, replace });
+        res.libId = id;
+        S.lib = { last: id, lastSent: false, lastVisual: vis };
+        ptoast(replace ? "Updated in My stickers" : "Saved to My stickers");
+      } catch (e) {
+        log("warn", "ui:lib-save", e);
+        ptoast("Could not keep it in My stickers: " + friendly(e));
+      }
+    }
+
+    // History: a snapshot is kept once things settle (not in the middle of a drag or while busy).
+    const H = { stack: [], idx: -1, timer: 0, restoring: false, down: false };
+    const GROUPS = [["visual", "picture"], ["crop", "framing"], ["vtrim", "video trim"], ["fx", "effects"], ["audioMode", "sound source"],
+      ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"]];
+    const whatChanged = (a, b) => {
+      const g = GROUPS.find(([k]) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+      return g ? g[1] : "change";
+    };
+    function noteNow() {
+      clearTimeout(H.timer);
+      if (H.restoring || G.busy) return;
+      const snap = snapshot(), key = JSON.stringify(snap);
+      if (H.idx >= 0 && H.stack[H.idx].key === key) return;
+      H.stack.splice(H.idx + 1);
+      H.stack.push({ snap, key });
+      if (H.stack.length > 100) H.stack.shift();
+      H.idx = H.stack.length - 1;
+      undoButtons();
+    }
+    const noteSoon = () => {
+      if (H.restoring) return;
+      clearTimeout(H.timer);
+      H.timer = setTimeout(() => (H.down ? noteSoon() : noteNow()), 500);
+    };
+    sheet.addEventListener("pointerdown", () => { H.down = true; }, true);
+    for (const e of ["pointerup", "pointercancel"]) window.addEventListener(e, () => { if (H.down) { H.down = false; noteSoon(); } }, true);
+    const undoButtons = () => {
+      undoBtn.disabled = G.busy || H.restoring || H.idx <= 0;
+      redoBtn.disabled = G.busy || H.restoring || H.idx >= H.stack.length - 1;
+    };
+    async function step(d) {
+      if (G.busy || H.restoring) return;
+      noteNow(); // anything not yet kept becomes the newest entry first
+      const to = H.idx + d;
+      if (to < 0 || to >= H.stack.length) return;
+      const from = H.stack[H.idx].snap;
+      H.idx = to;
+      undoButtons();
+      const target = H.stack[to].snap;
+      await restore(target);
+      // Restoring may round things (a trim clamped to a shorter file): keep the entry as it really is.
+      H.stack[to] = { snap: snapshot(), key: JSON.stringify(snapshot()) };
+      ptoast((d < 0 ? "Undone: " : "Redone: ") + whatChanged(from, target));
+      undoButtons();
+    }
+    undoBtn.addEventListener("click", () => step(-1));
+    redoBtn.addEventListener("click", () => step(1));
 
     // ---------------------------------------------------------------- refresh
     refreshers.add(() => {
@@ -1887,17 +2241,15 @@
       waNote.textContent = WAAS.waReady ? (chat ? "" : "No chat is open in WhatsApp: close this panel and open one to use «Send to open chat».")
         : "WhatsApp is not connected yet. Close this panel and link your phone (Link with phone number), then come back.";
       waNote.style.display = waNote.textContent ? "" : "none";
-      waChip.textContent = WAAS.waReady ? "WhatsApp ✓" : "WhatsApp: not linked";
-      waChip.className = "chip" + (WAAS.waReady ? " ok" : "");
       sheet.classList.toggle("dark", isDark());
       if (WAAS.theme) {
         const m = WAAS.theme.mode;
-        themeBtn.replaceChildren(ICONS[m]());
-        themeBtn.title = "Theme: " + THEME_NAMES[m];
         for (const x of themeItems) x.b.classList.toggle("on", x.m === m);
       }
       fadeTabs();
       updateDock();
+      undoButtons();
+      noteSoon();
     });
 
     // ---------------------------------------------------------------- open / close
@@ -1942,6 +2294,7 @@
       try { items = JSON.parse(A.takeShared() || "[]"); } catch (e) { items = []; }
       if (!items.length) return;
       show();
+      closeLibrary();
       for (const it of items) {
         try {
           const r = await fetch(it.url);
@@ -1965,11 +2318,23 @@
     WAAS.ui = {
       show, hide, shareLog, pullShared,
       toggle: () => (visible ? hide() : show()),
-      back: () => { if (visible) { hide(); return true; } return false; },
+      // Android back: closes the menu, then the sticker, then My stickers, then the panel.
+      back: () => {
+        if (!visible) return false;
+        if (menu.style.display !== "none") closeMenu();
+        else if (LIB.detail) renderGrid();
+        else if (LIB.open) closeLibrary();
+        else hide();
+        return true;
+      },
       get visible() { return visible; },
       _state: S,
       _root: root,
       _vTrim: vTrim,
+      _snapshot: () => snapshot(),
+      _history: H,
+      _lib: LIB,
+      _openLibrary: () => openLibrary(),
       _aTrim: aTrim,
       _setFx: (patch) => setFx(patch),
       _setAfx: (patch) => setAfx(patch),

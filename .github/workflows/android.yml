@@ -42,12 +42,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # What's new (RELEASE_NOTES.md, shown in the app's update dialog), then how to install.
+          { cat RELEASE_NOTES.md; echo; echo "---"; echo "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Download **AudioStickers.apk** below on your phone and open it to install or update. Version 1.0.11 and later can also update themselves: long-press the green button → *Check for updates*."; } > notes.md
           gh release delete app-latest --yes --cleanup-tag || true
           gh release create app-latest AudioStickers.apk \
             --target "$GITHUB_SHA" \
             --latest \
             --title "Audio Stickers 1.0.${{ github.run_number }}" \
-            --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Download **AudioStickers.apk** below on your phone and open it to install or update."
+            --notes-file notes.md
 
   test-panel:
     runs-on: ubuntu-latest
