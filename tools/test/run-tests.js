@@ -334,7 +334,7 @@ async function soundUiTests(browser, base) {
   await snd.locator(".stabs .tab", { hasText: "Speed" }).click();
   await page.screenshot({ path: path.join(OUT, "ui-14-sound-speed.png") });
 
-  await page.getByRole("button", { name: /Create sticker/ }).click();
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
   await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
   const res = await page.evaluate(() => ({ status: WAAS.ui._root.querySelector(".status").textContent, info: WAAS.ui._state.result && WAAS.ui._state.result.info, playing: WAAS.ui._pv.playing }));
   check("sound ui: created sticker carries the sound effects", /Sticker ready/.test(res.status) && res.info && Math.abs(res.info.duracion - 6) < 0.05 && /Cathedral/.test(res.info.efectosSonido.join()),
@@ -377,7 +377,7 @@ async function effectsUiTests(browser, base) {
   await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
   await page.evaluate(() => WAAS.ui._root.querySelector(".crop").scrollIntoView({ block: "start" }));
   await page.screenshot({ path: path.join(OUT, "ui-9-effects.png") });
-  await page.getByRole("button", { name: /Create sticker/ }).click();
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
   await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
   const res = await page.evaluate(() => ({ status: WAAS.ui._root.querySelector(".status").textContent, info: WAAS.ui._state.result && WAAS.ui._state.result.info }));
   check("effects ui: created sticker carries the effects", /Sticker ready/.test(res.status) && res.info && res.info.isAnimated && res.info.efectos.join() === "B&W,Shake,Text",
@@ -454,7 +454,7 @@ async function featureTests(browser, base) {
   await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
   await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
   const corner = async () => {
-    await page.getByRole("button", { name: /Create sticker/ }).click();
+    await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
     await page.waitForFunction(() => WAAS.ui._state.result && !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 60000 });
     await page.waitForFunction(() => /Sticker ready/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 60000 });
     return page.evaluate(async () => {
@@ -530,7 +530,7 @@ async function staleFileTests(browser, base) {
     if (name.endsWith(".mp4")) await page.getByRole("button", { name: "File", exact: true }).click();
     fs.writeFileSync(tmp, "changed after picking");
     fs.writeFileSync(audio, "changed after picking");
-    await page.getByRole("button", { name: /Create sticker/ }).click();
+    await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
     await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 90000 });
     const st = await page.evaluate(() => WAAS.ui._root.querySelector(".status").textContent);
     check(`picked ${name} still works after the gallery file changes`, /Sticker ready/.test(st), st);
@@ -567,7 +567,7 @@ async function uiTests(browser, base) {
   });
 
   const t0 = Date.now();
-  await page.getByRole("button", { name: "Create sticker" }).click();
+  await page.locator("#waas-root .body").getByRole("button", { name: "Create sticker" }).click();
   await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 120000 });
   check("ui: create from video", true, `${Date.now() - t0} ms`);
   await page.evaluate(() => WAAS.ui._root.querySelector(".result").scrollIntoView());
@@ -589,7 +589,7 @@ async function uiTests(browser, base) {
   await page.waitForTimeout(300);
   await page.evaluate(() => WAAS.ui._root.querySelector(".track.audio").scrollIntoView({ block: "center" }));
   await page.screenshot({ path: path.join(OUT, "ui-4-audio.png") });
-  await page.getByRole("button", { name: /Create sticker again|Create sticker/ }).click();
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker again|Create sticker/ }).click();
   await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.info.tipo === "image", null, { timeout: 60000 });
   await page.getByRole("button", { name: /then choose chats/ }).click();
   await page.waitForFunction(() => window.__published, null, { timeout: 10000 });
@@ -601,6 +601,102 @@ async function uiTests(browser, base) {
   await page.evaluate(() => { WAAS.ui.show(); WAAS.ui._root.querySelector(".body").scrollTop = 0; });
   await page.waitForTimeout(2200);
   await page.screenshot({ path: path.join(OUT, "ui-5-dark.png") });
+  await ctx.close();
+}
+
+// Theme menu, the new trimmer (knobs under the strip, relative drag, hold-to-repeat steppers) and the bottom bar.
+async function themeTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.theme);
+  await page.evaluate(() => {
+    WAAS.ui.show();
+    // Listen like WhatsApp Web does, to check it hears about theme changes.
+    window.__mm = [];
+    const q = matchMedia("(prefers-color-scheme: dark)");
+    q.addEventListener("change", (e) => window.__mm.push(e.matches));
+  });
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "clip.mp4"));
+  await page.waitForFunction(() => WAAS.ui._vTrim.loaded && WAAS.ui._vTrim.thumbsDone, null, { timeout: 30000 });
+  const strip = await page.evaluate(() => {
+    const c = WAAS.ui._root.querySelector(".track canvas");
+    const x = c.getContext("2d"), w = c.width, h = c.height;
+    const alpha = (fx) => x.getImageData(Math.floor(w * fx), Math.floor(h / 2), 1, 1).data[3];
+    return { w, h, a: [0.05, 0.5, 0.95].map(alpha) };
+  });
+  check("trim: the video strip is filled with frames from end to end", strip.a.every((a) => a > 200), JSON.stringify(strip));
+
+  // The dock offers «Create sticker» while the Create button is off-screen.
+  const dock = await page.evaluate(() => { const d = WAAS.ui._root.querySelector(".dock"); return { shown: d.style.display !== "none", txt: d.textContent }; });
+  check("dock: shows «Create sticker» while the button is out of view", dock.shown && /Create sticker/.test(dock.txt), JSON.stringify(dock));
+
+  // Shorten the clip so both cuts are away from the edges.
+  await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 4));
+  await page.evaluate(() => WAAS.ui._root.querySelector(".track").scrollIntoView({ block: "center" }));
+  const knob = page.locator("#waas-root .cut .knob").first();
+  const kb = await knob.boundingBox();
+  const tb = await page.locator("#waas-root .track").first().boundingBox();
+  const trackRect = await page.evaluate(() => { const r = WAAS.ui._root.querySelector(".track").getBoundingClientRect(); return { y: r.top, h: r.height }; });
+  // Knob hangs under the strip: it covers none of it.
+  check("trim: knobs sit below the strip, not on it", kb.y >= tb.y + tb.height - 1, JSON.stringify({ knobTop: kb.y, trackBottom: tb.y + tb.height }));
+  // Grab the knob off-centre: the cut must not jump to the finger.
+  const gx = kb.x + kb.width * 0.8, gy = kb.y + kb.height / 2;
+  await page.mouse.move(gx, gy);
+  await page.mouse.down();
+  const afterDown = await page.evaluate(() => WAAS.ui._vTrim.start);
+  await page.waitForTimeout(250);
+  const bubble = await page.evaluate(() => getComputedStyle(WAAS.ui._root.querySelector(".cut.drag .bubble")).opacity);
+  await page.mouse.move(gx + tb.width * 0.1, gy, { steps: 5 });
+  await page.mouse.up();
+  const afterMove = await page.evaluate(() => WAAS.ui._vTrim.start);
+  check("trim: grabbing a knob does not move the cut; dragging moves it by the finger's distance",
+    Math.abs(afterDown - 1) < 0.005 && Math.abs(afterMove - 1.6) < 0.03 && +bubble > 0.5, JSON.stringify({ afterDown, afterMove, bubble, trackRect }));
+  // A tap in the middle of the strip, away from the cuts, moves the play position only.
+  await page.mouse.click(tb.x + tb.width * 0.45, tb.y + tb.height / 2);
+  const tap = await page.evaluate(() => ({ s: WAAS.ui._vTrim.start, e: WAAS.ui._vTrim.end, p: WAAS.ui._vTrim.playhead }));
+  check("trim: a tap away from the cuts seeks without moving them", Math.abs(tap.s - afterMove) < 0.001 && Math.abs(tap.e - 4) < 0.001 && Math.abs(tap.p - 2.7) < 0.1, JSON.stringify(tap));
+  // − / + step by 0.05 s, and keep stepping while held.
+  const plus = page.getByRole("button", { name: "End later" }).first();
+  await plus.click();
+  const e1 = await page.evaluate(() => WAAS.ui._vTrim.end);
+  const pb = await plus.boundingBox();
+  await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  await page.mouse.up();
+  const e2 = await page.evaluate(() => WAAS.ui._vTrim.end);
+  check("trim: + moves the end 0.05 s, holding it keeps going", Math.abs(e1 - 4.05) < 0.001 && e2 > e1 + 0.2, JSON.stringify({ e1, e2 }));
+  await page.screenshot({ path: path.join(OUT, "ui-15-trim.png") });
+
+  // Theme menu in the header.
+  await page.getByRole("button", { name: "Theme" }).click();
+  await page.screenshot({ path: path.join(OUT, "ui-16-theme-menu.png") });
+  await page.locator("#waas-root .menu button", { hasText: "Dark" }).click();
+  const dark = await page.evaluate(() => ({
+    sheet: WAAS.ui._root.querySelector(".sheet").classList.contains("dark"),
+    mm: matchMedia("(prefers-color-scheme: dark)").matches, light: matchMedia("(prefers-color-scheme: light)").matches,
+    events: window.__mm.slice(), saved: localStorage.getItem("waas-theme"),
+    menu: WAAS.ui._root.querySelector(".menu").style.display,
+  }));
+  check("theme: Dark darkens the panel and tells the page (prefers-color-scheme)",
+    dark.sheet && dark.mm && !dark.light && dark.events.join() === "true" && dark.saved === '"dark"' && dark.menu === "none", JSON.stringify(dark));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, "ui-17-dark-trim.png") });
+  // Light stays light even when the phone is dark; Auto follows it.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => WAAS.theme.set("light"));
+  const light = await page.evaluate(() => ({ sheet: WAAS.ui._root.querySelector(".sheet").classList.contains("dark"), mm: matchMedia("(prefers-color-scheme: dark)").matches }));
+  await page.evaluate(() => WAAS.theme.set("auto"));
+  const auto1 = await page.evaluate(() => ({ sheet: WAAS.ui._root.querySelector(".sheet").classList.contains("dark"), mm: matchMedia("(prefers-color-scheme: dark)").matches }));
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(100);
+  const auto2 = await page.evaluate(() => ({ sheet: WAAS.ui._root.querySelector(".sheet").classList.contains("dark"), mm: matchMedia("(prefers-color-scheme: dark)").matches, events: window.__mm.slice() }));
+  check("theme: Light ignores the phone; Auto follows it live",
+    !light.sheet && !light.mm && auto1.sheet && auto1.mm && !auto2.sheet && !auto2.mm && auto2.events.join() === "true,false,true,false",
+    JSON.stringify({ light, auto1, auto2 }));
   await ctx.close();
 }
 
@@ -627,6 +723,7 @@ async function uiTests(browser, base) {
     if (want("ui")) await uiTests(browser, base);
     if (want("feature")) await featureTests(browser, base);
     if (want("stale")) await staleFileTests(browser, base);
+    if (want("theme")) await themeTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

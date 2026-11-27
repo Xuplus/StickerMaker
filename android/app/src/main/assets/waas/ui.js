@@ -16,14 +16,27 @@
   :host { all: initial; }
   * { box-sizing: border-box; font-family: system-ui, Roboto, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
   .sheet { --bg:#ffffff; --fg:#111b21; --muted:#667781; --card:#f0f2f5; --line:#d1d7db; --accent:#00a884; --accent-fg:#fff;
-           --err:#d13b3b; --warn:#b77d00; --sel:rgba(0,168,132,.28);
-           position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font-size: 15px; }
-  .sheet.dark { --bg:#0b141a; --fg:#e9edef; --muted:#8696a0; --card:#1f2c34; --line:#2a3942; --sel:rgba(0,168,132,.35); }
-  header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); flex: none; }
-  header h1 { font-size: 18px; margin: 0; flex: 1; }
-  .chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: var(--card); color: var(--muted); white-space: nowrap; }
+           --err:#d13b3b; --warn:#b77d00; --sel:rgba(0,168,132,.28); --chk1:#c8c8c8; --chk2:#eeeeee; --dim:rgba(240,242,245,.74);
+           --wave:#54656f; --shadow:0 6px 24px rgba(11,20,26,.18);
+           position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font-size: 15px; color-scheme: light; }
+  .sheet.dark { --bg:#0b141a; --fg:#e9edef; --muted:#8696a0; --card:#1a252d; --line:#2f3d46; --accent:#00a884; --accent-fg:#06110c;
+           --err:#f15c6d; --warn:#e0b44c; --sel:rgba(0,168,132,.32); --chk1:#2f3d46; --chk2:#202c33; --dim:rgba(11,20,26,.72);
+           --wave:#aebac1; --shadow:0 6px 24px rgba(0,0,0,.55); color-scheme: dark; }
+  header { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 4px 0 14px; border-bottom: 1px solid var(--line); flex: none; position: relative; }
+  header h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: var(--card); color: var(--muted); white-space: nowrap; margin-right: 4px; }
   .chip.ok { color: var(--accent); }
-  .x { border: none; background: none; color: var(--fg); font-size: 26px; line-height: 1; width: 40px; height: 40px; border-radius: 20px; }
+  .x, .ibtn { border: none; background: none; color: var(--fg); font-size: 24px; line-height: 1; width: 40px; height: 40px; border-radius: 20px; padding: 0;
+           display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .x:active, .ibtn:active, .ibtn.open { background: var(--card); }
+  svg.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .menu { position: absolute; top: 46px; right: 48px; z-index: 5; min-width: 220px; padding: 6px; border-radius: 14px; background: var(--bg);
+          border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .menu .mt { font-size: 12px; color: var(--muted); padding: 6px 10px 4px; }
+  .menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 10px; border: none; border-radius: 10px; background: none; color: var(--fg); font-size: 15px; text-align: left; }
+  .menu button.on { background: var(--sel); font-weight: 600; }
+  .menu button .ck { margin-left: auto; color: var(--accent); visibility: hidden; }
+  .menu button.on .ck { visibility: visible; }
   .body { flex: 1; overflow-y: auto; padding: 10px 12px 28px; overscroll-behavior: contain; }
   section { background: var(--card); border-radius: 14px; padding: 14px; margin: 0 0 12px; }
   section.off { opacity: .45; pointer-events: none; }
@@ -39,7 +52,7 @@
   .btn { padding: 9px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px; }
   .btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   .rec { width: 72px; height: 72px; border-radius: 50%; border: 4px solid var(--line); background: #e53935; color: #fff; font-size: 13px; font-weight: 700; }
-  .rec.live { background: #fff; color: #e53935; border-color: #e53935; animation: pulse 1s infinite; }
+  .rec.live { background: var(--bg); color: #e53935; border-color: #e53935; animation: pulse 1s infinite; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(229,57,53,.2); } }
   .seg { display: flex; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; width: 100%; }
   .seg button { flex: 1; border: none; padding: 10px 6px; background: var(--bg); color: var(--fg); font-size: 14px; }
@@ -47,19 +60,31 @@
   .seg button:disabled { opacity: .35; }
   video { display: block; width: 100%; max-height: 300px; background: #000; border-radius: 10px; }
   .preview { display: block; margin: 0 auto; width: 200px; height: 200px; object-fit: contain; border-radius: 10px;
-             background: repeating-conic-gradient(#c8c8c8 0 25%, #eee 0 50%) 50% / 20px 20px; }
-  .track { position: relative; height: 48px; margin: 16px 14px 6px; background: var(--line); border-radius: 8px; touch-action: none; user-select: none; }
-  .track.audio { height: 64px; }
-  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .track .selr { position: absolute; top: 0; bottom: 0; background: var(--sel); border-top: 3px solid var(--accent); border-bottom: 3px solid var(--accent); pointer-events: none; }
-  .track .handle { position: absolute; top: -8px; bottom: -8px; width: 26px; margin-left: -13px; background: var(--accent); border-radius: 6px; }
-  .track .handle::after { content: ""; position: absolute; left: 9px; top: 14px; bottom: 14px; width: 8px; border-left: 2px solid rgba(255,255,255,.85); border-right: 2px solid rgba(255,255,255,.85); }
-  .track .ph { position: absolute; top: -10px; bottom: -10px; width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; }
-  .times { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin: 0 14px; }
-  .fine { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; margin-top: 10px; }
-  .fine .val { text-align: center; font-variant-numeric: tabular-nums; }
-  .fine button { width: 44px; height: 36px; border-radius: 18px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 18px; }
-  .fine .lbl { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: 4px; }
+             background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 20px 20px; }
+  /* Trimmer: the cut is a thin line over the strip; you hold the knob under the strip, so the finger never hides the cut. */
+  .track { position: relative; height: 52px; margin: 14px 16px 34px; background: var(--line); border-radius: 6px; touch-action: none; user-select: none; }
+  .track.audio { height: 60px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 6px; }
+  .track .dim { position: absolute; top: 0; bottom: 0; background: var(--dim); pointer-events: none; }
+  .track .dim.l { left: 0; border-radius: 6px 0 0 6px; }
+  .track .dim.r { right: 0; border-radius: 0 6px 6px 0; }
+  .track .selr { position: absolute; top: -2px; bottom: -2px; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); pointer-events: none; }
+  .track .ph { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); border-radius: 1px; pointer-events: none; }
+  .track .cut { position: absolute; top: -6px; bottom: -6px; width: 0; pointer-events: none; }
+  .track .cut::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1.5px; width: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+  .track .knob { position: absolute; top: calc(100% + 2px); left: -15px; width: 30px; height: 24px; border-radius: 0 0 12px 12px; background: var(--accent); pointer-events: auto;
+          display: flex; align-items: center; justify-content: center; gap: 3px; }
+  .track .knob i { width: 2px; height: 10px; border-radius: 1px; background: var(--accent-fg); opacity: .8; }
+  .track .bubble { position: absolute; bottom: calc(100% + 6px); left: 0; transform: translateX(-50%); padding: 3px 8px; border-radius: 8px; background: var(--fg); color: var(--bg);
+          font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity .15s; }
+  .track .cut.drag .bubble { opacity: 1; }
+  .track .cut.drag::before { width: 3px; background: var(--fg); }
+  .trow { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
+  .stp { display: flex; align-items: center; gap: 2px; }
+  .stp button { width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 18px; line-height: 1; padding: 0; touch-action: manipulation; }
+  .tv { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; line-height: 1.15; }
+  .tv small { display: block; font-size: 11px; color: var(--muted); }
+  .tv.mid { font-weight: 600; }
   input[type=text] { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
   label.f { display: block; margin: 8px 0 4px; font-size: 13px; color: var(--muted); }
   select { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
@@ -73,7 +98,7 @@
   .stack > * + * { margin-top: 10px; }
   .note { color: var(--warn); font-size: 13px; }
   .crop { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1 / 1; margin: 12px auto 6px; overflow: hidden; border-radius: 14px;
-          touch-action: none; user-select: none; background: repeating-conic-gradient(#c8c8c8 0 25%, #eee 0 50%) 50% / 20px 20px;
+          touch-action: none; user-select: none; background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 20px 20px;
           box-shadow: inset 0 0 0 2px var(--accent); }
   .crop > video, .crop > img, .crop > canvas.gifc { position: absolute; display: block; max-width: none; max-height: none; border-radius: 0; background: transparent; pointer-events: none; }
   .crop .grid { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s;
@@ -90,6 +115,14 @@
   .playfab { flex: none; width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-fg); font-size: 16px; padding: 0; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 12px -14px 0; padding: 2px 14px 4px; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
+  .tabs.fl { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px); }
+  .tabs.fr { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 36px); }
+  .tabs.fl.fr { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px, #000 calc(100% - 36px), transparent 100%); }
+  .dock { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--bg); }
+  .dock .big { width: auto; flex: none; padding: 11px 20px; font-size: 15px; }
+  .dock .txt { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+  .dock .txt b { display: block; color: var(--fg); font-size: 14px; }
+  .dock .bar { margin-top: 6px; }
   .tab { flex: none; position: relative; padding: 9px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px; }
   .tab.on { background: var(--fg); border-color: var(--fg); color: var(--bg); font-weight: 600; }
   .tab.has::after { content: ""; position: absolute; top: 5px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
@@ -98,7 +131,7 @@
   .tiles::-webkit-scrollbar { display: none; }
   .tile { flex: none; width: 74px; border: none; background: none; padding: 0; color: var(--fg); font-size: 12px; text-align: center; }
   .tile canvas { display: block; width: 74px; height: 74px; border-radius: 14px; margin: 0 0 5px; box-shadow: inset 0 0 0 1px var(--line);
-          background: repeating-conic-gradient(#c8c8c8 0 25%, #eee 0 50%) 50% / 12px 12px; }
+          background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 12px 12px; }
   .tile.on canvas { box-shadow: 0 0 0 3px var(--accent); }
   .tile.on { color: var(--accent); font-weight: 700; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -148,11 +181,33 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* no storage */ } },
   };
   const isDark = () => {
+    if (WAAS.theme) return WAAS.theme.dark;
     try {
       return document.body.classList.contains("dark") || document.documentElement.classList.contains("dark") ||
         matchMedia("(prefers-color-scheme: dark)").matches;
     } catch (e) { return false; }
   };
+  // Icons (SVG built node by node: the page forbids innerHTML).
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const icon = (...paths) => {
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "ic");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of paths) {
+      const p = document.createElementNS(SVGNS, "path");
+      if (typeof d === "string") p.setAttribute("d", d);
+      else { p.setAttribute("d", d.d); if (d.fill) p.setAttribute("style", "fill:currentColor;stroke:none"); }
+      svg.append(p);
+    }
+    return svg;
+  };
+  const ICONS = {
+    light: () => icon("M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z", "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"),
+    dark: () => icon("M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"),
+    auto: () => icon("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", { d: "M12 3v18a9 9 0 0 0 0-18z", fill: true }),
+  };
+  const THEME_NAMES = { auto: "Auto (follow the phone)", light: "Light", dark: "Dark" };
   const isVideoFile = (f) => /^video\//i.test(f.type || "") || /\.(mp4|m4v|mov|webm|mkv|3gp|avi)$/i.test(f.name || "");
   const isAudioFile = (f) => /^audio\//i.test(f.type || "") || /\.(mp3|m4a|aac|ogg|opus|wav|flac|amr|weba)$/i.test(f.name || "");
   const baseName = (f) => (f && f.name ? f.name.replace(/\.[^.]+$/, "") : "sticker") || "sticker";
@@ -243,74 +298,141 @@
     function makeTrimmer(kind, opts = {}) {
       const isVideo = kind === "video";
       const media = isVideo ? h("video", { playsInline: true, preload: "auto" }) : h("audio", { preload: "auto" });
-      const wave = isVideo ? null : h("canvas");
+      // Strip: the waveform (audio) or a row of frames (video). Outside the clip is dimmed; each cut is a thin
+      // line you move by its knob under the strip, so your finger never covers where the cut is.
+      const strip = h("canvas");
+      const dimL = h("div", { class: "dim l" }), dimR = h("div", { class: "dim r" });
       const selBar = h("div", { class: "selr" });
-      const hS = h("div", { class: "handle" });
-      const hE = h("div", { class: "handle" });
+      const mkCut = (label) => {
+        const bubble = h("span", { class: "bubble" });
+        const c = h("div", { class: "cut" }, bubble, h("div", { class: "knob", title: label, "aria-label": label }, h("i"), h("i")));
+        c.bubble = bubble;
+        return c;
+      };
+      const hS = mkCut("Start of the clip"), hE = mkCut("End of the clip");
       const ph = h("div", { class: "ph" });
-      const track = h("div", { class: "track" + (isVideo ? "" : " audio") }, wave, selBar, ph, hS, hE);
-      const tLeft = h("span"), tMid = h("span"), tRight = h("span");
+      const track = h("div", { class: "track" + (isVideo ? "" : " audio") }, strip, dimL, dimR, selBar, ph, hS, hE);
       const playBtn = h("button", { class: "btn", textContent: "▶ Play clip" });
-      const startVal = h("span", { class: "val" }), endVal = h("span", { class: "val" });
+      const tv = (label, cls) => { const v = h("span"); return { v, el: h("div", { class: "tv" + (cls ? " " + cls : "") }, v, h("small", null, label)) }; };
+      const startVal = tv("start"), endVal = tv("end"), lenVal = tv("clip", "mid");
       const t = { start: 0, end: 0, playhead: 0, stopAt: null, dur: 0, offset: 0, url: null, peaks: null, peakMax: 1 };
       const listeners = new Set();
       const emit = () => listeners.forEach((fn) => fn());
-      const stepBtn = (txt, fn) => h("button", { textContent: txt, onclick: fn });
-      const el = h("div", null,
-        isVideo ? media : null, track, h("div", { class: "times" }, tLeft, tMid, tRight),
-        h("div", { class: "row" }, playBtn, h("span", { class: "muted grow", style: "text-align:right" }, "Drag the green handles")),
-        h("div", { class: "fine" },
-          h("span", { class: "lbl" }, "Start"), null, null,
-          stepBtn("−", () => setStart(t.start - STEP)), startVal, stepBtn("+", () => setStart(t.start + STEP)),
-          h("span", { class: "lbl" }, "End"), null, null,
-          stepBtn("−", () => setEnd(t.end - STEP)), endVal, stepBtn("+", () => setEnd(t.end + STEP))));
+      // − / + move a cut by 0.05 s; hold to keep moving.
+      const holdBtn = (txt, label, fn) => {
+        const b = h("button", { textContent: txt, title: label, "aria-label": label });
+        let timer = 0, rep = 0;
+        const end = () => { clearTimeout(timer); clearInterval(rep); timer = rep = 0; };
+        b.addEventListener("pointerdown", (ev) => {
+          if (b.disabled || G.busy) return;
+          ev.preventDefault();
+          fn();
+          timer = setTimeout(() => { rep = setInterval(fn, 70); }, 420);
+        });
+        for (const e of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(e, end);
+        b.addEventListener("click", (ev) => { if (ev.detail === 0) fn(); }); // keyboard
+        return b;
+      };
+      const el = h("div", { class: "trim" },
+        isVideo ? media : null, track,
+        h("div", { class: "trow" },
+          h("div", { class: "stp" }, holdBtn("−", "Start earlier", () => setStart(t.start - STEP)), startVal.el, holdBtn("+", "Start later", () => setStart(t.start + STEP))),
+          lenVal.el,
+          h("div", { class: "stp" }, holdBtn("−", "End earlier", () => setEnd(t.end - STEP)), endVal.el, holdBtn("+", "End later", () => setEnd(t.end + STEP)))),
+        h("div", { class: "row" }, playBtn, h("span", { class: "muted grow", style: "text-align:right" }, "Drag the knobs under the strip")));
 
       const layout = () => {
         const d = t.dur || 1;
-        const pct = (x) => Math.max(0, Math.min(100, (x / d) * 100)) + "%";
+        const f = (x) => Math.max(0, Math.min(1, x / d));
+        const pct = (x) => f(x) * 100 + "%";
+        dimL.style.width = pct(t.start);
+        dimR.style.width = (1 - f(t.end)) * 100 + "%";
         selBar.style.left = pct(t.start);
-        selBar.style.width = Math.max(0, ((t.end - t.start) / d) * 100) + "%";
+        selBar.style.width = Math.max(0, f(t.end) - f(t.start)) * 100 + "%";
         hS.style.left = pct(t.start);
         hE.style.left = pct(t.end);
+        // Time labels over the cuts stay inside the strip at both ends.
+        hS.bubble.style.transform = `translateX(${-f(t.start) * 100}%)`;
+        hE.bubble.style.transform = `translateX(${-f(t.end) * 100}%)`;
+        hS.bubble.textContent = fmtT(t.start);
+        hE.bubble.textContent = fmtT(t.end);
         ph.style.left = pct(t.playhead);
-        tLeft.textContent = "0 s";
-        tMid.textContent = "clip " + fmtT(t.end - t.start);
-        tRight.textContent = fmtT(t.dur);
-        startVal.textContent = fmtT(t.start);
-        endVal.textContent = fmtT(t.end);
+        startVal.v.textContent = fmtT(t.start);
+        endVal.v.textContent = fmtT(t.end);
+        lenVal.v.textContent = fmtT(t.end - t.start);
       };
 
+      // Frames of the video along the strip, taken from a second, hidden video element.
+      let thumbs = null, thumbTok = 0, thumbsDone = false;
+      async function makeThumbs(url) {
+        const tok = ++thumbTok;
+        thumbs = null; thumbsDone = false;
+        const w = track.clientWidth || 320, hh = track.clientHeight || 52, dpr = Math.min(2, window.devicePixelRatio || 1);
+        const v = h("video", { muted: true, playsInline: true, preload: "auto" });
+        v.src = url;
+        try {
+          await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error("thumbs")); setTimeout(() => rej(new Error("thumbs timeout")), 10000); });
+          const ar = v.videoWidth / v.videoHeight || 1;
+          const n = Math.max(3, Math.min(14, Math.ceil(w / (hh * ar))));
+          const c = new OffscreenCanvas(Math.round(w * dpr), Math.round(hh * dpr)), x = c.getContext("2d");
+          const sw = c.width / n, sh = c.height;
+          thumbs = c;
+          for (let i = 0; i < n; i++) {
+            if (tok !== thumbTok) return;
+            await new Promise((res) => { const done = () => { v.removeEventListener("seeked", done); res(); }; v.addEventListener("seeked", done); setTimeout(done, 2500); v.currentTime = t.offset + ((i + 0.5) / n) * t.dur; });
+            if (tok !== thumbTok) return;
+            // Centre-crop each frame to its slot.
+            const k = Math.max(sw / v.videoWidth, sh / v.videoHeight), dw = v.videoWidth * k, dh = v.videoHeight * k;
+            x.save(); x.beginPath(); x.rect(Math.round(i * sw), 0, Math.ceil(sw), sh); x.clip();
+            x.drawImage(v, i * sw + (sw - dw) / 2, (sh - dh) / 2, dw, dh);
+            x.restore();
+            drawWave();
+          }
+          thumbsDone = true;
+        } catch (e) {
+          log("warn", "ui:thumbs", e);
+        } finally {
+          v.removeAttribute("src");
+          try { v.load(); } catch (e) { /* ignore */ }
+        }
+      }
+
       const drawWave = () => {
-        if (!wave) return;
         const w = track.clientWidth, hh = track.clientHeight;
         if (!w) return;
         const dpr = window.devicePixelRatio || 1;
-        wave.width = Math.round(w * dpr); wave.height = Math.round(hh * dpr);
-        const ctx = wave.getContext("2d");
-        ctx.clearRect(0, 0, wave.width, wave.height);
+        const W = Math.round(w * dpr), H = Math.round(hh * dpr);
+        if (strip.width !== W || strip.height !== H) { strip.width = W; strip.height = H; }
+        const ctx = strip.getContext("2d");
+        ctx.clearRect(0, 0, W, H);
+        if (isVideo) { if (thumbs) ctx.drawImage(thumbs, 0, 0, W, H); return; }
         if (!t.peaks) return;
-        ctx.fillStyle = getComputedStyle(track).getPropertyValue("--muted").trim() || "#667781";
-        const n = t.peaks.length, cols = wave.width, mid = wave.height / 2, norm = 1 / (t.peakMax || 1);
-        for (let x = 0; x < cols; x++) {
-          const a = Math.floor((x / cols) * n), b = Math.max(a + 1, Math.floor(((x + 1) / cols) * n));
+        // Bars 2 px wide with 1 px gaps, centred on the middle line.
+        ctx.fillStyle = getComputedStyle(track).getPropertyValue("--wave").trim() || "#54656f";
+        const n = t.peaks.length, bw = Math.max(1, Math.round(2 * dpr)), step = bw + Math.max(1, Math.round(dpr)), mid = H / 2, norm = 1 / (t.peakMax || 1);
+        for (let x = 0; x < W; x += step) {
+          const a = Math.floor((x / W) * n), b = Math.max(a + 1, Math.floor(((x + step) / W) * n));
           let p = 0;
           for (let i = a; i < b && i < n; i++) if (t.peaks[i] > p) p = t.peaks[i];
-          const hgt = Math.max(1, p * norm * (wave.height - 4));
-          ctx.fillRect(x, mid - hgt / 2, 1, hgt);
+          const hgt = Math.max(dpr, p * norm * (H - 8 * dpr));
+          ctx.fillRect(x, mid - hgt / 2, bw, hgt);
         }
       };
-      if (wave && typeof ResizeObserver !== "undefined") new ResizeObserver(drawWave).observe(track);
+      if (typeof ResizeObserver !== "undefined") new ResizeObserver(drawWave).observe(track);
 
-      let seeking = false, pendingSeek = null;
-      const seekTo = (x) => { pendingSeek = x; if (!seeking) doSeek(); };
+      // One seek at a time (fast drags would otherwise queue dozens); the play position shows at once.
+      // If a «seeked» never comes, a watchdog lets the next seek through.
+      let seeking = false, pendingSeek = null, seekDog = 0;
+      const seekTo = (x) => { pendingSeek = x; t.playhead = x; layout(); if (!seeking) doSeek(); };
       const doSeek = () => {
         if (pendingSeek == null) return;
         const x = pendingSeek; pendingSeek = null; seeking = true;
-        t.playhead = x;
+        clearTimeout(seekDog);
+        seekDog = setTimeout(seekDone, 400);
         media.currentTime = t.offset + x;
-        layout();
       };
-      media.addEventListener("seeked", () => { seeking = false; if (pendingSeek != null) doSeek(); });
+      const seekDone = () => { clearTimeout(seekDog); seeking = false; if (pendingSeek != null) doSeek(); };
+      media.addEventListener("seeked", seekDone);
 
       const changed = () => { layout(); emit(); };
       const setStart = (x, seek = true) => {
@@ -330,29 +452,35 @@
         const r = track.getBoundingClientRect();
         return Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * t.dur;
       };
-      // Touch: grab the nearest handle if the finger lands close to it, otherwise move the cursor.
+      // Touch: the knobs (or a touch close to a cut) move that cut, keeping the distance between the finger
+      // and the cut, so grabbing it never makes it jump. Anywhere else moves the play position.
       let drag = null;
       track.addEventListener("pointerdown", (ev) => {
         if (!t.dur || G.busy) return;
         const r = track.getBoundingClientRect();
         const x = ev.clientX - r.left;
         const xs = (t.start / t.dur) * r.width, xe = (t.end / t.dur) * r.width;
-        const ds = Math.abs(x - xs), de = Math.abs(x - xe);
-        const grab = Math.max(22, r.width * 0.06);
-        drag = ev.target === hS ? "s" : ev.target === hE ? "e" : Math.min(ds, de) <= grab ? (ds <= de ? "s" : "e") : "p";
+        const cut = ev.target.closest ? ev.target.closest(".cut") : null;
+        let which = cut === hS ? "s" : cut === hE ? "e" : null;
+        if (!which) {
+          const ds = Math.abs(x - xs), de = Math.abs(x - xe), grab = Math.max(18, r.width * 0.05);
+          which = Math.min(ds, de) > grab ? "p" : ds < de || (ds === de && x < xs) ? "s" : "e";
+        }
+        drag = { which, off: which === "s" ? t.start - tAt(ev) : which === "e" ? t.end - tAt(ev) : 0 };
+        if (which !== "p") (which === "s" ? hS : hE).classList.add("drag");
         track.setPointerCapture(ev.pointerId);
         stop();
         applyDrag(ev);
         ev.preventDefault();
       });
       track.addEventListener("pointermove", (ev) => { if (drag) applyDrag(ev); });
-      const endDrag = () => { drag = null; };
+      const endDrag = () => { drag = null; hS.classList.remove("drag"); hE.classList.remove("drag"); };
       track.addEventListener("pointerup", endDrag);
       track.addEventListener("pointercancel", endDrag);
       const applyDrag = (ev) => {
-        const x = tAt(ev);
-        if (drag === "s") setStart(x);
-        else if (drag === "e") setEnd(x);
+        const x = tAt(ev) + drag.off;
+        if (drag.which === "s") setStart(x);
+        else if (drag.which === "e") setEnd(x);
         else seekTo(x);
       };
 
@@ -395,6 +523,7 @@
         media.src = t.url;
         changed();
         requestAnimationFrame(drawWave);
+        if (isVideo) requestAnimationFrame(() => makeThumbs(t.url));
       };
       const clear = () => {
         stop();
@@ -402,6 +531,7 @@
         t.url = null;
         media.removeAttribute("src");
         Object.assign(t, { dur: 0, start: 0, end: 0, playhead: 0, peaks: null });
+        thumbTok++; thumbs = null;
         changed();
         drawWave();
       };
@@ -426,6 +556,8 @@
         setMuted: (m) => { media.muted = m; },
         get loaded() { return t.dur > 0; },
         get start() { return t.start; },
+        get playhead() { return t.playhead; },
+        get thumbsDone() { return thumbsDone; },
         get end() { return t.end; },
         get len() { return t.end - t.start; },
         get key() { return t.start.toFixed(3) + "-" + t.end.toFixed(3); },
@@ -1452,6 +1584,7 @@
       status.textContent = txt || "";
       status.className = "status" + (isErr ? " err" : "");
       if (frac != null) { bar.style.display = frac > 0 && frac < 1 ? "" : "none"; barIn.style.width = Math.round(frac * 100) + "%"; }
+      if (typeof updateDock === "function") updateDock();
     };
     const revoke = () => { S.urls.forEach((u) => URL.revokeObjectURL(u)); S.urls = []; };
 
@@ -1572,15 +1705,90 @@
 
     // ---------------------------------------------------------------- frame
     const waChip = h("span", { class: "chip" });
-    const closeBtn = h("button", { class: "x", textContent: "×", title: "Close" });
+    const closeBtn = h("button", { class: "x", textContent: "×", title: "Close", "aria-label": "Close" });
     const logBtn = h("button", { class: "link", textContent: "Share debug log" });
+    // Theme: a button in the header opens Auto / Light / Dark.
+    const themeBtn = h("button", { class: "ibtn", title: "Theme", "aria-label": "Theme" });
+    const themeItems = (WAAS.theme ? WAAS.theme.MODES : []).map((m) => {
+      const b = h("button", { "data-mode": m }, ICONS[m](), h("span", null, THEME_NAMES[m]), h("span", { class: "ck" }, "✓"));
+      b.addEventListener("click", () => { WAAS.theme.set(m); closeMenu(); });
+      return { m, b };
+    });
+    const menu = h("div", { class: "menu", style: "display:none", role: "menu" }, h("div", { class: "mt" }, "Theme"), themeItems.map((x) => x.b));
+    const closeMenu = () => { menu.style.display = "none"; themeBtn.classList.remove("open"); };
+    themeBtn.addEventListener("click", () => {
+      const open = menu.style.display === "none";
+      if (open) { menu.style.display = ""; themeBtn.classList.add("open"); } else closeMenu();
+    });
+    if (!WAAS.theme) themeBtn.style.display = "none";
+    // Bottom bar: the next step stays in reach while you scroll through the options.
+    const dockTxt = h("div", { class: "txt" });
+    const dockBarIn = h("div");
+    const dockBar = h("div", { class: "bar", style: "display:none" }, dockBarIn);
+    const dockBtn = h("button", { class: "big" });
+    const dock = h("div", { class: "dock", style: "display:none" }, h("div", { class: "txt" }, dockTxt, dockBar), dockBtn);
+    const body = h("div", { class: "body" }, picSection, soundSection, createSection, sendSection,
+      h("footer", { class: "foot" }, logBtn, h("span", { class: "muted" }, "v" + WAAS.VERSION)));
     const sheet = h("div", { class: "sheet" },
-      h("header", null, h("h1", null, "Audio sticker"), waChip, closeBtn),
-      h("div", { class: "body" }, picSection, soundSection, createSection, sendSection,
-        h("footer", { class: "foot" }, logBtn, h("span", { class: "muted" }, "v" + WAAS.VERSION))));
+      h("header", null, h("h1", null, "Audio sticker"), waChip, themeBtn, closeBtn, menu),
+      body, dock);
     root.append(sheet);
     closeBtn.addEventListener("click", () => hide());
     logBtn.addEventListener("click", () => shareLog());
+    sheet.addEventListener("pointerdown", (ev) => {
+      if (menu.style.display === "none") return;
+      const path = ev.composedPath();
+      if (!path.includes(menu) && !path.includes(themeBtn)) closeMenu();
+    });
+
+    // Is the element (mostly) out of view inside the scrolling body?
+    const offScreen = (el) => {
+      const b = body.getBoundingClientRect(), r = el.getBoundingClientRect();
+      return r.bottom < b.top + 8 || r.top > b.bottom - 24;
+    };
+    let dockMode = "";
+    const updateDock = () => {
+      const busy = G.busy && WAAS.activeRun && /^create/.test(WAAS.activeRun);
+      const p = S.visual ? params() : { missing: true };
+      const stale = !!S.result && S.resultKey !== paramsKey();
+      let mode = "";
+      if (busy) mode = offScreen(createBtn) ? "busy" : "";
+      else if (S.result && !stale) mode = offScreen(sendSection.querySelector("h2")) && offScreen(sendOpenBtn) ? "send" : "";
+      else if (!p.missing) mode = offScreen(createBtn) ? "create" : "";
+      dockMode = mode;
+      dock.style.display = mode ? "" : "none";
+      if (!mode) return;
+      dockBtn.style.display = mode === "busy" ? "none" : "";
+      dockBar.style.display = mode === "busy" ? "" : "none";
+      if (mode === "busy") {
+        dockTxt.replaceChildren(h("b", null, "Creating…"), status.textContent);
+        dockBarIn.style.width = barIn.style.width;
+      } else if (mode === "send") {
+        dockTxt.replaceChildren(h("b", null, "Sticker ready"), "Send it or save it");
+        dockBtn.textContent = "Send ↓";
+      } else {
+        dockTxt.replaceChildren(h("b", null, stale ? "You changed something" : "Ready to create"), `Sticker ${fmtT(stickerLength(p))}`);
+        dockBtn.textContent = stale ? "Create again" : "Create sticker";
+      }
+    };
+    dockBtn.addEventListener("click", () => {
+      if (dockMode === "send") sendSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      else if (dockMode === "create") {
+        createBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+        createBtn.click();
+      }
+    });
+    // Tab rows that scroll sideways fade at the edge that has more tabs.
+    const fadeTabs = () => {
+      for (const tb of sheet.querySelectorAll(".tabs")) {
+        tb.classList.toggle("fl", tb.scrollLeft > 4);
+        tb.classList.toggle("fr", tb.scrollLeft + tb.clientWidth < tb.scrollWidth - 4);
+      }
+    };
+    for (const tb of sheet.querySelectorAll(".tabs")) tb.addEventListener("scroll", fadeTabs, { passive: true });
+    let scrollRaf = 0;
+    body.addEventListener("scroll", () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateDock(); }); }, { passive: true });
+    if (WAAS.theme) WAAS.theme.onChange(() => { refresh(); requestAnimationFrame(() => { aTrim.drawWave(); vTrim.drawWave(); }); });
 
     // ---------------------------------------------------------------- refresh
     refreshers.add(() => {
@@ -1682,6 +1890,14 @@
       waChip.textContent = WAAS.waReady ? "WhatsApp ✓" : "WhatsApp: not linked";
       waChip.className = "chip" + (WAAS.waReady ? " ok" : "");
       sheet.classList.toggle("dark", isDark());
+      if (WAAS.theme) {
+        const m = WAAS.theme.mode;
+        themeBtn.replaceChildren(ICONS[m]());
+        themeBtn.title = "Theme: " + THEME_NAMES[m];
+        for (const x of themeItems) x.b.classList.toggle("on", x.m === m);
+      }
+      fadeTabs();
+      updateDock();
     });
 
     // ---------------------------------------------------------------- open / close

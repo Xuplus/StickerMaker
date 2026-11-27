@@ -7,7 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -74,10 +75,17 @@ class MainActivity : ComponentActivity() {
         const val SOUNDS_MEDIA = "https://www.myinstants.com/media/sounds/"
         const val MAX_SOUND_BYTES = 15 * 1024 * 1024
         const val KEY_FAB_BOTTOM = "fabBottom"
-        val SCRIPT_FILES = listOf("logger.js", "effects.js", "audiofx.js", "convert.js", "wa.js", "ui.js", "main.js")
+        const val KEY_THEME = "theme"
+        val THEMES = arrayOf("auto", "light", "dark")
+        val THEME_LABELS = arrayOf("Auto (follow the phone)", "Light", "Dark")
+        // Behind the status bar: WhatsApp Web's background in each theme.
+        const val BAR_LIGHT = 0xFFFFFFFF.toInt()
+        const val BAR_DARK = 0xFF111B21.toInt()
+        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "audiofx.js", "convert.js", "wa.js", "ui.js", "main.js")
     }
 
     private lateinit var web: WebView
+    private lateinit var root: FrameLayout
     private lateinit var fab: ImageButton
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
@@ -119,8 +127,7 @@ class MainActivity : ComponentActivity() {
 
         injectedScript = buildInjectedScript()
 
-        val root = FrameLayout(this)
-        root.setBackgroundColor(Color.WHITE)
+        root = FrameLayout(this)
         web = WebView(this)
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -150,6 +157,7 @@ class MainActivity : ComponentActivity() {
         }
 
         configureWebView()
+        applyTheme()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -161,6 +169,50 @@ class MainActivity : ComponentActivity() {
 
         handleShareIntent(intent)
         if (savedInstanceState == null) web.loadUrl(WA_URL) else web.restoreState(savedInstanceState)
+    }
+
+    // ------------------------------------------------------------------ theme
+
+    private fun themeMode(): String = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_THEME, "auto").takeIf { it in THEMES } ?: "auto"
+
+    private fun systemDark(): Boolean = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun isDark(): Boolean = when (themeMode()) { "dark" -> true; "light" -> false; else -> systemDark() }
+
+    /** Status and navigation bars: dark icons on the light theme, light icons on the dark one. */
+    private fun applyTheme() {
+        val dark = isDark()
+        root.setBackgroundColor(if (dark) BAR_DARK else BAR_LIGHT)
+        web.setBackgroundColor(if (dark) BAR_DARK else BAR_LIGHT)
+        val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
+    }
+
+    private fun setThemeMode(mode: String, tellPage: Boolean) {
+        if (mode !in THEMES) return
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_THEME, mode).apply()
+        applyTheme()
+        if (tellPage) web.evaluateJavascript("window.WAAS && WAAS.theme && WAAS.theme.set(${JSONObject.quote(mode)}, true)", null)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyTheme()
+        web.evaluateJavascript("window.WAAS && WAAS.theme && WAAS.theme._system(${systemDark()})", null)
+    }
+
+    /** Dialogs in the chosen theme. */
+    private fun dialog() = AlertDialog.Builder(this, if (isDark()) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert)
+
+    private fun chooseTheme() {
+        dialog()
+            .setTitle("Theme")
+            .setSingleChoiceItems(THEME_LABELS, THEMES.indexOf(themeMode())) { d, which ->
+                setThemeMode(THEMES[which], true)
+                d.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -370,15 +422,16 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------ long-press menu
 
     private fun showMenu() {
-        val items = arrayOf("Page width…", "Reload WhatsApp", "Share debug log", "About")
-        AlertDialog.Builder(this)
+        val items = arrayOf("Theme…", "Page width…", "Reload WhatsApp", "Share debug log", "About")
+        dialog()
             .setTitle("Audio Stickers ${appVersion()}")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> chooseLayout()
-                    1 -> web.reload()
-                    2 -> web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.shareLog && WAAS.ui.shareLog()", null)
-                    3 -> AlertDialog.Builder(this)
+                    0 -> chooseTheme()
+                    1 -> chooseLayout()
+                    2 -> web.reload()
+                    3 -> web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.shareLog && WAAS.ui.shareLog()", null)
+                    4 -> dialog()
                         .setTitle("About")
                         .setMessage(
                             "Unofficial tool. Runs WhatsApp Web and adds a panel to create stickers with sound.\n\n" +
@@ -395,7 +448,7 @@ class MainActivity : ComponentActivity() {
 
     private fun chooseLayout() {
         val current = LAYOUT_CHOICES.indexOf(layoutWidth()).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        dialog()
             .setTitle("WhatsApp page width")
             .setSingleChoiceItems(LAYOUT_LABELS, current) { d, which ->
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_LAYOUT, LAYOUT_CHOICES[which]).apply()
@@ -602,6 +655,15 @@ class MainActivity : ComponentActivity() {
                     Toast.makeText(this@MainActivity, "Could not share: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+
+        /** Theme chosen in the panel or the menu: {mode: auto|light|dark, systemDark}. */
+        @JavascriptInterface
+        fun getTheme(): String = JSONObject().put("mode", themeMode()).put("systemDark", systemDark()).toString()
+
+        @JavascriptInterface
+        fun setTheme(mode: String) {
+            runOnUiThread { setThemeMode(mode, false) }
         }
 
         @JavascriptInterface
