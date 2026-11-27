@@ -43,6 +43,9 @@
   .ltile { position: relative; aspect-ratio: 1; border: none; border-radius: 12px; padding: 6px; overflow: hidden;
            background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 16px 16px; }
   .ltile img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .ltile .snd { position: absolute; left: 5px; top: 5px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
+  .ltile .spin { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
+  .ltabs { margin: 0 0 12px; }
   .ltile .len { position: absolute; right: 5px; bottom: 5px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
   .lhead { margin: 2px 0 10px; }
   .empty { text-align: center; padding: 48px 16px 20px; }
@@ -127,6 +130,23 @@
   .slth .no { position: absolute; left: 3px; top: 3px; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
   .slth.add { border: 1.5px dashed var(--line); color: var(--muted); font-size: 26px; background: none; }
   .sltools { margin: 6px 0 2px; flex-wrap: nowrap; }
+  .lay { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .lay h3 { font-size: 15px; margin: 0; flex: 1; }
+  .ltrack { position: relative; margin-top: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); touch-action: none; user-select: none; overflow: hidden; height: 38px; cursor: pointer; }
+  .ltrack > canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: .32; }
+  .lclip { position: absolute; height: 24px; min-width: 12px; border-radius: 6px; padding: 0 6px; background: var(--accent); color: var(--accent-fg); font-size: 11px; line-height: 24px;
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .lclip.sel { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); z-index: 1; }
+  .lclip.out { opacity: .35; }
+  .lcur { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; }
+  .lcur::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top-color: var(--fg); }
+  .lplay { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--err); pointer-events: none; display: none; }
+  .lscale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .lsel { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+  .lsel .name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nudge { display: flex; align-items: center; gap: 6px; }
+  .nudge .btn { padding: 6px 12px; }
+  .nudge .val { min-width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
   .sltools .btn { padding: 6px 12px; flex: none; }
   .crop > video, .crop > img, .crop > canvas.gifc { position: absolute; display: block; max-width: none; max-height: none; border-radius: 0; background: transparent; pointer-events: none; }
   .crop .grid { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s;
@@ -320,6 +340,8 @@
       resultKey: null,
       lib: { last: null, lastSent: false, lastVisual: null }, // the My stickers entry this project last made
       slideOpts: { trans: "fade", timing: "even" },              // slideshow: transition and when photos change
+      layers: [],          // extra sounds: { id, file, name, at, start, len, vol } on top of the background
+      bgVol: 1,            // background volume when there are extra sounds
       urls: [],
     };
     const refreshers = new Set();
@@ -623,6 +645,7 @@
     const slideTools = h("div", { class: "row sltools" }, slideLabel, slideLeft, slideRight, slideDel);
     const slideBox = h("div", { style: "display:none" }, slideStrip, slideTools);
     const toSlidesLink = h("button", { class: "link", style: "display:none" }, "＋ Add more photos for a slideshow");
+    const remixLink = h("button", { class: "link", style: "display:none;margin-top:6px" }, "↻ Remix a sticker from this chat");
     const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
     // A GIF previews on a canvas from its decoded frames, so speed and direction show live.
     const gifCanvas = h("canvas", { class: "gifc", style: "display:none" });
@@ -704,13 +727,14 @@
       pickFiles(fs);
     });
     toSlidesLink.addEventListener("click", () => addInput.click());
+    remixLink.addEventListener("click", () => openLibrary("chat"));
     addInput.addEventListener("change", () => {
       const fs = [...(addInput.files || [])].filter((f) => !isVideoFile(f) && !isAudioFile(f));
       addInput.value = "";
       if (fs.length) addSlides(fs);
     });
     vTrim.onChange(refresh);
-    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture & effects"), picBtn, picTip, picInfo, framing, picInput, addInput);
+    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture & effects"), picBtn, picTip, remixLink, picInfo, framing, picInput, addInput);
 
     // ---------------------------------------------------------------- effects: state and live preview
     const fxNow = () => FX.forKind(S.fx, S.visual ? S.visual.kind : "image");
@@ -851,7 +875,8 @@
     // The sticker's sound is rendered with its effects (same code as the sticker), cached, and played
     // with Web Audio: alone («▶» in Sound) or with the picture («▶» under the square).
     const SND = { key: null, pcm: null, env: null, job: null, jobKey: null, timer: 0 };
-    const sndKeyOf = (p) => (!p || p.missing ? null : JSON.stringify([fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), p.audio.tfx, p.audio.afx, +p.audio.plan.rate.toFixed(5), +p.audio.plan.total.toFixed(4)]));
+    const layKey = (a) => (a.layers ? [a.layers.map((x) => [fileId(x.file), x.at, x.start, x.len, x.vol]), a.bgVol] : null);
+    const sndKeyOf = (p) => (!p || p.missing ? null : JSON.stringify([fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), p.audio.tfx, p.audio.afx, +p.audio.plan.rate.toFixed(5), +p.audio.plan.total.toFixed(4), layKey(p.audio)]));
     function sound() {
       const p = params(), key = sndKeyOf(p);
       if (!key) return Promise.resolve(null);
@@ -889,7 +914,7 @@
         src.onended = () => { if (AU.src === src) { AU.src = null; AU.kind = null; soundBtn(); } };
         const lead = 0.08;
         src.start(ctx.currentTime + lead);
-        Object.assign(AU, { src, kind, key });
+        Object.assign(AU, { src, kind, key, t0: ctx.currentTime + lead, loopLen, off: 0 });
         soundBtn();
         return lead + (ctx.outputLatency || ctx.baseLatency || 0);
       } catch (e) {
@@ -1426,10 +1451,322 @@
     const sTabBtns = Object.fromEntries(STABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.stab = id; refresh(); } })]));
     const sfxBox = h("div", { style: "display:none" }, sfxBar, h("div", { class: "tabs stabs" }, Object.values(sTabBtns)), Object.values(sPanes));
 
+    // ---- extra sounds: a second channel of short sounds over the background, each starting at its own moment
+    // (a boom on the punchline, a laugh at the end). A timeline as long as the sticker's sound: tap to put the
+    // marker, add a sound there, drag sounds to move them.
+    const MAX_LAYERS = 12;
+    const LAY = { sel: null, cursor: 0, adding: null, seq: 0, drag: null, raf: 0, L: 0, envKey: "", msg: "" };
+    const layInput = h("input", { type: "file", accept: "audio/*", style: "display:none" });
+    const layCanvas = h("canvas");
+    const layClips = h("div");
+    const layCur = h("div", { class: "lcur" });
+    const layHead = h("div", { class: "lplay" });
+    const layTrack = h("div", { class: "ltrack", role: "group", "aria-label": "Extra sounds timeline" }, layCanvas, layClips, layCur, layHead);
+    const layEnd = h("span");
+    const layIntro = h("div", { class: "muted", style: "margin-top:4px" });
+    const layHelp = h("div", { class: "muted", style: "margin-top:6px" });
+    const layAddBtn = h("button", { class: "btn on" });
+    const layAddRow = h("div", { class: "row" }, layAddBtn);
+    const layFileBtn = h("button", { textContent: "File" });
+    const layMicBtn = h("button", { textContent: "Record" });
+    const layWebBtn = h("button", { textContent: "Search" });
+    const layCancel = h("button", { class: "link", textContent: "Cancel" });
+    const layFromTxt = h("span", { class: "grow", style: "font-weight:600" });
+    const layAddBox = h("div", { style: "margin-top:10px" });
+    const layFrom = h("div", { class: "lsel", style: "display:none" },
+      h("div", { class: "row nowrap", style: "margin-top:0" }, layFromTxt, layCancel),
+      h("div", { class: "seg" }, layFileBtn, layMicBtn, layWebBtn), layAddBox);
+    const lsName = h("span", { class: "name grow" });
+    const lsClose = h("button", { class: "link", textContent: "Done" });
+    const lsAt = h("span", { class: "val" });
+    const lsEarlier = h("button", { class: "btn", textContent: "◀", title: "Start this sound earlier", "aria-label": "Start this sound earlier" });
+    const lsLater = h("button", { class: "btn", textContent: "▶", title: "Start this sound later", "aria-label": "Start this sound later" });
+    const lsToMarker = h("button", { class: "link", textContent: "Move to the marker" });
+    const lsVol = h("input", { type: "range", class: "range", min: "0", max: "200", step: "5", value: "100" });
+    const lsVolVal = h("span", { class: "val" });
+    const lsHear = h("button", { class: "btn", textContent: "▶ Hear it" });
+    const lsRemove = h("button", { class: "btn", textContent: "Remove" });
+    const lsNote = h("div", { class: "muted", style: "margin-top:6px" });
+    const laySelBox = h("div", { class: "lsel", style: "display:none" },
+      h("div", { class: "row nowrap", style: "margin-top:0" }, lsName, lsClose),
+      h("div", { class: "row nowrap" }, h("span", { class: "muted grow" }, "Starts at"), h("div", { class: "nudge" }, lsEarlier, lsAt, lsLater)),
+      h("div", { class: "row", style: "margin:0;justify-content:flex-end" }, lsToMarker),
+      h("label", { class: "f", style: "margin-top:4px" }, "Volume: ", lsVolVal), lsVol,
+      h("div", { class: "row" }, lsHear, lsRemove), lsNote);
+    const bgVolIn = h("input", { type: "range", class: "range", min: "0", max: "100", step: "5", value: "100" });
+    const bgVolVal = h("span", { class: "val" });
+    const bgVolBox = h("div", { style: "display:none" },
+      h("label", { class: "f" }, "Background volume: ", bgVolVal), bgVolIn,
+      h("div", { class: "muted" }, "Turn the background down to make the extra sounds stand out."));
+    const layBox = h("div", { class: "lay", style: "display:none" },
+      h("div", { class: "row nowrap", style: "margin-top:0" }, h("h3", null, "Extra sounds")),
+      layIntro, layTrack, h("div", { class: "lscale" }, h("span", null, "0 s"), layEnd), layHelp,
+      layAddRow, layFrom, laySelBox, bgVolBox, layInput);
+
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const layerById = (id) => S.layers.find((x) => x.id === id) || null;
+    const clampAt = (t) => Math.max(0, Math.min(Math.max(0, LAY.L - 0.05), t));
+    const layName = (f) => {
+      const n = (f && f.name ? f.name : "sound").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").trim();
+      return /^recording \d+$/i.test(n) ? "Recording" : n.slice(0, 40) || "sound";
+    };
+
+    // Rows: sounds that overlap in time go one under the other.
+    function layLanes(W) {
+      const minT = W > 0 ? (40 / W) * LAY.L : 0;
+      const ends = [], lane = new Map();
+      for (const x of S.layers.slice().sort((a, b) => a.at - b.at)) {
+        let k = ends.findIndex((e) => e <= x.at + 1e-3);
+        if (k < 0) { k = ends.length; ends.push(0); }
+        ends[k] = x.at + Math.max(x.len, minT);
+        lane.set(x.id, k);
+      }
+      return { lane, n: Math.max(1, ends.length) };
+    }
+    function drawLayers() {
+      const L = LAY.L;
+      if (!(L > 0)) return;
+      const W = layTrack.clientWidth;
+      const { lane, n } = layLanes(W);
+      const hgt = 10 + n * 28;
+      if (layTrack.style.height !== hgt + "px") { layTrack.style.height = hgt + "px"; LAY.envKey = ""; }
+      const have = new Map([...layClips.children].map((el) => [el.dataset.id, el]));
+      for (const x of S.layers) {
+        let el = have.get(x.id);
+        have.delete(x.id);
+        if (!el) { el = h("div", { class: "lclip" }); el.dataset.id = x.id; layClips.append(el); }
+        const out = x.at >= L - 0.01;
+        el.style.left = out ? "calc(100% - 14px)" : (x.at / L) * 100 + "%";
+        el.style.width = out ? "14px" : (Math.min(x.len, L - x.at) / L) * 100 + "%";
+        el.style.top = 5 + lane.get(x.id) * 28 + "px";
+        if (el.textContent !== x.name) el.textContent = x.name;
+        el.classList.toggle("sel", x.id === LAY.sel);
+        el.classList.toggle("out", out);
+        el.setAttribute("aria-label", `${x.name}, starts at ${fmtT(x.at)}`);
+      }
+      for (const el of have.values()) el.remove();
+      layCur.style.left = (Math.min(LAY.cursor, L) / L) * 100 + "%";
+      drawLayWave();
+    }
+    // The sticker's whole sound (background + extra sounds) under the clips, once it is rendered.
+    function drawLayWave() {
+      const ok = SND.pcm && SND.env && SND.key === S.sndKey;
+      const key = ok ? SND.key + "|" + layTrack.clientWidth + "|" + layTrack.style.height + "|" + isDark() : "none";
+      if (key === LAY.envKey) return;
+      LAY.envKey = key;
+      const dpr = window.devicePixelRatio || 1, w = Math.max(1, Math.round(layTrack.clientWidth * dpr)), hh = Math.max(1, Math.round(layTrack.clientHeight * dpr));
+      layCanvas.width = w; layCanvas.height = hh;
+      const ctx = layCanvas.getContext("2d");
+      ctx.clearRect(0, 0, w, hh);
+      if (!ok) return;
+      const env = SND.env, total = SND.pcm.length / AFX.SR, L = LAY.L || total;
+      ctx.fillStyle = getComputedStyle(layTrack).getPropertyValue("--wave").trim() || "#54656f";
+      let top = 0;
+      for (const v of env) top = Math.max(top, v);
+      if (!(top > 0)) return;
+      const bw = Math.max(1, Math.round(2 * dpr));
+      for (let x = 0; x < w; x += bw + 1) {
+        const t = (x / w) * L;
+        const v = env[Math.min(env.length - 1, Math.floor(t * 30))] / top;
+        const bh = Math.max(1, Math.sqrt(v) * (hh - 4));
+        ctx.fillRect(x, (hh - bh) / 2, bw, bh);
+      }
+    }
+    // Where the sound being played is, on the timeline.
+    function layHeadKick() { if (!LAY.raf) LAY.raf = requestAnimationFrame(layHeadTick); }
+    function layHeadTick() {
+      LAY.raf = 0;
+      const on = AU.src && AU.ctx && (AU.kind === "sound" || AU.kind === "preview") && layBox.style.display !== "none" && LAY.L > 0;
+      if (!on) { layHead.style.display = "none"; return; }
+      let t = Math.max(0, AU.ctx.currentTime - AU.t0);
+      t = AU.loopLen ? t % AU.loopLen : t + (AU.off || 0);
+      layHead.style.display = t <= LAY.L ? "" : "none";
+      layHead.style.left = (Math.min(t, LAY.L) / LAY.L) * 100 + "%";
+      LAY.raf = requestAnimationFrame(layHeadTick);
+    }
+
+    // Tap the line to put the marker; tap a sound to select it; drag a sound to move it (it snaps to the start,
+    // the marker and the other sounds' ends).
+    layTrack.addEventListener("pointerdown", (ev) => {
+      if (!(LAY.L > 0) || G.busy) return;
+      const r = layTrack.getBoundingClientRect();
+      const el = ev.target.closest && ev.target.closest(".lclip");
+      const x = el ? layerById(el.dataset.id) : null;
+      LAY.drag = { id: x ? x.id : null, x0: ev.clientX, at0: x ? x.at : 0, W: r.width, left: r.left, moved: false };
+      try { layTrack.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      if (x) { LAY.sel = x.id; if (LAY.adding) setAdding(null); }
+      else { LAY.sel = null; LAY.cursor = r2(clampAt(((ev.clientX - r.left) / r.width) * LAY.L)); }
+      drawLayers();
+      refreshLayerUi();
+    });
+    layTrack.addEventListener("pointermove", (ev) => {
+      const d = LAY.drag;
+      if (!d) return;
+      const dx = ev.clientX - d.x0;
+      if (!d.moved && Math.abs(dx) < 6) return;
+      d.moved = true;
+      if (d.id) {
+        const x = layerById(d.id);
+        if (!x) return;
+        let at = clampAt(d.at0 + (dx / d.W) * LAY.L);
+        const snapT = (10 / d.W) * LAY.L;
+        const marks = [0, LAY.cursor, ...S.layers.filter((y) => y !== x).map((y) => y.at + y.len)];
+        for (const m of marks) if (Math.abs(at - m) < snapT) { at = m; break; }
+        x.at = r2(clampAt(at));
+      } else LAY.cursor = r2(clampAt(((ev.clientX - d.left) / d.W) * LAY.L));
+      drawLayers();
+      refreshLayerUi();
+    });
+    const layUp = () => { if (LAY.drag) { LAY.drag = null; refresh(); } };
+    layTrack.addEventListener("pointerup", layUp);
+    layTrack.addEventListener("pointercancel", layUp);
+
+    // Adding: from a file, a recording or the sound search (the same boxes as the background, moved here).
+    const srcHome = { box: null };
+    function placeAddBoxes() {
+      if (!srcHome.box) srcHome.box = searchBox.parentNode;
+      const want = LAY.adding === "search" ? searchBox : LAY.adding === "mic" ? recBox : null;
+      for (const b of [searchBox, recBox]) {
+        if (b === want) { if (b.parentNode !== layAddBox) layAddBox.append(b); }
+        else if (b.parentNode !== srcHome.box) srcHome.box.append(b);
+      }
+      recInfo.textContent = R.mr ? recInfo.textContent : LAY.adding === "mic" ? "Tap REC and make the sound. Silence at the start and end is left out." : "Tap to start recording. Tap again to stop.";
+    }
+    function setAdding(m) {
+      if (R.mr && R.target != null && m !== "mic") stopRecording(true);
+      LAY.adding = m;
+      LAY.msg = "";
+      if (m) LAY.sel = null;
+      placeAddBoxes();
+      if (m === "search" && !SR.loaded && !SR.loading) runSearch("");
+      refresh();
+    }
+    layAddBtn.addEventListener("click", () => setAdding("choose"));
+    layCancel.addEventListener("click", () => setAdding(null));
+    layFileBtn.addEventListener("click", () => { setAdding("choose"); layInput.value = ""; layInput.click(); });
+    layMicBtn.addEventListener("click", () => setAdding("mic"));
+    layWebBtn.addEventListener("click", () => setAdding("search"));
+    layInput.addEventListener("change", () => {
+      const f = layInput.files && layInput.files[0];
+      layInput.value = ""; // the same file can be added again
+      if (f) addLayer(f, LAY.cursor);
+    });
+
+    async function addLayer(file, at, o = {}) {
+      if (S.layers.length >= MAX_LAYERS) { LAY.msg = `You can add up to ${MAX_LAYERS} extra sounds.`; refresh(); return; }
+      LAY.msg = "Reading " + file.name + "…";
+      await run("layer", async () => {
+        try {
+          if (!o.own) file = await ownCopy(file);
+          const a = await WAAS.probeAudio(file);
+          if (a.peakMax < 0.001) throw new Error("it seems to be silent");
+          // Leave out silence at the start and end (recordings and downloaded sounds often have some).
+          const n = a.peaks.length, per = a.duration / n, thr = Math.max(0.004, a.peakMax * 0.03);
+          let i0 = 0, i1 = n - 1;
+          while (i0 < n - 1 && a.peaks[i0] < thr) i0++;
+          while (i1 > i0 && a.peaks[i1] < thr) i1--;
+          const start = Math.max(0, i0 * per - 0.02), end = Math.min(a.duration, (i1 + 1) * per + 0.05);
+          const x = { id: "l" + Date.now().toString(36) + (++LAY.seq), file, name: layName(file), at: r2(clampAt(at)), start: r3(start), len: r3(Math.max(0.05, end - start)), vol: 1 };
+          S.layers.push(x);
+          LAY.sel = x.id;
+          LAY.adding = null;
+          LAY.msg = "";
+          // Next one goes right after it, which is what you usually want for a sequence of sounds.
+          LAY.cursor = r2(clampAt(x.at + Math.min(x.len, LAY.L)));
+          placeAddBoxes();
+          log("info", "ui:layer-add", { at: x.at, len: x.len, trimmed: +(a.duration - x.len).toFixed(2), type: file.type, bytes: file.size });
+        } catch (e) {
+          log("warn", "ui:layer-error", e);
+          LAY.msg = "Could not add it: " + friendly(e);
+        }
+      });
+    }
+    const selLayer = () => layerById(LAY.sel);
+    const nudge = (d) => { const x = selLayer(); if (x) { x.at = r2(clampAt(x.at + d)); refresh(); } };
+    lsEarlier.addEventListener("click", () => nudge(-STEP));
+    lsLater.addEventListener("click", () => nudge(STEP));
+    lsToMarker.addEventListener("click", () => { const x = selLayer(); if (x) { x.at = r2(clampAt(LAY.cursor)); refresh(); } });
+    lsClose.addEventListener("click", () => { LAY.sel = null; refresh(); });
+    lsRemove.addEventListener("click", () => {
+      const x = selLayer();
+      if (!x) return;
+      S.layers = S.layers.filter((y) => y !== x);
+      LAY.sel = null;
+      ptoast("Sound removed. Undo brings it back.");
+      refresh();
+    });
+    lsVol.addEventListener("input", () => { const x = selLayer(); if (x) { x.vol = +lsVol.value / 100; refresh(); } });
+    bgVolIn.addEventListener("input", () => { S.bgVol = +bgVolIn.value / 100; refresh(); });
+    // Plays the whole sticker sound from just before the selected sound.
+    lsHear.addEventListener("click", async () => {
+      const x = selLayer();
+      if (!x) return;
+      vTrim.stop(); aTrim.stop(); stopAll();
+      const tok = ++SP.tok;
+      SP.starting = true;
+      lsHear.textContent = "…";
+      const snd = await sound();
+      SP.starting = false;
+      lsHear.textContent = "▶ Hear it";
+      if (tok !== SP.tok || !snd || !snd.pcm) return;
+      const off = Math.max(0, x.at - 0.4);
+      playPcm(snd.pcm.subarray(Math.min(snd.pcm.length - 1, Math.round(off * AFX.SR))), "sound", snd.key);
+      AU.off = off;
+    });
+
+    function refreshLayerUi() {
+      const busy = G.busy, x = selLayer(), L = LAY.L;
+      const nOut = S.layers.filter((y) => y.at >= L - 0.01).length;
+      layIntro.textContent = S.layers.length ? "" : "Add short sounds on top of the background, each at its own moment: a boom on the punchline, a laugh at the end.";
+      layIntro.style.display = layIntro.textContent ? "" : "none";
+      layHelp.textContent = LAY.msg || (nOut ? `${nOut === 1 ? "One sound starts" : nOut + " sounds start"} after the sticker's sound ends and won't be heard. Drag ${nOut === 1 ? "it" : "them"} back, or make the background longer.`
+        : S.layers.length ? "Tap a sound to change it, or drag it to move it. Tap the line to move the marker." : "Tap the line to choose the moment, then add a sound there.");
+      layHelp.className = LAY.msg && /^Could not|up to/.test(LAY.msg) || nOut ? "note" : "muted";
+      layHelp.style.marginTop = "6px";
+      layAddRow.style.display = LAY.adding || x ? "none" : "";
+      layAddBtn.textContent = `＋ Add a sound at ${fmtT(Math.min(LAY.cursor, L))}`;
+      layAddBtn.disabled = busy || S.layers.length >= MAX_LAYERS;
+      layFrom.style.display = LAY.adding ? "" : "none";
+      layFromTxt.textContent = `Add a sound at ${fmtT(Math.min(LAY.cursor, L))} from`;
+      layMicBtn.classList.toggle("on", LAY.adding === "mic");
+      layWebBtn.classList.toggle("on", LAY.adding === "search");
+      layFileBtn.disabled = layWebBtn.disabled = busy;
+      layMicBtn.disabled = busy && !R.mr;
+      laySelBox.style.display = x && !LAY.adding ? "" : "none";
+      if (x) {
+        lsName.textContent = `${x.name} · ${fmtT(x.len)}`;
+        lsAt.textContent = fmtT(x.at);
+        lsEarlier.disabled = busy || x.at <= 0;
+        lsLater.disabled = busy || x.at >= L - 0.05;
+        lsToMarker.style.visibility = Math.abs(x.at - LAY.cursor) > 0.005 ? "" : "hidden";
+        if (+lsVol.value !== Math.round(x.vol * 100)) lsVol.value = String(Math.round(x.vol * 100));
+        lsVol.style.setProperty("--p", (+lsVol.value / 200) * 100 + "%");
+        lsVolVal.textContent = Math.round(x.vol * 100) + "%";
+        lsHear.disabled = lsRemove.disabled = busy;
+        lsNote.textContent = x.at + x.len > L + 0.01 ? `The sticker's sound ends ${fmtT(Math.max(0, L - x.at))} into it: the rest is cut.` : "";
+        lsNote.style.display = lsNote.textContent ? "" : "none";
+      }
+      bgVolBox.style.display = S.layers.length ? "" : "none";
+      if (+bgVolIn.value !== Math.round(S.bgVol * 100)) bgVolIn.value = String(Math.round(S.bgVol * 100));
+      bgVolIn.style.setProperty("--p", +bgVolIn.value + "%");
+      bgVolVal.textContent = Math.round(S.bgVol * 100) + "%";
+    }
+    function refreshLayers(p) {
+      const ok = !p.missing;
+      layBox.style.display = ok ? "" : "none";
+      if (!ok) { if (LAY.adding) { LAY.adding = null; placeAddBoxes(); } return; }
+      LAY.L = p.audio.dur;
+      LAY.cursor = Math.min(LAY.cursor, r2(clampAt(LAY.cursor)));
+      if (LAY.sel && !selLayer()) LAY.sel = null;
+      layEnd.textContent = fmtT(LAY.L);
+      refreshLayerUi();
+      requestAnimationFrame(drawLayers);
+    }
+
     const soundSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "2"), "Sound"),
       h("div", { class: "seg" }, ownBtn, fileBtn, micBtn, webBtn),
       h("div", { style: "margin-top:12px" }, ownNote, searchBox, recBox),
-      h("div", { class: "fileui0" }), sfxBox, soundSummary, audInput);
+      h("div", { class: "fileui0" }), sfxBox, layBox, soundSummary, audInput);
     // Without a sound yet, the file picker shows right under the buttons; once there is one, it lives in «Trim».
     const fileTop = soundSection.querySelector(".fileui0");
     const fileUi = sPanes.trim.querySelector(".fileui");
@@ -1441,6 +1778,7 @@
     // «▶» in Sound: plays the sticker's sound once, with every effect (rendered like the sticker).
     const SP = { tok: 0, starting: false };
     function soundBtn() {
+      layHeadKick();
       const on = AU.kind === "sound";
       sndPlay.textContent = SP.starting ? "…" : on ? "■" : "▶";
     }
@@ -1458,6 +1796,7 @@
     });
 
     const setMode = (m) => {
+      if (LAY.adding) setAdding(null);
       if (S.audioMode === "mic" && m !== "mic") stopRecording(true);
       S.audioMode = m;
       if (m !== "own" && S.audioFile && S.audioFileFrom !== m) { /* keep the file: lets the user switch tabs freely */ }
@@ -1565,10 +1904,13 @@
         try {
           preview.pause();
           const f = await soundFile(item);
-          SR.selected = item.sound;
-          results.querySelectorAll(".res.sel").forEach((x) => x.classList.remove("sel"));
-          row.classList.add("sel");
-          await setAudioFile(f, "search");
+          if (LAY.adding === "search") await addLayer(f, LAY.cursor);
+          else {
+            SR.selected = item.sound;
+            results.querySelectorAll(".res.sel").forEach((x) => x.classList.remove("sel"));
+            row.classList.add("sel");
+            await setAudioFile(f, "search");
+          }
         } catch (e) {
           searchInfo.textContent = "Could not get it: " + e.message;
         }
@@ -1648,6 +1990,7 @@
         return;
       }
       const type = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"].find((x) => window.MediaRecorder && MediaRecorder.isTypeSupported(x)) || "";
+      R.target = LAY.adding === "mic" ? LAY.cursor : null;
       R.mr = new MediaRecorder(R.stream, type ? { mimeType: type, audioBitsPerSecond: 128000 } : undefined);
       R.chunks = [];
       R.discard = false;
@@ -1658,9 +2001,10 @@
         const chunks = R.chunks, mime = R.mr.mimeType || "audio/webm", discard = R.discard;
         R.mr = null; R.stream = null;
         recBtn.classList.remove("live"); recBtn.textContent = "REC";
-        if (discard || !chunks.length) { recInfo.textContent = "Tap to start recording. Tap again to stop."; refresh(); return; }
+        if (discard || !chunks.length) { R.target = null; recInfo.textContent = "Tap to start recording. Tap again to stop."; refresh(); return; }
         const ext = /ogg/.test(mime) ? "ogg" : "webm";
         const file = new File(chunks, `recording-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.${ext}`, { type: mime.split(";")[0] });
+        if (R.target != null) { const at = R.target; R.target = null; recInfo.textContent = "Tap to start recording. Tap again to stop."; addLayer(file, at); return; }
         recInfo.textContent = "Recorded. Trim it below, or record again.";
         setAudioFile(file, "mic");
       };
@@ -1799,6 +2143,12 @@
       audio.afx = AFX.forSource(S.afx, own);
       audio.plan = AFX.plan({ srcLen: audio.srcDur, tfx: audio.tfx, afx: audio.afx, picture: own ? 0 : visual.disp });
       audio.dur = audio.plan.total;
+      // Extra sounds that start before the sound ends; the background can be turned down under them.
+      const lays = S.layers.filter((x) => x.at < audio.dur - 0.01);
+      if (lays.length) {
+        audio.layers = lays.map((x) => ({ file: x.file, at: x.at, start: x.start, len: x.len, vol: x.vol }));
+        audio.bgVol = S.bgVol;
+      }
       // Automatic: a sound shorter than the picture plays over the whole picture (never cut the picture short);
       // a longer sound makes the picture loop until the sound ends. A looped sound already covers the picture.
       // A slideshow spreads its photos over the sound.
@@ -1814,7 +2164,7 @@
       return JSON.stringify([p.visual.kind, fileId(p.visual.file), +p.visual.start.toFixed(3), +p.visual.dur.toFixed(3),
         fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), +p.audio.dur.toFixed(3), p.audio.afx, +p.audio.plan.rate.toFixed(5), p.fit,
         +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects,
-        p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3)]), p.visual.trans, p.visual.cuts] : null]);
+        p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3)]), p.visual.trans, p.visual.cuts] : null, layKey(p.audio)]);
     }
     function stickerLength(p) {
       if (isStill(p.visual.kind) || p.fit !== "independiente") return p.audio.dur;
@@ -2046,7 +2396,8 @@
     // ---------------------------------------------------------------- my stickers (library)
     // Replaces the editor while open: a grid of everything you made, then one sticker to send again,
     // edit again, save or delete. The editor underneath stays as it was.
-    const LIB = { open: false, detail: null, urls: [], gen: 0 };
+    // Two tabs: «Mine» (made here) and «In this chat» (stickers in the open WhatsApp chat, to remix).
+    const LIB = { open: false, detail: null, urls: [], gen: 0, tab: "mine", chat: new Map() };
     const libRevoke = () => { LIB.urls.forEach((u) => URL.revokeObjectURL(u)); LIB.urls = []; };
     const libUrl = (blob) => { const u = URL.createObjectURL(blob); LIB.urls.push(u); return u; };
     const fmtDate = (ts) => {
@@ -2060,10 +2411,11 @@
       const on = LIB.open;
       backBtn.style.display = on ? "" : "none";
       header.classList.toggle("sub", on);
-      titleEl.textContent = !on ? "Audio sticker" : LIB.detail ? "Sticker" : "My stickers";
+      titleEl.textContent = !on ? "Audio sticker" : LIB.detail ? "Sticker" : LIB.tab === "chat" ? "Stickers in this chat" : "My stickers";
       for (const b of [undoBtn, redoBtn, libBtn]) b.style.display = on ? "none" : "";
     };
-    function openLibrary() {
+    function openLibrary(tab) {
+      if (tab) LIB.tab = tab;
       closeMenu();
       vTrim.stop(); aTrim.stop(); stopAll();
       try { resAudio.pause(); } catch (e) { /* ignore */ }
@@ -2077,6 +2429,7 @@
       LIB.open = false;
       LIB.detail = null;
       LIB.gen++;
+      LIB.chat.clear();
       libRevoke();
       libView.replaceChildren();
       libView.style.display = "none";
@@ -2084,7 +2437,16 @@
       setHeader();
       refresh();
     }
+    function libTabs() {
+      const mk = (id, label) => {
+        const b = h("button", { class: LIB.tab === id ? "on" : "" }, label);
+        b.addEventListener("click", () => { if (LIB.tab !== id) { LIB.tab = id; renderGrid(); } });
+        return b;
+      };
+      return h("div", { class: "seg ltabs" }, mk("mine", "Mine"), mk("chat", "In this chat"));
+    }
     async function renderGrid() {
+      if (LIB.tab === "chat") return renderChat();
       const gen = ++LIB.gen;
       LIB.detail = null;
       setHeader();
@@ -2101,7 +2463,7 @@
       if (!items.length) {
         const make = h("button", { class: "big", style: "margin-top:18px" }, "Make a sticker");
         make.addEventListener("click", closeLibrary);
-        libView.replaceChildren(h("div", { class: "empty" }, ICONS.library(), h("b", null, "No stickers yet"),
+        libView.replaceChildren(libTabs(), h("div", { class: "empty" }, ICONS.library(), h("b", null, "No stickers yet"),
           h("div", { class: "muted" }, "Every sticker you create is kept here, so you can send it again or change it later."), make));
         return;
       }
@@ -2112,7 +2474,7 @@
         b.addEventListener("click", () => openDetail(it.id));
         return b;
       });
-      libView.replaceChildren(
+      libView.replaceChildren(libTabs(),
         h("div", { class: "muted lhead" }, `${use.count} sticker${use.count === 1 ? "" : "s"} · ${fmtB(use.bytes)} on this phone`),
         h("div", { class: "lgrid" }, ...tiles),
         h("div", { class: "muted", style: "margin-top:14px" }, "Tap a sticker to send it again, change it or delete it."));
@@ -2205,7 +2567,152 @@
         h("div", { class: "stack", style: "margin-top:14px" }, sOpen, sFwd, edit, save), st,
         h("div", { style: "margin-top:18px;text-align:center" }, del));
     }
-    libBtn.addEventListener("click", openLibrary);
+
+    // ---- stickers in the open chat: pick one to remix (its picture and sound open in the editor)
+    // Downloads are shared between the grid and the sticker's page; the sound only when needed.
+    function chatFiles(item, sound) {
+      const c = LIB.chat.get(item.key) || {};
+      if (!c.pic) c.pic = WAAS.wa.stickerFiles(item, { sound: false });
+      if (sound && item.sound && !c.all) c.all = WAAS.wa.stickerFiles(item, { sound: true });
+      for (const k of ["pic", "all"]) if (c[k]) c[k].catch(() => { const cur = LIB.chat.get(item.key); if (cur && cur[k] === c[k]) delete cur[k]; });
+      LIB.chat.set(item.key, c);
+      return sound && item.sound ? c.all : c.pic;
+    }
+    function renderChat() {
+      const gen = ++LIB.gen;
+      LIB.detail = null;
+      setHeader();
+      libRevoke();
+      libView.scrollTop = 0;
+      const empty = (title, txt) => libView.replaceChildren(libTabs(), h("div", { class: "empty" }, ICONS.library(), h("b", null, title), h("div", { class: "muted" }, txt)));
+      const chat = activeChatName();
+      if (!WAAS.waReady) return empty("WhatsApp is not connected yet", "Link your phone first. Then open a chat with a sticker you like, and come back here to remix it.");
+      if (!chat) return empty("No chat is open", "Close this panel, open the chat with the sticker you want to remix, then come back here.");
+      let items;
+      try { items = WAAS.wa.chatStickers(); } catch (e) { log("warn", "ui:remix-list", e); return empty("Could not read this chat", friendly(e)); }
+      if (!items.length) return empty("No stickers in this chat yet", `Only the messages WhatsApp has loaded are searched: scroll up in «${chat.slice(0, 28)}» to load older ones, or open another chat.`);
+      const withSound = items.filter((x) => x.sound).length;
+      const tiles = items.map((it) => {
+        const spin = h("span", { class: "spin" }, "…");
+        const b = h("button", { class: "ltile", "aria-label": (it.sound ? "Sound sticker" : "Sticker") + (it.fromMe ? ", sent by you" : ", received") },
+          spin, it.sound ? h("span", { class: "snd" }, "🔊") : null, it.seconds ? h("span", { class: "len" }, fmtT(it.seconds)) : null);
+        b.addEventListener("click", () => openChatDetail(it));
+        b._load = async () => {
+          try {
+            const f = await chatFiles(it, false);
+            if (gen !== LIB.gen) return;
+            spin.replaceWith(h("img", { src: libUrl(f.webp), alt: "" }));
+          } catch (e) { if (gen === LIB.gen) spin.textContent = "!"; }
+        };
+        return b;
+      });
+      libView.replaceChildren(libTabs(),
+        h("div", { class: "muted lhead" }, `${items.length} sticker${items.length === 1 ? "" : "s"} in «${chat.slice(0, 28)}»` + (withSound ? ` · 🔊 ${withSound} with sound` : "")),
+        h("div", { class: "lgrid" }, ...tiles),
+        h("div", { class: "muted", style: "margin-top:14px" }, "Tap one to remix it: its picture and sound open in the editor, ready for your own twist. Scroll up in the chat to find older ones."));
+      // A few at a time, newest first.
+      (async () => {
+        let i = 0;
+        const worker = async () => { while (i < tiles.length && gen === LIB.gen) await tiles[i++]._load(); };
+        await Promise.all([worker(), worker(), worker()]);
+      })();
+    }
+    async function openChatDetail(it) {
+      const gen = ++LIB.gen;
+      LIB.detail = { chat: it };
+      setHeader();
+      libRevoke();
+      libView.scrollTop = 0;
+      const img = h("img", { class: "preview", alt: "sticker" });
+      const au = h("audio", { preload: "auto" });
+      const play = h("button", { class: "btn" }, it.sound ? "▶ Play with sound" : "▶ Play");
+      const st = h("div", { class: "status" }, "Downloading…");
+      const remixBtn = h("button", { class: "big" }, "Remix it");
+      const keepBtn = h("button", { class: "big alt" }, "Keep in My stickers");
+      remixBtn.disabled = keepBtn.disabled = true;
+      keepBtn.style.display = it.sound ? "" : "none";
+      play.addEventListener("click", () => {
+        const u = img.src; img.src = ""; img.src = u;
+        if (au.src) { au.currentTime = 0; au.play().catch((e) => log("warn", "ui:remix-play", e)); }
+      });
+      const who = it.fromMe ? "Sent by you" : "Received";
+      libView.replaceChildren(
+        h("div", { class: "result", style: "margin-top:4px" }, img, h("div", { class: "row", style: "justify-content:center" }, play),
+          h("div", { class: "muted" }, [it.sound ? "Sound sticker" : "Sticker without sound", it.seconds ? fmtT(it.seconds) : "", it.t ? who + " " + fmtDate(it.t).replace(/^(Today|Yesterday)/, (x) => x.toLowerCase()) : who].filter(Boolean).join(" · "))),
+        au,
+        h("div", { class: "stack", style: "margin-top:14px" }, remixBtn, keepBtn), st,
+        h("div", { class: "muted", style: "margin-top:12px" }, it.sound
+          ? "«Remix it» opens its picture and sound in the editor: add effects, extra sounds or text, change the picture or the sound, then create your own version."
+          : "This sticker has no sound. «Remix it» opens its picture in the editor so you can give it one."));
+      let files;
+      try {
+        files = await chatFiles(it, true);
+      } catch (e) {
+        if (gen !== LIB.gen) return;
+        log("warn", "ui:remix-download", e);
+        st.className = "status err";
+        st.textContent = "Could not download it: " + friendly(e) + ". Open the sticker in the chat once (so WhatsApp downloads it) and try again.";
+        return;
+      }
+      if (gen !== LIB.gen) return;
+      img.src = libUrl(files.webp);
+      if (files.ogg) au.src = libUrl(files.ogg);
+      st.textContent = "";
+      remixBtn.disabled = false;
+      keepBtn.disabled = false;
+      remixBtn.addEventListener("click", () => remixSticker(it, files, st));
+      keepBtn.addEventListener("click", async () => {
+        keepBtn.disabled = true;
+        try {
+          const sec = it.seconds || (await WAAS.probeAudio(files.ogg)).duration;
+          const bmp = await createImageBitmap(files.webp);
+          const side = bmp.width; bmp.close();
+          await WAAS.lib.add({ webp: files.webp, ogg: files.ogg, info: { duracion: sec, lado: side, isAnimated: !!it.animated, segundosAudio: Math.max(1, Math.round(sec)), tipo: "remix" }, project: null });
+          ptoast("Kept in My stickers");
+          keepBtn.textContent = "✓ In My stickers";
+        } catch (e) {
+          keepBtn.disabled = false;
+          st.className = "status err";
+          st.textContent = "Could not keep it: " + friendly(e);
+        }
+      });
+    }
+    // Opens a chat sticker in the editor as a new project: its picture, its whole sound, no effects.
+    async function remixSticker(it, files, st) {
+      if (G.busy) return;
+      st.className = "status";
+      st.textContent = "Opening…";
+      try {
+        const had = !!S.visual;
+        noteNow(); // what you had stays one «Undo» away
+        closeLibrary();
+        const stamp = it.t || Date.now();
+        const tag = new Date(stamp).toISOString().slice(0, 16).replace(/[-:T]/g, "");
+        S.fx = FX.normalize({});
+        topInput.value = botInput.value = "";
+        S.afx = AFX.normalize({});
+        S.layers = [];
+        S.bgVol = 1;
+        LAY.sel = null;
+        S.fit = "auto";
+        await setVisual(new File([files.webp], `remix-${tag}.webp`, { type: "image/webp", lastModified: stamp }));
+        if (files.ogg) {
+          S.audioMode = "file";
+          await setAudioFile(new File([files.ogg], `remix-${tag}.ogg`, { type: "audio/ogg", lastModified: stamp }), "file");
+          if (aTrim.loaded) aTrim.setRange(0, aTrim.dur);
+        }
+        S.lib = { last: null, lastSent: false, lastVisual: null };
+        refresh();
+        noteNow();
+        body.scrollTop = 0;
+        log("info", "ui:remix", { sound: !!files.ogg, webpBytes: files.webp.size, kind: S.visual && S.visual.kind });
+        ptoast(had ? "Ready to remix. Undo brings back what you had." : "Ready to remix");
+      } catch (e) {
+        log("warn", "ui:remix", e);
+        ptoast("Could not open it: " + friendly(e));
+      }
+    }
+    libBtn.addEventListener("click", () => openLibrary("mine"));
     backBtn.addEventListener("click", () => (LIB.detail ? renderGrid() : closeLibrary()));
 
     // Is the element (mostly) out of view inside the scrolling body?
@@ -2286,6 +2793,8 @@
         audio: S.audioFile ? { file: fid(S.audioFile), from: S.audioFileFrom, trim: aTrim.loaded ? [r3(aTrim.start), r3(aTrim.end)] : null } : null,
         afx: S.afx,
         fit: S.fit,
+        layers: S.layers.map((x) => ({ id: x.id, file: fid(x.file), name: x.name, at: x.at, start: x.start, len: x.len, vol: x.vol })),
+        bgVol: S.bgVol,
       };
     }
     // Puts a snapshot back. files: extra id -> File (projects from the library).
@@ -2329,6 +2838,9 @@
         S.audioMode = snap.audioMode;
         S.afx = AFX.normalize(snap.afx || {});
         S.fit = snap.fit || "auto";
+        S.layers = (snap.layers || []).filter((x) => FILES.get(x.file)).map((x) => ({ ...x, file: FILES.get(x.file) }));
+        S.bgVol = snap.bgVol == null ? 1 : snap.bgVol;
+        if (LAY.adding) setAdding(null);
         vTrim.setMuted(S.audioMode !== "own");
         requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
       } finally {
@@ -2344,7 +2856,7 @@
       try {
         const snap = snapshot();
         const files = {};
-        const refs = [snap.audio, ...(snap.visual && snap.visual.slides ? snap.visual.slides : [snap.visual])];
+        const refs = [snap.audio, ...(snap.visual && snap.visual.slides ? snap.visual.slides : [snap.visual]), ...snap.layers];
         for (const ref of refs) if (ref && FILES.get(ref.file)) files[ref.file] = FILES.get(ref.file);
         const vis = snap.visual && (snap.visual.file || snap.visual.slides[0].file);
         const replace = S.lib.last && !S.lib.lastSent && S.lib.lastVisual === vis ? S.lib.last : null;
@@ -2361,7 +2873,7 @@
     // History: a snapshot is kept once things settle (not in the middle of a drag or while busy).
     const H = { stack: [], idx: -1, timer: 0, restoring: false, down: false };
     const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["fx", "effects"], ["audioMode", "sound source"],
-      ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"]];
+      ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"], ["layers", "extra sounds"], ["bgVol", "background volume"]];
     const whatChanged = (a, b) => {
       const g = GROUPS.find(([k]) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
       return g ? g[1] : "change";
@@ -2415,6 +2927,8 @@
       picTip.style.display = v ? "none" : "";
       slideBox.style.display = v && v.kind === "slides" ? "" : "none";
       toSlidesLink.style.display = v && v.kind === "image" ? "" : "none";
+      remixLink.style.display = !v && WAAS.waReady && activeChatName() ? "" : "none";
+      remixLink.disabled = busy;
       toSlidesLink.disabled = busy;
       renderStrip();
       if (v && v.kind === "slides") picInfo.textContent = `Slideshow · ${v.slides.length} photos`;
@@ -2477,7 +2991,7 @@
       micBtn.classList.toggle("on", S.audioMode === "mic");
       webBtn.classList.toggle("on", S.audioMode === "search");
       webBtn.disabled = busy;
-      searchBox.style.display = S.audioMode === "search" ? "" : "none";
+      searchBox.style.display = (LAY.adding ? LAY.adding === "search" : S.audioMode === "search") ? "" : "none";
       ownNote.style.display = S.audioMode === "own" ? "" : "none";
       const showTrim = (S.audioMode === "file" || S.audioMode === "mic" || S.audioMode === "search") && S.audioFile && S.audioFileFrom === S.audioMode;
       fileUi.style.display = S.audioMode === "file" || showTrim ? "" : "none";
@@ -2493,13 +3007,14 @@
       if (!showTrim && aWrap.style.display !== "none") aTrim.stop();
       aWrap.style.display = showTrim ? "" : "none";
       if (showTrim) requestAnimationFrame(aTrim.drawWave);
-      recBox.style.display = S.audioMode === "mic" ? "" : "none";
+      recBox.style.display = (LAY.adding ? LAY.adding === "mic" : S.audioMode === "mic") ? "" : "none";
       audPick.disabled = busy;
       fitWrap.style.display = v && !isStill(v.kind) && S.audioMode !== "own" && S.afx.loop === "off" ? "" : "none";
       fitSel.value = S.fit;
 
       const p = params();
       refreshSoundFx(p, showTrim, busy);
+      refreshLayers(p);
       soundSummary.textContent = p.missing ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (!isStill(p.visual.kind) && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
 
       createSection.classList.toggle("off", !!p.missing && !S.result);
@@ -2615,11 +3130,12 @@
       _snapshot: () => snapshot(),
       _history: H,
       _lib: LIB,
-      _openLibrary: () => openLibrary(),
+      _openLibrary: (tab) => openLibrary(tab),
       _aTrim: aTrim,
       _setFx: (patch) => setFx(patch),
       _setAfx: (patch) => setAfx(patch),
       _pv: PV,
+      _lay: LAY,
       _snd: SND,
       _audio: AU,
     };

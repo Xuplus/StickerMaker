@@ -651,9 +651,10 @@
   }
 
   // The sticker's sound, with its effects (see audiofx.js).
-  // A = { file, start, srcDur, dur, tfx, afx, plan }:
+  // A = { file, start, srcDur, dur, tfx, afx, plan, layers, bgVol }:
   //   srcDur: length of the source clip (defaults to dur); tfx: { speed, dir } when it is the video's own
   //   sound (it follows the picture); afx: sound effects; plan: WAAS.afx.plan() (worked out if missing).
+  //   layers: extra sounds mixed on top (see mixLayers); bgVol: background volume 0..1 when there are layers.
   // edgeMs: tiny fade where a separate sound is cut, so the cut does not click.
   async function renderSound(A, edgeMs = 0) {
     const decoded = await decodeAudioFile(A.file);
@@ -662,6 +663,12 @@
     const afx = WAAS.afx.normalize(A.afx);
     const pl = A.plan || WAAS.afx.plan({ srcLen, tfx: A.tfx || null, afx });
     const pcm = await WAAS.afx.render(decoded, A.start, srcLen, pl, afx, { edgeMs });
+    if (A.layers && A.layers.length) {
+      // The background can be turned down so the extra sounds stand out.
+      const bg = A.bgVol == null ? 1 : Math.max(0, Math.min(1, A.bgVol));
+      if (bg !== 1) for (let i = 0; i < pcm.length; i++) pcm[i] *= bg;
+      await mixLayers(pcm, A.layers);
+    }
     let peak = 0, sumsq = 0;
     for (let i = 0; i < pcm.length; i++) { const a = Math.abs(pcm[i]); if (a > peak) peak = a; sumsq += pcm[i] * pcm[i]; }
     const rms = Math.sqrt(sumsq / pcm.length);
@@ -669,6 +676,38 @@
       efectos: WAAS.afx.summary(afx, !!A.tfx, pl), velocidad: +pl.rate.toFixed(4), pasada: +pl.unit.toFixed(3), total: +pl.total.toFixed(3) });
     if (peak < 0.0005) log("warn", "audio:silencio", "El tramo elegido parece no tener sonido");
     return pcm;
+  }
+
+  // Extra sounds on top of the background: each { file, at, start, len, vol } plays once, from `at` seconds
+  // into the sticker, without the background's effects. Cut at the end of the sticker's sound.
+  async function mixLayers(pcm, layers) {
+    const SR = SAMPLE_RATE, fade = Math.round(0.005 * SR);
+    let mixed = 0;
+    for (const L of layers) {
+      const d = await decodeAudioFile(L.file);
+      const chans = Array.from({ length: d.numberOfChannels }, (_, c) => d.getChannelData(c));
+      const from = Math.max(0, Math.round((L.start || 0) * SR));
+      const n = Math.min(d.length - from, Math.round((L.len > 0 ? L.len : d.duration) * SR));
+      const at = Math.round(Math.max(0, L.at || 0) * SR);
+      const end = Math.min(pcm.length - at, n);
+      if (end <= 0) continue;
+      const vol = L.vol == null ? 1 : Math.max(0, Math.min(2, L.vol)), k = vol / chans.length;
+      for (let i = 0; i < end; i++) {
+        let x = 0;
+        for (const ch of chans) x += ch[from + i];
+        // Tiny fades where the clip starts and ends (or is cut), so it does not click.
+        const g = Math.min(1, i / fade, (end - 1 - i) / fade);
+        pcm[at + i] += x * k * g;
+      }
+      mixed++;
+    }
+    if (!mixed) return;
+    // Soft limit: sounds added together can go over full scale; round off the top instead of clipping.
+    for (let i = 0; i < pcm.length; i++) {
+      const a = Math.abs(pcm[i]);
+      if (a > 0.8) pcm[i] = Math.sign(pcm[i]) * (0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2));
+    }
+    log("info", "audio:capas", { capas: mixed });
   }
 
   async function encodeOpus(pcm, bitrate = 32000) {

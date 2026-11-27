@@ -19,6 +19,8 @@ function makeMedia() {
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "clip.mp4"]);
   if (!fs.existsSync(path.join(MEDIA, "tone.mp3")))
     ff(["-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000,volume=0.6", "-t", "4", "tone.mp3"]);
+  if (!fs.existsSync(path.join(MEDIA, "pop.wav")))
+    ff(["-f", "lavfi", "-i", "anoisesrc=d=0.2:a=0.5:r=48000,adelay=300,apad=pad_dur=0.3", "pop.wav"]);
   if (!fs.existsSync(path.join(MEDIA, "anim.gif")))
     ff(["-f", "lavfi", "-i", "testsrc=size=480x480:rate=10", "-t", "2", "anim.gif"]);
   if (!fs.existsSync(path.join(MEDIA, "wide.png")))
@@ -984,6 +986,230 @@ async function slideTests(browser, base) {
   await ctx.close();
 }
 
+async function layerTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.renderSound);
+  // Mixing: background turned off, a pop at 1 s → silence, then the pop, then silence.
+  const mix = await page.evaluate(async () => {
+    const get = async (u, n, t) => new File([await (await fetch(u)).blob()], n, { type: t });
+    const tone = await get("/media/tone.mp3", "tone.mp3", "audio/mpeg"), pop = await get("/media/pop.wav", "pop.wav", "audio/wav");
+    const A = { file: tone, start: 0, srcDur: 2, dur: 2, tfx: null, afx: {} };
+    const rms = (pcm, a, b) => { let s = 0; const i0 = Math.round(a * 48000), i1 = Math.round(b * 48000); for (let i = i0; i < i1; i++) s += pcm[i] * pcm[i]; return +Math.sqrt(s / (i1 - i0)).toFixed(4); };
+    const plain = await WAAS.renderSound(A);
+    const both = await WAAS.renderSound({ ...A, layers: [{ file: pop, at: 1, start: 0.3, len: 0.2, vol: 1 }], bgVol: 0 });
+    const loud = await WAAS.renderSound({ ...A, layers: [1, 2, 3].map(() => ({ file: pop, at: 0.5, start: 0.3, len: 0.2, vol: 2 })), bgVol: 1 });
+    let peak = 0; for (const x of loud) peak = Math.max(peak, Math.abs(x));
+    return { n: [plain.length, both.length], bg: rms(plain, 0.2, 0.8), before: rms(both, 0.1, 0.95), pop: rms(both, 1.02, 1.18), after: rms(both, 1.25, 1.9), peak: +peak.toFixed(3) };
+  });
+  check("layers: an extra sound plays at its time, the background volume applies, loud mixes are limited",
+    mix.n[0] === mix.n[1] && mix.bg > 0.02 && mix.before < 0.001 && mix.pop > 0.1 && mix.after < 0.001 && mix.peak <= 1, JSON.stringify(mix));
+
+  // UI: photo + tone, then an extra sound at the marker.
+  // Waits until the undo history has kept the current state.
+  const settled = () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  const lay = page.locator("#waas-root .lay");
+  check("layers: no extra sounds before there is a background sound", await lay.isHidden(), "");
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 3));
+  await page.waitForTimeout(400);
+  await lay.scrollIntoViewIfNeeded();
+  check("layers: the Extra sounds card shows once there is a sound", await lay.isVisible() && /Add short sounds/.test(await lay.innerText()), "");
+  const track = page.locator("#waas-root .ltrack");
+  const tb = await track.boundingBox();
+  await page.mouse.click(tb.x + tb.width * 0.5, tb.y + tb.height / 2);
+  await page.waitForTimeout(200);
+  const cur = await page.evaluate(() => WAAS.ui._lay.cursor);
+  const addTxt = await page.getByRole("button", { name: /Add a sound at/ }).innerText();
+  check("layers: tapping the line puts the marker there", Math.abs(cur - 1.5) < 0.1 && addTxt.includes(cur.toFixed(2)), JSON.stringify({ cur, addTxt }));
+  await page.getByRole("button", { name: /Add a sound at/ }).click();
+  const seg = await page.locator("#waas-root .lay .seg").innerText();
+  check("layers: adding offers File, Record and Search", /File/.test(seg) && /Record/.test(seg) && /Search/.test(seg), seg);
+  await page.locator("#waas-root .lay").getByRole("button", { name: "Record" }).click();
+  const recIn = await page.evaluate(() => !!WAAS.ui._root.querySelector(".lay .rec"));
+  check("layers: Record opens the recorder inside Extra sounds", recIn, "");
+  await page.locator("#waas-root .lay").getByRole("button", { name: "Cancel" }).click();
+  const recBack = await page.evaluate(() => !WAAS.ui._root.querySelector(".lay .rec"));
+  check("layers: Cancel puts the recorder back", recBack, "");
+  await page.getByRole("button", { name: /Add a sound at/ }).click();
+  await page.locator("#waas-root .lay input[type=file]").setInputFiles(path.join(MEDIA, "pop.wav"));
+  await page.waitForFunction(() => WAAS.ui._state.layers.length === 1 && !WAAS.ui._lay.adding, null, { timeout: 30000 });
+  await settled();
+  const l1 = await page.evaluate(() => { const x = WAAS.ui._state.layers[0]; return { at: x.at, start: x.start, len: x.len, name: x.name, clips: WAAS.ui._root.querySelectorAll(".lclip").length, sel: WAAS.ui._lay.sel === x.id, cursor: WAAS.ui._lay.cursor }; });
+  check("layers: a file is added at the marker, without its silent start and end",
+    Math.abs(l1.at - cur) < 0.011 && Math.abs(l1.start - 0.28) < 0.04 && l1.len > 0.18 && l1.len < 0.35 && l1.clips === 1 && l1.sel && l1.name === "pop", JSON.stringify(l1));
+  check("layers: the marker moves to just after it, ready for the next one", Math.abs(l1.cursor - (l1.at + l1.len)) < 0.02, JSON.stringify(l1));
+  const selTxt = await page.locator("#waas-root .lay .lsel").last().innerText();
+  check("layers: the selected sound shows its start, volume, Hear and Remove", /Starts at/.test(selTxt) && /Volume: 100%/.test(selTxt) && /Hear it/.test(selTxt) && /Remove/.test(selTxt), selTxt);
+  await page.screenshot({ path: path.join(OUT, "layers-1.png") });
+  const key0 = await page.evaluate(() => WAAS.ui._state.sndKey);
+  await page.getByRole("button", { name: "Start this sound later" }).click();
+  await settled();
+  const at2 = await page.evaluate(() => ({ at: WAAS.ui._state.layers[0].at, key: WAAS.ui._state.sndKey }));
+  check("layers: ▶ nudges it later (and the sound changes)", Math.abs(at2.at - l1.at - 0.05) < 0.001 && at2.key !== key0, JSON.stringify(at2));
+  // Drag it to the start.
+  const cb = await page.locator("#waas-root .lclip").boundingBox();
+  await page.mouse.move(cb.x + 4, cb.y + cb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(cb.x - tb.width * 0.25, cb.y + cb.height / 2, { steps: 5 });
+  await page.mouse.move(tb.x - 30, cb.y + cb.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await settled();
+  const at3 = await page.evaluate(() => WAAS.ui._state.layers[0].at);
+  check("layers: dragging a sound moves it (stops at the start)", at3 === 0, String(at3));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(700);
+  const at4 = await page.evaluate(() => WAAS.ui._state.layers.map((x) => x.at));
+  check("layers: undo puts it back where it was", at4.length === 1 && Math.abs(at4[0] - at2.at) < 0.001, JSON.stringify(at4));
+  // Volume, background volume.
+  await page.evaluate(() => { const r = WAAS.ui._root.querySelector(".lay .lsel input[type=range]"); r.value = "150"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+  await page.waitForTimeout(200);
+  const bgTxt = await lay.innerText();
+  const vol = await page.evaluate(() => WAAS.ui._state.layers[0].vol);
+  check("layers: volume per sound, and a background volume once there are extra sounds", vol === 1.5 && /Background volume: 100%/.test(bgTxt), JSON.stringify({ vol }));
+  // A second sound that overlaps goes on a second row.
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate(() => { WAAS.ui._lay.cursor = WAAS.ui._state.layers[0].at + 0.05; });
+  await page.getByRole("button", { name: /Add a sound at/ }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("#waas-root .lay").getByRole("button", { name: "File", exact: true }).click();
+  await (await chooser).setFiles(path.join(MEDIA, "pop.wav"));
+  await page.waitForFunction(() => WAAS.ui._state.layers.length === 2, null, { timeout: 30000 });
+  await settled();
+  const tops = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".lclip")].map((e) => e.style.top));
+  check("layers: overlapping sounds go on separate rows", tops.length === 2 && tops[0] !== tops[1], JSON.stringify(tops));
+  // Remove, then undo.
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await settled();
+  const n1 = await page.evaluate(() => WAAS.ui._state.layers.length);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(700);
+  const n2 = await page.evaluate(() => WAAS.ui._state.layers.length);
+  check("layers: remove, and undo brings it back", n1 === 1 && n2 === 2, JSON.stringify({ n1, n2 }));
+  // A shorter background leaves a sound past the end: say so.
+  await page.evaluate(() => { WAAS.ui._state.layers[1].at = 2.9; WAAS.ui._aTrim.setRange(0, 2); });
+  await page.waitForTimeout(500);
+  const outTxt = await page.locator("#waas-root .lay").innerText();
+  check("layers: a sound after the end is flagged", /won't be heard/.test(outTxt), outTxt.slice(0, 300));
+  await page.evaluate(() => { WAAS.ui._state.layers[1].at = 1.2; WAAS.ui._aTrim.setRange(0, 3); });
+  await page.waitForTimeout(500);
+  // Preview playback shows a playhead on the timeline.
+  await page.locator("#waas-root .fxbar .playfab").first().click();
+  await page.waitForTimeout(900);
+  const head = await page.evaluate(() => { const e = WAAS.ui._root.querySelector(".lplay"); return { shown: e.style.display !== "none", left: e.style.left }; });
+  check("layers: playing the sound shows where it is on the timeline", head.shown && parseFloat(head.left) > 0, JSON.stringify(head));
+  await page.locator("#waas-root .fxbar .playfab").first().click();
+  await page.screenshot({ path: path.join(OUT, "layers-2.png") });
+  // Create: the sticker's sound has the extra sounds; My stickers keeps their files for editing again.
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  const lib = await page.evaluate(async () => { const r = await WAAS.lib.get(WAAS.ui._state.result.libId); return { files: r.fileIds.length, layers: r.project.layers.length }; });
+  check("layers: create works and My stickers keeps the extra sounds", lib.files === 4 && lib.layers === 2, JSON.stringify(lib));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await lay.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(OUT, "layers-3-dark.png") });
+  await ctx.close();
+}
+
+async function remixTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  // WhatsApp's media server: serves the encrypted sticker sound the test puts in window.__enc.
+  let enc = null, hits = 0;
+  await page.route("https://mmg.whatsapp.net/**", (route) => { hits++; route.fulfill({ status: 200, body: enc, headers: { "access-control-allow-origin": "*", "content-type": "application/octet-stream" } }); });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.wa && WAAS.wa._decryptMedia);
+  const crypt = await page.evaluate(async () => {
+    const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const plain = crypto.getRandomValues(new Uint8Array(5000));
+    const e = await WAAS.wa._encryptMedia(plain, key, "audio");
+    const back = await WAAS.wa._decryptMedia(e, key, "audio");
+    e[100] ^= 1;
+    let bad = "";
+    try { await WAAS.wa._decryptMedia(e, key, "audio"); } catch (x) { bad = x.message; }
+    return { same: back.length === plain.length && back.every((v, i) => v === plain[i]), bad };
+  });
+  check("remix: WhatsApp media decryption round-trips and rejects a damaged file", crypt.same && /does not match/.test(crypt.bad), JSON.stringify(crypt));
+
+  // A sticker made here stands in for one someone sent.
+  await page.evaluate(() => { WAAS.ui.show(); });
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "anim.gif"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "gif", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 2.5));
+  await page.waitForTimeout(300);
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  const encArr = await page.evaluate(async () => {
+    const r = WAAS.ui._state.result;
+    const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const e = await WAAS.wa._encryptMedia(new Uint8Array(await r.ogg.arrayBuffer()), key, "audio");
+    const msg = (id, sound) => ({
+      id: { _serialized: id, fromMe: false }, type: "sticker", t: Math.floor(Date.now() / 1000) - 60, isAnimated: true,
+      mediaData: { mediaBlob: { forceToBlob: async () => r.webp } },
+      stickerAudio: sound ? { directPath: "/v/t62.7114-24/sound.enc?ccb=11", mediaKey: key, duration: 3 } : undefined,
+    });
+    const msgs = [{ id: { _serialized: "t1" }, type: "chat" }, msg("s1", false), msg("s2", true)];
+    window.__chat = { formattedTitle: "Test chat", msgs: { getModelsArray: () => msgs } };
+    WAAS.waReady = true;
+    WAAS.wa.getActiveChat = () => window.__chat;
+    return Array.from(e);
+  });
+  enc = Buffer.from(encArr);
+  // Change the editor, so we can check that undo brings it back after a remix.
+  await page.evaluate(() => WAAS.ui._setFx({ filter: "sepia" }));
+  await page.waitForTimeout(700);
+
+  await page.getByRole("button", { name: "My stickers" }).click();
+  await page.locator("#waas-root .ltabs").getByRole("button", { name: "In this chat" }).click();
+  await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".lib .ltile img").length === 2, null, { timeout: 30000 });
+  const grid = await page.evaluate(() => ({ title: WAAS.ui._root.querySelector("h1").textContent, badges: WAAS.ui._root.querySelectorAll(".lib .ltile .snd").length, head: WAAS.ui._root.querySelector(".lib .lhead").textContent }));
+  check("remix: «In this chat» lists the chat's stickers, newest first, sound ones marked", grid.title === "Stickers in this chat" && grid.badges === 1 && /2 stickers in «Test chat» · 🔊 1 with sound/.test(grid.head), JSON.stringify(grid));
+  await page.screenshot({ path: path.join(OUT, "remix-1-chat.png") });
+  await page.locator("#waas-root .lib .ltile").first().click();
+  await page.waitForFunction(() => { const b = [...WAAS.ui._root.querySelectorAll(".lib .big")].find((x) => x.textContent === "Remix it"); return b && !b.disabled; }, null, { timeout: 30000 });
+  const det = await page.locator("#waas-root .lib").innerText();
+  check("remix: a sound sticker's page downloads its sound (decrypted here)", /Sound sticker · 3\.00 s · Received/.test(det) && hits === 1, det.slice(0, 160) + " hits=" + hits);
+  await page.screenshot({ path: path.join(OUT, "remix-2-detail.png") });
+  await page.getByRole("button", { name: "Remix it" }).click();
+  await page.waitForFunction(() => !WAAS.ui._lib.open && WAAS.ui._state.audioFile && /^remix-/.test(WAAS.ui._state.audioFile.name) && WAAS.ui._state.visual && /^remix-/.test(WAAS.ui._state.visual.file.name), null, { timeout: 30000 });
+  await page.waitForTimeout(800);
+  const ed = await page.evaluate(() => ({ kind: WAAS.ui._state.visual.kind, filter: WAAS.ui._state.fx.filter, len: +WAAS.ui._aTrim.len.toFixed(2), dur: +WAAS.ui._aTrim.dur.toFixed(2), mode: WAAS.ui._state.audioMode }));
+  check("remix: «Remix it» opens its picture and its whole sound, without effects", ed.kind === "gif" && ed.filter === "none" && ed.mode === "file" && Math.abs(ed.len - ed.dur) < 0.02 && ed.dur > 2, JSON.stringify(ed));
+  await page.evaluate(() => { window.__prev = WAAS.ui._state.result; });
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result !== window.__prev && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  const n = await page.evaluate(async () => (await WAAS.lib.list()).length);
+  check("remix: the remix can be created and is kept as a new sticker", n === 2, String(n));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(900);
+  const back = await page.evaluate(() => ({ filter: WAAS.ui._state.fx.filter, name: WAAS.ui._state.visual.file.name }));
+  check("remix: undo brings back what you had before", back.filter === "sepia" && back.name === "anim.gif", JSON.stringify(back));
+  // Plain sticker: no sound to download.
+  await page.getByRole("button", { name: "My stickers" }).click();
+  await page.locator("#waas-root .ltabs").getByRole("button", { name: "In this chat" }).click();
+  await page.waitForSelector("#waas-root .lib .ltile img");
+  await page.locator("#waas-root .lib .ltile").nth(1).click();
+  await page.waitForFunction(() => { const b = [...WAAS.ui._root.querySelectorAll(".lib .big")].find((x) => x.textContent === "Remix it"); return b && !b.disabled; }, null, { timeout: 30000 });
+  const det2 = await page.locator("#waas-root .lib").innerText();
+  check("remix: a sticker without sound says so (and can be given one)", /without sound/.test(det2) && /give it one/.test(det2) && hits === 1, det2.slice(0, 200));
+  // No chat open.
+  await page.evaluate(() => { WAAS.wa.getActiveChat = () => null; WAAS.ui.back(); });
+  await page.locator("#waas-root .ltabs").getByRole("button", { name: "Mine" }).click();
+  await page.locator("#waas-root .ltabs").getByRole("button", { name: "In this chat" }).click();
+  const none = await page.locator("#waas-root .lib").innerText();
+  check("remix: with no chat open it explains what to do", /No chat is open/.test(none), none.slice(0, 120));
+  await ctx.close();
+}
+
 (async () => {
   makeMedia();
   const srv = await serve();
@@ -1011,6 +1237,8 @@ async function slideTests(browser, base) {
     if (want("undo")) await undoTests(browser, base);
     if (want("library")) await libraryTests(browser, base);
     if (want("slides")) await slideTests(browser, base);
+    if (want("layers")) await layerTests(browser, base);
+    if (want("remix")) await remixTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {
