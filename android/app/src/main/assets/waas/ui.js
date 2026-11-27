@@ -115,6 +115,7 @@
   .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .status { font-size: 14px; margin: 8px 0 0; min-height: 20px; }
   .status.err { color: var(--err); font-weight: 600; }
+  .muted.err { color: var(--err); }
   .result { text-align: center; margin-top: 12px; }
   .stack > * + * { margin-top: 10px; }
   .note { color: var(--warn); font-size: 13px; }
@@ -688,7 +689,19 @@
     const transBtns = WAAS.slides.TRANSITIONS.map((x) => ({ id: x.id, b: chipBtn(null, x.label, () => setSlideOpts({ trans: x.id })) }));
     const timingBtns = WAAS.slides.TIMINGS.map((x) => ({ id: x.id, b: h("button", { textContent: x.label, onclick: () => setSlideOpts({ timing: x.id }) }) }));
     const slideNote = h("div", { class: "muted", style: "margin-top:10px" });
+    // Cut out tab (photos): remove the background on the phone, then a white outline and a shadow.
+    const canCut = () => { const A = bridge(); return !!(A && typeof A.cutout === "function"); };
+    const CUT = { working: false, msg: "", progress: "", cache: new Map() };
+    const cutBtn = h("button", { class: "big alt" }, "✂ Remove the background");
+    const cutNote = h("div", { class: "muted", style: "margin-top:8px" });
+    const outlineBtns = FX.OUTLINES.map((o) => ({ id: o.id, b: h("button", { textContent: o.label, onclick: () => setEdge({ outline: o.id }) }) }));
+    const shadowBtn = chipBtn("◐", "Shadow", () => setEdge({ shadow: !curEdge().shadow }));
+    const edgeBox = h("div", null,
+      h("label", { class: "f", style: "margin-top:0" }, "White outline"), h("div", { class: "seg" }, outlineBtns.map((x) => x.b)),
+      h("div", { class: "chips", style: "margin-top:10px" }, shadowBtn));
+    const origLink = h("button", { class: "link", style: "margin-top:6px" }, "↺ Back to the original photo");
     const panes = {
+      cut: h("div", { class: "pane" }, cutBtn, edgeBox, origLink, cutNote),
       slides: h("div", { class: "pane" },
         h("label", { class: "f", style: "margin-top:0" }, "Transition"), h("div", { class: "chips" }, transBtns.map((x) => x.b)),
         h("label", { class: "f", style: "margin-top:12px" }, "Change photo"), h("div", { class: "seg" }, timingBtns.map((x) => x.b)), slideNote),
@@ -706,7 +719,7 @@
         h("label", { class: "f", style: "margin-top:0" }, "Speed"), h("div", { class: "seg" }, speedBtns.map((x) => x.b)),
         h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, dirBtns.map((x) => x.b)), speedNote),
     };
-    const TABS = [["slides", "Slides"], ["trim", "Trim"], ["crop", "Crop"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
+    const TABS = [["slides", "Slides"], ["trim", "Trim"], ["crop", "Crop"], ["cut", "Cut out"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
     const tabBtns = Object.fromEntries(TABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.tab = id; refresh(); if (id === "filters") drawTiles(); } })]));
     const fxSummary = h("span", { class: "muted grow" });
     const fxReset = h("button", { class: "link", textContent: "Reset effects" });
@@ -739,7 +752,9 @@
     // ---------------------------------------------------------------- effects: state and live preview
     const fxNow = () => FX.forKind(S.fx, S.visual ? S.visual.kind : "image");
     const isStill = (kind) => kind === "image" || kind === "slides";
-    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides"));
+    // «Cut out» is for photos: to remove the background (in the app) or to outline a see-through picture.
+    const cutOk = () => !!(S.visual && S.visual.kind === "image" && (canCut() || S.visual.alpha || S.visual.edge));
+    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides") && (id !== "cut" || cutOk()));
     // Preview: «▶» plays the sticker as it will be: picture with its effects, looping, with the exact sound.
     // A GIF also plays on its own (silently) while the preview is off, at the chosen speed and direction.
     const PV = { raf: 0, playing: false, starting: false, tok: 0, t0: 0, L: 3, amb0: performance.now(), key: null, canPlay: false };
@@ -1293,6 +1308,7 @@
     function clearVisual() {
       stopAll();
       S.visual = null; S.videoAudio = null;
+      CUT.msg = "";
       if (S.gif) { S.gif.frames.forEach((f) => f.bmp.close()); S.gif = null; }
       picImg.style.display = "none"; vTrim.media.style.display = "none"; gifCanvas.style.display = "none"; slideCanvas.style.display = "none";
       picImg.style.visibility = "";
@@ -1324,7 +1340,7 @@
             const info = await WAAS.probeImage(file);
             let kind = "image", anim = null;
             if (info.animated) { anim = await WAAS.probeAnimation(file); kind = "gif"; }
-            S.visual = { kind, file, info: anim || info };
+            S.visual = { kind, file, info: anim || info, edge: null, alpha: kind === "image" ? await FX.hasAlpha(file) : false };
             if (anim) {
               try {
                 const g = await WAAS.gifPreviewFrames(file);
@@ -1358,6 +1374,120 @@
         }
       });
     }
+
+    // ---------------------------------------------------------------- cut-out, outline and shadow
+    // S.visual.edge = { base, orig, outline, shadow }: base is the see-through picture (the cut-out, or the
+    // picture itself when it already was see-through), orig the photo before the cut-out (or null).
+    // S.visual.file is then base with the outline and shadow drawn in: everything else just uses that file.
+    const curEdge = () => (S.visual && S.visual.edge) || { outline: "none", shadow: false };
+    // The same settings give the same file (so undo, redo and «create» do not redo work).
+    async function edgeFile(e) {
+      if (e.outline === "none" && !e.shadow) return e.base;
+      const key = fid(e.base) + "|" + e.outline + "|" + e.shadow;
+      if (!CUT.cache.has(key)) CUT.cache.set(key, FX.renderEdge(e.base, e.outline, e.shadow, e.base.name.replace(/\.[^.]+$/, "") + ".png"));
+      try { return await CUT.cache.get(key); } catch (x) { CUT.cache.delete(key); throw x; }
+    }
+    // Shows another version of the same photo, keeping effects and text.
+    async function swapStill(file, edge, frame) {
+      const info = await WAAS.probeImage(file);
+      stopAll();
+      const u = URL.createObjectURL(file);
+      S.urls.push(u);
+      await new Promise((res) => { const done = () => { picImg.removeEventListener("load", done); picImg.removeEventListener("error", done); res(); }; picImg.addEventListener("load", done); picImg.addEventListener("error", done); picImg.src = u; });
+      S.visual = { kind: "image", file, info, edge, alpha: !!edge || (await FX.hasAlpha(file)) };
+      picImg.style.display = "";
+      if (frame) S.crop = frame === "fill" ? FILL() : FIT();
+      picInfo.textContent = `${file.name} · ${info.width}×${info.height}`;
+      requestAnimationFrame(() => { applyCrop(); drawCap(); kick(); tilesSoon(); });
+    }
+    async function setEdge(patch) {
+      const v = S.visual;
+      if (!v || v.kind !== "image" || G.busy) return;
+      const e = { ...(v.edge || { base: v.file, orig: null, outline: "none", shadow: false }), ...patch };
+      const plain = e.outline === "none" && !e.shadow && !e.orig;
+      CUT.msg = "";
+      await run("picture", async () => {
+        try {
+          await swapStill(await edgeFile(e), plain ? null : e, null);
+          log("info", "ui:edge", { outline: e.outline, shadow: e.shadow });
+        } catch (x) {
+          CUT.msg = "Could not draw it: " + friendly(x);
+          log("warn", "ui:edge", x);
+        }
+      });
+    }
+    // The photo as a JPEG for the app (upright, at most 1600 px: the sticker is 512).
+    async function photoBase64(file) {
+      const b = await createImageBitmap(file);
+      const k = Math.min(1, 1600 / Math.max(b.width, b.height));
+      const c = new OffscreenCanvas(Math.max(1, Math.round(b.width * k)), Math.max(1, Math.round(b.height * k)));
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(b, 0, 0, c.width, c.height);
+      b.close();
+      const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+      const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+      return String(url).slice(String(url).indexOf(",") + 1);
+    }
+    async function cutOut() {
+      const v = S.visual;
+      if (!v || v.kind !== "image" || G.busy) return;
+      noteNow();
+      CUT.msg = ""; CUT.progress = ""; CUT.working = true;
+      let ok = false;
+      const t0 = performance.now();
+      try {
+        await run("picture", async () => {
+          try {
+            const src = v.edge && v.edge.orig ? v.edge.orig : v.file;
+            const ans = JSON.parse(await netCall("cutout", await photoBase64(src), 300000, (t) => { CUT.progress = t; refresh(); }));
+            const r = await fetch(ans.url);
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            const cut = await FX.trimToSubject(await r.blob(), src.name.replace(/\.[^.]+$/, "") + " (cut out).png");
+            const e = { base: cut.file, orig: src, ...FX.EDGE_DEFAULT };
+            await swapStill(await edgeFile(e), e, "fit");
+            ok = true;
+            log("info", "ui:cutout", { share: cut.share, ms: Math.round(performance.now() - t0) });
+          } catch (x) {
+            CUT.msg = "Could not remove the background: " + friendly(x);
+            log("warn", "ui:cutout", x);
+          }
+        });
+      } finally {
+        CUT.working = false; CUT.progress = "";
+        refresh();
+      }
+      if (ok) ptoast("Background removed. Undo brings the photo back.");
+    }
+    cutBtn.addEventListener("click", cutOut);
+    origLink.addEventListener("click", async () => {
+      const v = S.visual;
+      if (!v || !v.edge || !v.edge.orig || G.busy) return;
+      CUT.msg = "";
+      await run("picture", () => swapStill(v.edge.orig, null, store.get("waas-framing", "ajustar") === "recortar" ? "fill" : "fit"));
+    });
+    refreshers.add(() => {
+      const v = S.visual;
+      if (!v || v.kind !== "image") return;
+      const e = v.edge, isCut = !!(e && e.orig), clear = !!(v.alpha || e), busy = G.busy;
+      cutBtn.style.display = !clear && canCut() ? "" : "none";
+      cutBtn.disabled = busy;
+      cutBtn.textContent = CUT.working ? "Removing the background…" : "✂ Remove the background";
+      edgeBox.style.display = clear ? "" : "none";
+      origLink.style.display = isCut ? "" : "none";
+      origLink.disabled = busy;
+      const ce = curEdge();
+      for (const x of outlineBtns) { x.b.classList.toggle("on", ce.outline === x.id); x.b.disabled = busy; }
+      shadowBtn.classList.toggle("on", !!ce.shadow);
+      shadowBtn.disabled = busy;
+      cutNote.textContent = CUT.working ? CUT.progress || "This takes a few seconds…"
+        : CUT.msg || (!clear ? "Keeps the person, pet or thing in front and makes the rest see-through. It runs on your phone: the photo is not uploaded."
+          : isCut ? "Outline and shadow follow the shape. Pinch the square to frame it."
+            : "This picture already has a see-through background: give it an outline or a shadow.");
+      cutNote.classList.toggle("err", !!CUT.msg && !CUT.working);
+    });
 
     // ---------------------------------------------------------------- 2. sound
     const ownBtn = h("button", { textContent: "Video" });
@@ -1848,12 +1978,18 @@
       clearTimeout(p.timer);
       if (ok) p.resolve(payload); else p.reject(new Error(payload || "Network error"));
     };
-    const netCall = (method, url, timeoutMs = 30000) => new Promise((resolve, reject) => {
+    // Long jobs (the cut-out) tell how they are going.
+    NET._progress = (id, text) => {
+      const p = NET.pending.get(id);
+      if (!p) return;
+      if (p.onProgress) try { p.onProgress(text); } catch (e) { /* ignore */ }
+    };
+    const netCall = (method, url, timeoutMs = 30000, onProgress = null) => new Promise((resolve, reject) => {
       const A = bridge();
-      if (!A || typeof A[method] !== "function") return reject(new Error("Online sounds only work inside the Android app"));
+      if (!A || typeof A[method] !== "function") return reject(new Error("This only works inside the Android app"));
       const id = "n" + ++NET.n;
-      const timer = setTimeout(() => { NET.pending.delete(id); reject(new Error("No answer from the server")); }, timeoutMs);
-      NET.pending.set(id, { resolve, reject, timer });
+      const timer = setTimeout(() => { NET.pending.delete(id); reject(new Error("No answer from the app")); }, timeoutMs);
+      NET.pending.set(id, { resolve, reject, timer, onProgress });
       try { A[method](id, url); } catch (e) { clearTimeout(timer); NET.pending.delete(id); reject(e); }
     });
     const API = "https://www.myinstants.com/api/v1/instants/";
@@ -2784,7 +2920,7 @@
         v: 1,
         visual: !v ? null : v.kind === "slides"
           ? { kind: "slides", sel: v.sel, slides: slideList().map((x) => ({ file: fid(x.file), crop: { z: r3(x.crop.z), cx: r3(x.crop.cx), cy: r3(x.crop.cy) } })) }
-          : { kind: v.kind, file: fid(v.file) },
+          : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow } : null },
         slides: v && v.kind === "slides" ? { ...S.slideOpts } : null,
         crop: v ? { z: r3(S.crop.z), cx: r3(S.crop.cx), cy: r3(S.crop.cy) } : null,
         vtrim: v && v.kind === "video" && vTrim.loaded ? [r3(vTrim.start), r3(vTrim.end)] : null,
@@ -2801,6 +2937,7 @@
     async function restore(snap, files) {
       if (files) for (const [id, f] of Object.entries(files)) { FILES.set(id, f); FILE_IDS.set(f, id); }
       H.restoring = true;
+      const tab = S.tab; // reloading the picture must not move you to another tab
       try {
         stopAll(); vTrim.stop(); aTrim.stop();
         if (R.mr) stopRecording(true);
@@ -2823,6 +2960,11 @@
           const vf = sv ? FILES.get(sv.file) : null;
           if (!vf) { if (S.visual) await setVisual(null); }
           else if (!S.visual || S.visual.kind === "slides" || fid(S.visual.file) !== sv.file) await setVisual(vf, { own: true });
+          if (S.visual && S.visual.kind === "image") {
+            const se = sv.edge, base = se && FILES.get(se.base);
+            S.visual.edge = base ? { base, orig: (se.orig && FILES.get(se.orig)) || null, outline: se.outline, shadow: !!se.shadow } : null;
+            if (S.visual.edge) S.visual.alpha = true;
+          }
         }
         if (S.visual) {
           if (snap.vtrim && vTrim.loaded) vTrim.setRange(snap.vtrim[0], snap.vtrim[1]);
@@ -2841,6 +2983,7 @@
         S.layers = (snap.layers || []).filter((x) => FILES.get(x.file)).map((x) => ({ ...x, file: FILES.get(x.file) }));
         S.bgVol = snap.bgVol == null ? 1 : snap.bgVol;
         if (LAY.adding) setAdding(null);
+        if (S.visual) S.tab = tab;
         vTrim.setMuted(S.audioMode !== "own");
         requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
       } finally {
@@ -2856,7 +2999,9 @@
       try {
         const snap = snapshot();
         const files = {};
-        const refs = [snap.audio, ...(snap.visual && snap.visual.slides ? snap.visual.slides : [snap.visual]), ...snap.layers];
+        const edge = snap.visual && snap.visual.edge;
+        const refs = [snap.audio, ...(snap.visual && snap.visual.slides ? snap.visual.slides : [snap.visual]), ...snap.layers,
+          ...(edge ? [{ file: edge.base }, { file: edge.orig }] : [])];
         for (const ref of refs) if (ref && FILES.get(ref.file)) files[ref.file] = FILES.get(ref.file);
         const vis = snap.visual && (snap.visual.file || snap.visual.slides[0].file);
         const replace = S.lib.last && !S.lib.lastSent && S.lib.lastVisual === vis ? S.lib.last : null;
@@ -2875,6 +3020,9 @@
     const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["fx", "effects"], ["audioMode", "sound source"],
       ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"], ["layers", "extra sounds"], ["bgVol", "background volume"]];
     const whatChanged = (a, b) => {
+      const ea = a.visual && a.visual.edge, eb = b.visual && b.visual.edge;
+      if (a.visual && b.visual && JSON.stringify(ea) !== JSON.stringify(eb) && ((ea && eb && ea.base === eb.base) || (ea && ea.orig === b.visual.file) || (eb && eb.orig === a.visual.file)))
+        return ea && eb && ea.base === eb.base ? "outline and shadow" : "cut-out";
       const g = GROUPS.find(([k]) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
       return g ? g[1] : "change";
     };
@@ -2940,7 +3088,8 @@
         const fx = fxNow();
         const avail = tabsFor(v.kind);
         if (!avail.includes(S.tab)) S.tab = avail[0];
-        const has = { crop: fx.mirror || fx.flipV, filters: fx.filter !== "none", animate: fx.motion !== "none" || fx.fadeIn || fx.fadeOut || fx.fadeBW, text: FX.hasText(fx), speed: FX.hasTime(fx) };
+        const has = { crop: fx.mirror || fx.flipV, filters: fx.filter !== "none", animate: fx.motion !== "none" || fx.fadeIn || fx.fadeOut || fx.fadeBW, text: FX.hasText(fx), speed: FX.hasTime(fx),
+          cut: !!(v.edge && (v.edge.orig || v.edge.outline !== "none" || v.edge.shadow)) };
         for (const [id, b] of Object.entries(tabBtns)) {
           b.style.display = avail.includes(id) ? "" : "none";
           b.classList.toggle("on", S.tab === id);
@@ -2963,7 +3112,9 @@
           fx.dir !== "normal" && v.kind === "video" ? "Reverse and boomerang show in the created sticker (the video preview plays forwards)." : "",
         ].filter(Boolean).join(" ");
         const names = FX.summary(fx, v.kind);
-        fxSummary.textContent = names.length ? names.join(" · ") : "No effects yet: try Filters, Animate or Text below.";
+        const edgeNames = v.edge ? [v.edge.orig ? "Cut out" : "", v.edge.outline !== "none" ? "Outline" : "", v.edge.shadow ? "Shadow" : ""].filter(Boolean) : [];
+        fxSummary.textContent = names.length || edgeNames.length ? [...edgeNames, ...names].join(" · ")
+          : `No effects yet: try ${v.kind === "image" && cutOk() ? "Cut out, " : ""}Filters, Animate or Text below.`;
         fxReset.style.display = names.length ? "" : "none";
         const p0 = params();
         PV.L = p0.missing ? pictureLen() || 3 : stickerLength(p0);

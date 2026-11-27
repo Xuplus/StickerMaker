@@ -8,6 +8,8 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -45,6 +47,15 @@ import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.android.gms.common.moduleinstall.ModuleInstallStatusUpdate
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.common.MlKitException
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenter
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -54,6 +65,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * WhatsApp Web inside a WebView (presented as desktop Chrome) plus an injected "Audio sticker"
@@ -92,6 +104,11 @@ class MainActivity : ComponentActivity() {
     private val sharedUris = ConcurrentHashMap<String, Uri>()
     private val sharedTypes = ConcurrentHashMap<String, String>()
     private val net = Executors.newFixedThreadPool(3)
+    // One cut-out at a time: the model is big and the phone has one GPU.
+    private val cutter = Executors.newSingleThreadExecutor()
+    private val segmenter: SubjectSegmenter by lazy {
+        SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundBitmap().build())
+    }
     private val pendingShared = mutableListOf<JSONObject>()
     private var docStartInjected = false
     private lateinit var injectedScript: String
@@ -613,6 +630,81 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ cut-out (background removal)
+
+    /** Progress of a pending JS request: WAAS.net._progress(id, text). */
+    private fun netProgress(id: String, text: String) {
+        runOnUiThread {
+            web.evaluateJavascript("window.WAAS && WAAS.net && WAAS.net._progress && WAAS.net._progress(${JSONObject.quote(id)}, ${JSONObject.quote(text)})", null)
+        }
+    }
+
+    /**
+     * Keeps the person, pet or thing in front and makes the rest transparent (ML Kit subject segmentation,
+     * on the phone). The picture comes in as base64 (already rotated and scaled by the page); the answer is
+     * {url, width, height}: a PNG served on WhatsApp's origin like the meme sounds.
+     */
+    private fun cutout(id: String, base64: String) {
+        cutter.execute {
+            try {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception("Could not read the picture")
+                ensureSegmenter(id)
+                netProgress(id, "Finding what is in front…")
+                val res = try {
+                    Tasks.await(segmenter.process(InputImage.fromBitmap(bmp, 0)), 90, TimeUnit.SECONDS)
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw (e.cause as? Exception) ?: e
+                }
+                val fg = res.foregroundBitmap ?: throw Exception("Nothing stands out in this picture")
+                val dir = File(cacheDir, "cutouts").apply { mkdirs() }
+                dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600_000 }?.forEach { it.delete() }
+                val f = File(dir, UUID.randomUUID().toString() + ".png")
+                f.outputStream().use { fg.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                val key = UUID.randomUUID().toString()
+                sharedUris[key] = Uri.fromFile(f)
+                sharedTypes[key] = "image/png"
+                netReply(id, true, JSONObject().put("url", SHARED_PREFIX + key).put("width", fg.width).put("height", fg.height).toString())
+                bmp.recycle()
+                fg.recycle()
+            } catch (e: Exception) {
+                Log.w("AudioStickers", "cutout", e)
+                val msg = when {
+                    e is MlKitException && e.errorCode == MlKitException.UNAVAILABLE ->
+                        "The background remover is still being downloaded by Google Play services. Try again in a minute."
+                    e is java.util.concurrent.TimeoutException -> "It took too long. Try again, or with a smaller picture."
+                    else -> e.message ?: e.toString()
+                }
+                netReply(id, false, msg)
+            }
+        }
+    }
+
+    /** The first time, Google Play services downloads the model (a few MB): wait for it, telling the panel. */
+    private fun ensureSegmenter(id: String) {
+        val mi = ModuleInstall.getClient(this)
+        if (Tasks.await(mi.areModulesAvailable(segmenter), 30, TimeUnit.SECONDS).areModulesAvailable()) return
+        netProgress(id, "Getting the background remover ready (first time only)…")
+        val done = java.util.concurrent.CountDownLatch(1)
+        var failed: String? = null
+        val listener = com.google.android.gms.common.moduleinstall.InstallStatusListener { u ->
+            val p = u.progressInfo
+            if (p != null && p.totalBytesToDownload > 0) netProgress(id, "Downloading the background remover… ${100 * p.bytesDownloaded / p.totalBytesToDownload}%")
+            when (u.installState) {
+                ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED -> done.countDown()
+                ModuleInstallStatusUpdate.InstallState.STATE_FAILED, ModuleInstallStatusUpdate.InstallState.STATE_CANCELED -> { failed = "Google Play services could not download the background remover"; done.countDown() }
+            }
+        }
+        try {
+            val r = Tasks.await(mi.installModules(ModuleInstallRequest.newBuilder().addApi(segmenter).setListener(listener).build()), 60, TimeUnit.SECONDS)
+            if (r.areModulesAlreadyInstalled()) return
+            if (!done.await(3, TimeUnit.MINUTES)) throw java.util.concurrent.TimeoutException()
+            failed?.let { throw Exception(it) }
+        } finally {
+            mi.unregisterListener(listener)
+        }
+    }
+
     // ------------------------------------------------------------------ JS bridge
 
     inner class Bridge {
@@ -623,6 +715,10 @@ class MainActivity : ComponentActivity() {
         /** Async download of a MyInstants sound; answers with {url, type, size} (url is same-origin for the page). */
         @JavascriptInterface
         fun soundDownload(id: String, url: String) = downloadSound(id, url)
+
+        /** Async background removal of a picture (base64 JPEG/PNG); answers with {url, width, height}. */
+        @JavascriptInterface
+        fun cutout(id: String, base64: String) = this@MainActivity.cutout(id, base64)
 
         @JavascriptInterface
         fun takeShared(): String = synchronized(pendingShared) {

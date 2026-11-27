@@ -8,7 +8,7 @@ An Android app for making **WhatsApp stickers with sound** on your phone. Pick a
 
 1. On your phone, open **<https://github.com/Xuplus/StickerMaker/releases/latest/download/AudioStickers.apk>**. If the repository is private, sign in to GitHub in the browser first.
 2. Open the downloaded file. If Android asks, allow your browser to *install unknown apps*, then tap **Install**.
-3. Updates: download the same link again and install over the old version. Your WhatsApp link is kept.
+3. Updates: from version 1.0.11 on, the app checks for a new version by itself (twice a day at most) and offers to install it, with a short *What's new*. You can also check from the panel's **⋮** menu or the long-press menu (**Check for updates**). For older versions, download the same link again and install over the old one. Your WhatsApp link and your stickers are kept.
 
 ## First run: link WhatsApp
 
@@ -21,13 +21,14 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
 ## Make a sticker
 
 1. Tap the green **speaker button**.
-2. **Picture:** choose a photo, GIF or video. The square is your sticker:
+2. **Picture:** choose a photo, GIF or video. Pick **several photos at once** for a slideshow (see below). With a chat open in WhatsApp, **↻ Remix a sticker from this chat** starts from a sticker someone sent (see *Remix* below). The square is your sticker:
    - pinch to zoom and drag to move the picture inside it;
    - double-tap, or use the *Fit whole picture* / *Fill the square* buttons, to switch between showing everything (transparent edges) and filling the square;
    - for a video, choose the part you want on the strip of frames under the picture (see *Trimming* below).
 
    **Effects** (tabs under the square; the square previews them live, ▶ plays the preview, *Reset effects* undoes everything):
    - **Crop:** *Mirror* and *Upside down*, as well as Fit / Fill.
+   - **Cut out** (photos): **✂ Remove the background** keeps the person, pet or thing in front and makes the rest see-through, like a real sticker. It runs on the phone (Google's ML Kit through Google Play services); the photo is not uploaded. The first time, Play services downloads the tool (a few MB), and the tab shows the progress. Then choose a **White outline** (None, Thin or Thick) and a **Shadow**; both follow the shape. *Back to the original photo* undoes the cut-out. A picture that is already see-through (a PNG, a sticker) gets the outline and shadow straight away.
    - **Filters:** B&W, Noir, Old photo, Sad blue, Vivid, Deep fried, Invert, Rainbow (the colours cycle).
    - **Animate:**
      - one motion: Shake, Pulse to sound (the picture throbs with the sound's loud parts), Spin, Wobble, Bounce or Slow zoom;
@@ -37,6 +38,10 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - **Speed** (videos and GIFs): ½× to 3×, and Forward, Reverse or Boomerang (plays forwards and then backwards). If you use the video's own sound, it follows the speed and direction. GIFs preview at the chosen speed and direction.
 
    ▶ under the square plays the sticker as it will be: the picture with its effects, looping, with the final sound.
+
+   **Slideshow:** pick several photos at once (up to 20), or tap *＋ Add more photos for a slideshow* under a photo. The photos share the sticker's length, which is the length of the sound.
+   - The strip under the square shows them in order. Tap one to frame it in the square (each photo keeps its own framing); ◀ ▶ move it, *Remove* takes it out, **+** adds more.
+   - The **Slides** tab chooses the **Transition** (Cut, Fade, Slide or Pop) and when the photo changes: *Even* (the same time each) or *On the beat* (on the strongest hits of the sound, near the even times).
 3. **Sound:**
    - *Video* uses the clip's own sound.
    - *File* lets you pick any audio, or a video to take its sound from.
@@ -56,6 +61,11 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - **Volume:** Fade in, Fade out, and Louder (evens out and boosts quiet sounds without distorting).
 
    With the video's own sound, its speed and direction follow the picture. Pitch, Effects, Overlap, Volume and *Keep the voice pitch* still apply.
+
+   **Extra sounds:** once there is a sound, the *Extra sounds* card puts short sounds on top of it at exact moments (a vine boom on the punchline, a laugh at the end). The sound you chose above is the background.
+   - The line is the sticker's sound. Tap it to put the marker where you want a sound, then **＋ Add a sound at …** and pick a *File*, *Record* or *Search* a meme sound. Silence at the start and end of the added sound is cut off, and the marker moves to its end, ready for the next one.
+   - Drag a sound along the line to move it; it snaps to the start, the marker and the ends of the other sounds. Tap one to select it: ◀ ▶ nudge it by 0.05 s, *Move to the marker*, *Volume* (0–200%), *▶ Hear it* (plays from just before), *Remove*.
+   - Overlapping sounds stack in rows. *Background volume* turns the background down under them. Up to 12 extra sounds.
    **Trimming** (video and sound): each cut is a thin line over the strip, so you can see exactly where it falls. Drag it by the green knob *under* the strip, so your finger never covers it; the time shows above the line while you drag. The knob follows your finger without jumping, wherever you grab it. For fine steps, use **−** / **+** next to *start* and *end* (0.05 s each; hold to keep going). Tapping the strip away from the cuts moves the play position.
 4. **Create:** the app picks the best size and frame rate that fit WhatsApp's 1 MB limit. Tap **Play with sound** to preview.
 5. **Send:**
@@ -63,6 +73,14 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - **Send to «You», then choose chats…:** opens WhatsApp's Forward window so you can pick several chats.
    - **Only save to «You» chat**
    - **Save files to Downloads** saves the `.webp` sticker and `.ogg` sound to `Downloads/AudioStickers`.
+
+**Undo / Redo** (the arrows at the top of the panel) go back and forward through your changes: picture, framing, effects, sound, trims, extra sounds, cut-out. A short message says what was undone.
+
+**My stickers** (the grid button at the top): every sticker you create is kept on the phone, newest first, with what it was made from.
+- Tap one to play it, send it again (to the open chat or to several chats), save its files, or **Edit again**: it opens in the panel exactly as you left it. Creating it again right after a change updates the same entry, unless it was already sent.
+- *Delete from My stickers* removes it from the list; copies already sent in WhatsApp stay.
+
+**Remix:** the **In this chat** tab of My stickers lists the stickers in the open chat (🔊 marks sound stickers). Tap one to play it with its sound, **Remix it** to open its picture and sound in the panel (then change anything and send your version), or *Keep in My stickers*. Only stickers WhatsApp has loaded show up: scroll up in the chat to load older ones.
 
 While you scroll through the options, a bar at the bottom keeps the next step in reach: **Create sticker**, the progress while it works, then **Send**.
 
@@ -72,27 +90,35 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 
 **Theme:** Auto (follows the phone's dark mode), Light or Dark. Change it with the button next to × at the top of the panel, or from the long-press menu. It applies to the panel, the app's status and navigation bars, and WhatsApp itself (as long as WhatsApp's own theme setting is *System default*, which it is unless you changed it).
 
-**Long-press** the green button for a menu with these options:
+**Long-press** the green button for a menu with these options (the panel's **⋮** menu has the theme, *Check for updates* and *Share debug log* too):
 - **Theme…**
-- **Page width:** bigger text or more room.
-- **Reload**
+- **Page width…:** bigger text or more room.
+- **Reload WhatsApp**
+- **Check for updates**
 - **Share debug log:** send this to whoever is helping if something fails.
+- **About**
 
 ## Good to know
 
 - **People without sound-sticker support** see "This message is not supported in your version of WhatsApp" until they update WhatsApp. Your own phone may be one of them if sound stickers haven't reached your account yet.
 - **The feature is switched on locally.** The app turns on WhatsApp Web's sound-sticker switches in its own session and sends through WhatsApp Web's internal code. That isn't an official API: a WhatsApp update can break it, and it may go against WhatsApp's terms. Use it at your own risk.
-- **Everything stays on the phone.** Converting runs on the phone. Nothing is sent anywhere except to WhatsApp.
+- **Everything stays on the phone.** Converting, the cut-out and My stickers all run on the phone. The app only talks to WhatsApp, to myinstants.com when you search sounds, and to GitHub to check for updates.
+- **Cut-out needs Google Play services** (on almost every Android phone). Without it, the *Cut out* tab only appears for pictures that are already see-through.
+- **My stickers lives in the app's storage.** Uninstalling the app (or clearing its data) deletes it. Updating keeps it.
 
 ## How it works
 
 | Part | Where |
 |---|---|
 | Android app: WhatsApp Web in a WebView presented as desktop Chrome; file picker, mic permission, share target, menu | `android/app/src/main/java/.../MainActivity.kt` |
-| Converter: video/GIF/image + audio → animated WebP (≤ 1 MB, WhatsApp EXIF with `sound-sha256`) + Ogg/Opus mono 48 kHz | `android/app/src/main/assets/waas/convert.js` |
-| Effects: filters, motions, fades, captions, speed and direction (shared by the live preview and the converter) | `android/app/src/main/assets/waas/effects.js` |
+| Converter: video/GIF/image/slideshow + audio (and extra sounds mixed on top) → animated WebP (≤ 1 MB, WhatsApp EXIF with `sound-sha256`) + Ogg/Opus mono 48 kHz | `android/app/src/main/assets/waas/convert.js` |
+| Effects: filters, motions, fades, captions, speed and direction (shared by the live preview and the converter); outline and shadow for cut-outs | `android/app/src/main/assets/waas/effects.js` |
+| Slideshow timing and transitions (shared by the preview and the converter) | `android/app/src/main/assets/waas/slides.js` |
+| My stickers (IndexedDB: the stickers, their projects and source files) | `android/app/src/main/assets/waas/library.js` |
+| Background removal: ML Kit subject segmentation on the phone, called from the panel through the app | `MainActivity.kt` (`cutout`) |
+| Update check and install from the GitHub release | `android/app/src/main/java/.../Updater.kt` |
 | Sound effects: speed (pitch kept with WSOLA time-stretch), pitch, loop / perfect loop, overlapping copies, filters (Web Audio), fades, loudness | `android/app/src/main/assets/waas/audiofx.js` |
-| WhatsApp Web integration: upload the audio, send `stickerMessage` with `stickerAudio`, open Forward | `android/app/src/main/assets/waas/wa.js` |
+| WhatsApp Web integration: upload the audio, send `stickerMessage` with `stickerAudio`, open Forward; list the open chat's stickers and download (and decrypt) them for remixing | `android/app/src/main/assets/waas/wa.js` |
 | Mobile panel | `android/app/src/main/assets/waas/ui.js` |
 | Start-up (page width, wait for WhatsApp) and log | `main.js`, `logger.js` |
 

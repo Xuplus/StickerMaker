@@ -1,0 +1,7 @@
+- **Undo / Redo** at the top of the panel, for every change.
+- **My stickers:** every sticker you create is kept, ready to send again or edit again exactly as you left it.
+- **Remix:** open a sticker someone sent in the chat (with its sound) and make your own version.
+- **Slideshow:** pick several photos at once. Choose the transition, and whether the photos change evenly or on the beat of the sound.
+- **Extra sounds:** put short sounds on top of the background sound at exact moments. Drag, nudge and set the volume of each one.
+- **Cut out:** remove a photo's background on the phone, then add a white outline and a shadow.
+- **Updates inside the app:** from now on the app tells you when there is a new version and installs it (also *Check for updates* in the menu).

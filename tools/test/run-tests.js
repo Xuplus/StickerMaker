@@ -364,7 +364,7 @@ async function effectsUiTests(browser, base) {
   await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
   await page.waitForFunction(() => WAAS.ui._state.visual, null, { timeout: 30000 });
   const tabs = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".tabs:not(.stabs) .tab")].filter((b) => b.style.display !== "none").map((b) => b.textContent));
-  check("effects ui: a photo gets Crop, Filters, Animate and Text tabs", tabs.join() === "Crop,Filters,Animate,Text", tabs.join());
+  check("effects ui: a photo gets Crop, Cut out, Filters, Animate and Text tabs", tabs.join() === "Crop,Cut out,Filters,Animate,Text", tabs.join());
 
   await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Filters" }).click();
   await page.locator("#waas-root .tile", { hasText: "B&W" }).click();
@@ -1210,6 +1210,135 @@ async function remixTests(browser, base) {
   await ctx.close();
 }
 
+async function cutoutTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.fx.renderEdge);
+  const settled = () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
+  const toast = () => page.evaluate(() => WAAS.ui._root.querySelector(".toast").textContent);
+  const vis = () => page.evaluate(() => { const v = WAAS.ui._state.visual, e = v.edge; return { name: v.file.name, w: v.info.width, h: v.info.height, alpha: v.alpha, isBase: !!e && v.file === e.base, edge: e && { outline: e.outline, shadow: e.shadow, orig: e.orig && e.orig.name, base: e.base.name }, crop: WAAS.ui._state.crop }; });
+  // Pixels of the current picture: centre, a corner, white outline pixels and soft dark (shadow) ones.
+  const pix = () => page.evaluate(async () => {
+    const b = await createImageBitmap(WAAS.ui._state.visual.file);
+    const c = new OffscreenCanvas(b.width, b.height), x = c.getContext("2d"); x.drawImage(b, 0, 0);
+    const d = x.getImageData(0, 0, b.width, b.height).data;
+    let white = 0, shade = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] > 245 && d[i + 1] > 245 && d[i + 2] > 245 && d[i + 3] > 250) white++;
+      if (d[i + 3] > 10 && d[i + 3] < 140 && d[i] < 40 && d[i + 1] < 40 && d[i + 2] < 40) shade++;
+    }
+    const at = (px, py) => Array.from(x.getImageData(Math.round(px), Math.round(py), 1, 1).data);
+    return { w: b.width, h: b.height, centre: at(b.width / 2, b.height / 2), corner: at(1, 1), white: +(white / (b.width * b.height)).toFixed(3), shade: +(shade / (b.width * b.height)).toFixed(3) };
+  });
+
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "wide.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 2));
+  await settled();
+  const tab = page.locator("#waas-root .tabs").getByRole("button", { name: "Cut out" });
+  await tab.click();
+  const pane0 = await page.locator("#waas-root .pane:visible").first().innerText();
+  check("cut-out: a photo has a «Cut out» tab offering to remove the background", /Remove the background/.test(pane0) && /not uploaded/.test(pane0) && !/White outline/.test(pane0), pane0);
+  await page.screenshot({ path: path.join(OUT, "cutout-1-tab.png") });
+
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => { const v = WAAS.ui._state.visual; return v.edge && v.edge.orig && !WAAS.ui._root.querySelector(".big").disabled; }, null, { timeout: 30000 });
+  await settled();
+  const v1 = await vis(), p1 = await pix(), t1 = await toast();
+  const calls = await page.evaluate(() => __bridgeCalls.filter((c) => c[0] === "cutout").length);
+  check("cut-out: the photo goes to the app once and comes back cut out, framed whole", calls === 1 && /\(cut out\)\.png$/.test(v1.name) && v1.edge.orig === "wide.png" && v1.crop.z === 1 && /Background removed/.test(t1), JSON.stringify({ v1, t1, calls }));
+  check("cut-out: trimmed to the subject, with a white outline and a shadow by default",
+    v1.edge.outline === "thin" && v1.edge.shadow && p1.w < 560 && p1.h < 330 && p1.corner[3] === 0 && p1.centre[3] === 255 && p1.centre[2] > 150 && p1.white > 0.03 && p1.shade > 0.005, JSON.stringify(p1));
+  const pane1 = await page.locator("#waas-root .pane:visible").first().innerText();
+  check("cut-out: then the tab shows outline, shadow and «Back to the original»", /White outline/.test(pane1) && /Shadow/.test(pane1) && /Back to the original photo/.test(pane1) && !/Remove the background/.test(pane1), pane1);
+  await page.screenshot({ path: path.join(OUT, "cutout-2-done.png") });
+
+  await page.locator("#waas-root .pane:visible").first().getByRole("button", { name: "Thick" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.edge.outline === "thick" && !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 30000 });
+  await settled();
+  const p2 = await pix();
+  check("cut-out: «Thick» makes a wider outline", p2.w > p1.w + 10 && p2.white > p1.white, JSON.stringify({ p1: [p1.w, p1.white], p2: [p2.w, p2.white] }));
+  await page.locator("#waas-root .pane:visible").first().getByRole("button", { name: "None" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.edge.outline === "none" && !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 30000 });
+  await settled();
+  await page.locator("#waas-root .pane:visible").first().getByRole("button", { name: "Shadow" }).click();
+  await page.waitForFunction(() => { const e = WAAS.ui._state.visual.edge; return e.outline === "none" && !e.shadow && !WAAS.ui._root.querySelector(".big").disabled; }, null, { timeout: 30000 });
+  await settled();
+  const v3 = await vis(), p3 = await pix();
+  check("cut-out: no outline and no shadow is the bare cut-out", v3.isBase && p3.white < 0.002 && p3.shade < 0.002, JSON.stringify({ v3, p3 }));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual?.edge?.shadow && !WAAS.ui._history.restoring, null, { timeout: 30000 });
+  const v4 = await vis(), t4 = await toast();
+  check("cut-out: undo brings the shadow back", v4.edge.outline === "none" && v4.edge.shadow && /Undone: outline and shadow/.test(t4), JSON.stringify({ v4, t4 }));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual?.edge?.outline === "thick" && !WAAS.ui._history.restoring, null, { timeout: 30000 });
+  check("cut-out: and the thick outline", (await pix()).w === p2.w, "");
+
+  // The sticker: transparent around the cut-out.
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  const st = await page.evaluate(async () => {
+    const r = WAAS.ui._state.result;
+    const b = await createImageBitmap(r.webp);
+    const c = new OffscreenCanvas(b.width, b.height), x = c.getContext("2d"); x.drawImage(b, 0, 0);
+    const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data);
+    const rec = await WAAS.lib.get(r.libId);
+    return { corner: at(3, 3), centre: at(b.width >> 1, b.height >> 1), files: rec.fileIds.length, edge: rec.project.visual.edge };
+  });
+  check("cut-out: the sticker is see-through around it, and My stickers keeps the photo and the cut-out",
+    st.corner[3] === 0 && st.centre[3] === 255 && st.files === 4 && st.edge && st.edge.outline === "thick", JSON.stringify(st));
+
+  await page.getByRole("button", { name: /Back to the original photo/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.file.name === "wide.png" && !WAAS.ui._state.visual.edge, null, { timeout: 30000 });
+  await settled();
+  const pane5 = await page.locator("#waas-root .pane:visible").first().innerText();
+  check("cut-out: «Back to the original photo» puts the photo back", /Remove the background/.test(pane5), pane5.slice(0, 80));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => { const e = WAAS.ui._state.visual?.edge; return e && e.outline === "thick" && !WAAS.ui._history.restoring; }, null, { timeout: 30000 });
+  check("cut-out: undo goes back to the cut-out", /Undone: cut-out/.test(await toast()), await toast());
+  await page.getByRole("button", { name: /Back to the original photo/ }).click();
+  await page.waitForFunction(() => !WAAS.ui._state.visual.edge, null, { timeout: 30000 });
+
+  // Problems are explained in the tab and change nothing.
+  await page.evaluate(() => { window.__cutFail = "The background remover is still being downloaded by Google Play services. Try again in a minute."; });
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => /Could not remove/.test(WAAS.ui._root.querySelector(".pane .muted.err")?.textContent || ""), null, { timeout: 30000 });
+  const err = await page.evaluate(() => ({ msg: WAAS.ui._root.querySelector(".pane .muted.err").textContent, name: WAAS.ui._state.visual.file.name }));
+  check("cut-out: an error is shown in the tab and the photo stays", /still being downloaded/.test(err.msg) && err.name === "wide.png", JSON.stringify(err));
+  await page.evaluate(() => { window.__cutFail = null; window.__cutEmpty = true; });
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => /Nothing stands out/.test(WAAS.ui._root.querySelector(".pane .muted.err")?.textContent || ""), null, { timeout: 30000 });
+  check("cut-out: a photo with nothing in front says so", (await vis()).name === "wide.png", "");
+  await page.evaluate(() => { window.__cutEmpty = false; });
+
+  // A picture that is already see-through: outline and shadow straight away.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual?.file.name === "face.png" && WAAS.ui._state.visual.alpha, null, { timeout: 30000 });
+  await tab.click();
+  const pane6 = await page.locator("#waas-root .pane:visible").first().innerText();
+  check("cut-out: a see-through picture gets outline and shadow without cutting", /already has a see-through background/.test(pane6) && /White outline/.test(pane6) && !/Remove the background/.test(pane6) && !/Back to the original/.test(pane6), pane6);
+  await page.locator("#waas-root .pane:visible").first().getByRole("button", { name: "Thin" }).click();
+  await page.waitForFunction(() => { const v = WAAS.ui._state.visual; return v.edge && v.edge.outline === "thin" && v.file !== v.edge.base; }, null, { timeout: 30000 });
+  const p7 = await pix();
+  await page.locator("#waas-root .pane:visible").first().getByRole("button", { name: "None" }).click();
+  await page.waitForFunction(() => !WAAS.ui._state.visual.edge && WAAS.ui._state.visual.file.name === "face.png", null, { timeout: 30000 });
+  check("cut-out: outline on a see-through picture, and «None» gives the picture back", p7.white > 0.02 && p7.w > 800, JSON.stringify(p7));
+  await page.screenshot({ path: path.join(OUT, "cutout-3-png.png") });
+
+  // Without the app's background remover, an ordinary photo has no «Cut out» tab.
+  await page.evaluate(() => { delete window.WAASAndroid.cutout; });
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "lr.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual?.file.name === "lr.png", null, { timeout: 30000 });
+  await page.waitForTimeout(200);
+  check("cut-out: no tab when it cannot be used", await tab.isHidden(), "");
+  await ctx.close();
+}
+
 (async () => {
   makeMedia();
   const srv = await serve();
@@ -1239,6 +1368,7 @@ async function remixTests(browser, base) {
     if (want("slides")) await slideTests(browser, base);
     if (want("layers")) await layerTests(browser, base);
     if (want("remix")) await remixTests(browser, base);
+    if (want("cutout")) await cutoutTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

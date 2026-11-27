@@ -55,4 +55,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.webkit:webkit:1.14.0")
+    // «Remove the background»: ML Kit subject segmentation, run on the phone by Google Play services
+    // (the model is downloaded by Play services, so the app stays small).
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 }

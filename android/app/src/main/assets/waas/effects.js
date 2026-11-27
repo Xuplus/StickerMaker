@@ -235,9 +235,161 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- cut-out: outline and shadow
+  // For pictures with a transparent background (a cut-out, a PNG, a sticker): a white outline that
+  // follows the shape and a soft shadow under it, baked into a new PNG. The preview and the sticker then
+  // use that PNG like any other picture, so they always match.
+  const OUTLINES = [
+    { id: "none", label: "None", k: 0 },
+    { id: "thin", label: "Thin", k: 0.025 },
+    { id: "thick", label: "Thick", k: 0.05 },
+  ];
+  const EDGE_MAX = 1024; // longest side kept: the sticker is 512 px
+  const EDGE_DEFAULT = { outline: "thin", shadow: true };
+
+  async function bitmapMax(file, max) {
+    const b = await createImageBitmap(file);
+    const k = Math.min(1, max / Math.max(b.width, b.height));
+    if (k === 1) return b;
+    b.close();
+    // Not resize options alone: they ignore the picture's rotation in some versions.
+    const full = await createImageBitmap(file);
+    const c = new OffscreenCanvas(Math.max(1, Math.round(full.width * k)), Math.max(1, Math.round(full.height * k)));
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(full, 0, 0, c.width, c.height);
+    full.close();
+    return c.transferToImageBitmap();
+  }
+
+  // Whether a picture has see-through parts (checked on a small copy).
+  async function hasAlpha(file) {
+    try {
+      const b = await createImageBitmap(file, { resizeWidth: 64, resizeHeight: 64 });
+      const c = new OffscreenCanvas(64, 64), ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(b, 0, 0);
+      b.close();
+      const d = ctx.getImageData(0, 0, 64, 64).data;
+      let clear = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] < 200) clear++;
+      return clear > 64 * 64 * 0.02;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // The cut-out trimmed to what is left (plus a small margin). Throws when nothing was kept.
+  async function trimToSubject(blob, name) {
+    const b = await bitmapMax(blob, EDGE_MAX);
+    const w = b.width, hh = b.height;
+    const c = new OffscreenCanvas(w, hh), ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(b, 0, 0);
+    b.close();
+    const d = ctx.getImageData(0, 0, w, hh).data;
+    let x0 = w, y0 = hh, x1 = -1, y1 = -1, solid = 0;
+    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+      const a = d[(y * w + x) * 4 + 3];
+      if (a > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (a > 127) solid++;
+    }
+    const share = solid / (w * hh);
+    if (x1 < 0 || share < 0.004) throw new Error("Nothing stands out in this picture. Try one where the person or thing is clearly in front.");
+    const m = Math.round(Math.max(x1 - x0, y1 - y0) * 0.01) + 1;
+    x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(hh - 1, y1 + m);
+    const out = new OffscreenCanvas(x1 - x0 + 1, y1 - y0 + 1);
+    out.getContext("2d").drawImage(c, -x0, -y0);
+    const png = await out.convertToBlob({ type: "image/png" });
+    return { file: new File([png], name, { type: "image/png", lastModified: Date.now() }), share: r3(share) };
+  }
+
+  // Squared distance to the nearest set pixel, exact (Felzenszwalb & Huttenlocher), in place.
+  function edt1(f, n, v, z, d) {
+    let k = 0;
+    v[0] = 0; z[0] = -1e20; z[1] = 1e20;
+    for (let q = 1; q < n; q++) {
+      let s;
+      for (;;) {
+        const p = v[k];
+        s = (f[q] + q * q - (f[p] + p * p)) / (2 * q - 2 * p);
+        if (s > z[k]) break;
+        k--;
+      }
+      k++; v[k] = q; z[k] = s; z[k + 1] = 1e20;
+    }
+    k = 0;
+    for (let q = 0; q < n; q++) {
+      while (z[k + 1] < q) k++;
+      const p = v[k];
+      d[q] = (q - p) * (q - p) + f[p];
+    }
+  }
+  function edt(grid, w, hh) {
+    const n = Math.max(w, hh);
+    const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < hh; y++) f[y] = grid[y * w + x];
+      edt1(f, hh, v, z, d);
+      for (let y = 0; y < hh; y++) grid[y * w + x] = d[y];
+    }
+    for (let y = 0; y < hh; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) f[x] = grid[row + x];
+      edt1(f, w, v, z, d);
+      for (let x = 0; x < w; x++) grid[row + x] = d[x];
+    }
+  }
+
+  // A new PNG: the picture with a white outline and/or a shadow around its shape.
+  async function renderEdge(file, outline, shadow, name) {
+    const o = OUTLINES.find((x) => x.id === outline) || OUTLINES[0];
+    const b = await bitmapMax(file, EDGE_MAX);
+    const w = b.width, hh = b.height, L = Math.max(w, hh);
+    const r = Math.round(o.k * L);
+    const blur = shadow ? Math.max(2, Math.round(0.03 * L)) : 0, dy = shadow ? Math.max(1, Math.round(0.02 * L)) : 0;
+    const pad = r + (shadow ? blur + dy : 0) + 2;
+    const W = w + 2 * pad, Hh = hh + 2 * pad;
+    const pic = new OffscreenCanvas(W, Hh), pctx = pic.getContext("2d", { willReadFrequently: true });
+    pctx.drawImage(b, pad, pad);
+    b.close();
+    let shape = pic;
+    if (r > 0) {
+      const img = pctx.getImageData(0, 0, W, Hh), d = img.data;
+      const grid = new Float64Array(W * Hh);
+      for (let i = 0; i < W * Hh; i++) grid[i] = d[i * 4 + 3] >= 128 ? 0 : 1e20;
+      edt(grid, W, Hh);
+      const out = new ImageData(W, Hh), od = out.data;
+      for (let i = 0; i < W * Hh; i++) {
+        // Smooth edge: one pixel of anti-aliasing at the outline's border.
+        const a = Math.max(0, Math.min(1, r + 0.5 - Math.sqrt(grid[i])));
+        const j = i * 4;
+        od[j] = od[j + 1] = od[j + 2] = 255;
+        od[j + 3] = Math.max(Math.round(a * 255), d[j + 3]);
+      }
+      shape = new OffscreenCanvas(W, Hh);
+      shape.getContext("2d").putImageData(out, 0, 0);
+    }
+    const c = new OffscreenCanvas(W, Hh), ctx = c.getContext("2d");
+    if (shadow) {
+      // Only the shadow: the shape itself is drawn far outside and its shadow is moved back in.
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.4)";
+      ctx.shadowBlur = blur;
+      ctx.shadowOffsetX = W * 2;
+      ctx.shadowOffsetY = dy;
+      ctx.drawImage(shape, -W * 2, 0);
+      ctx.restore();
+    }
+    if (r > 0) ctx.drawImage(shape, 0, 0);
+    ctx.drawImage(pic, 0, 0);
+    const png = await c.convertToBlob({ type: "image/png" });
+    log("info", "fx:edge", { outline: o.id, shadow: !!shadow, w: W, h: Hh, kb: Math.round(png.size / 1000) });
+    return new File([png], name, { type: "image/png", lastModified: Date.now() });
+  }
+
   WAAS.fx = {
     FILTERS, MOTIONS, SPEEDS, DIRS, DEFAULTS, MAX_TEXT,
     normalize, forKind, hasText, isAnimated, hasTime, isActive, needsEnvelope,
     displayLen, srcTime, at, stateKey, cssTransform, draw, drawCaption, loadFont, ready, summary,
+    OUTLINES, EDGE_DEFAULT, hasAlpha, trimToSubject, renderEdge,
   };
 })();

@@ -27,6 +27,26 @@
         __bridgeCalls.push(["soundDownload", url]);
         later(() => WAAS.net._done(id, true, JSON.stringify({ url: "/media/tone.mp3", type: "audio/mpeg", size: 1 })));
       },
+      // Background removal: keeps an ellipse in the middle (window.__cutFail: answers that error;
+      // window.__cutEmpty: keeps nothing).
+      cutout(id, b64) {
+        __bridgeCalls.push(["cutout", b64.length]);
+        (async () => {
+          if (window.__cutFail) return WAAS.net._done(id, false, window.__cutFail);
+          WAAS.net._progress(id, "Finding what is in front…");
+          const b = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + b64)).blob());
+          const w = b.width, h = b.height, c = new OffscreenCanvas(w, h), x = c.getContext("2d");
+          if (!window.__cutEmpty) {
+            x.drawImage(b, 0, 0);
+            x.globalCompositeOperation = "destination-in";
+            x.beginPath();
+            x.ellipse(w * 0.5, h * 0.55, w * 0.25, h * 0.3, 0, 0, 2 * Math.PI);
+            x.fill();
+          }
+          const url = URL.createObjectURL(await c.convertToBlob({ type: "image/png" }));
+          later(() => WAAS.net._done(id, true, JSON.stringify({ url, width: w, height: h })));
+        })();
+      },
       takeShared() { return "[]"; },
       panelVisible() {},
       toast() {},
