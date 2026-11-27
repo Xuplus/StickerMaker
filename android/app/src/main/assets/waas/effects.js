@@ -48,7 +48,7 @@
     return o;
   }
   // Speed and direction only make sense for moving pictures: a photo ignores them.
-  const forKind = (fx, kind) => (kind === "image" ? { ...fx, speed: 1, dir: "normal" } : fx);
+  const forKind = (fx, kind) => (kind === "image" || kind === "slides" ? { ...fx, speed: 1, dir: "normal" } : fx);
   const hasText = (fx) => !!(String(fx.top || "").trim() || String(fx.bottom || "").trim());
   const isAnimated = (fx) => fx.filter === "rainbow" || fx.motion !== "none" || fx.fadeIn || fx.fadeOut || fx.fadeBW;
   const hasTime = (fx) => fx.speed !== 1 || fx.dir !== "normal";
@@ -227,7 +227,7 @@
     if (fx.fadeBW) out.push("Fade to B&W");
     if (fx.mirror) out.push("Mirrored");
     if (fx.flipV) out.push("Upside down");
-    if (kind !== "image") {
+    if (kind !== "image" && kind !== "slides") {
       if (fx.speed !== 1) out.push(fx.speed + "× speed");
       if (fx.dir !== "normal") out.push((DIRS.find((d) => d.id === fx.dir) || {}).label);
     }

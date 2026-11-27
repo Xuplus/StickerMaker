@@ -891,6 +891,99 @@ async function libraryTests(browser, base) {
   await ctx.close();
 }
 
+async function slideTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.slides);
+  // Cut timing: even, and «on the beat» snaps to attacks.
+  const cuts = await page.evaluate(() => {
+    const curve = new Float32Array(300); // 10 s at 30/s, attacks at 2.2 s, 4.9 s, 7.6 s
+    for (const t of [2.2, 4.9, 7.6]) for (let i = 0; i < 6; i++) curve[Math.round(t * 30) + i] = 1 - i * 0.15;
+    return { even: WAAS.slides.cuts(4, 10), beat: WAAS.slides.cuts(4, 10, "beat", curve), flat: WAAS.slides.cuts(4, 10, "beat", new Float32Array(300)) };
+  });
+  check("slides: even cuts, and «on the beat» moves them to the attacks",
+    cuts.even.join() === "2.5,5,7.5" && cuts.beat.join() === "2.2,4.9,7.6" && cuts.flat.join() === "2.5,5,7.5", JSON.stringify(cuts));
+
+  await page.evaluate(() => WAAS.ui.show());
+  check("slides: the empty panel tells you about slideshows", /several photos/.test(await page.locator("#waas-root section").first().innerText()), "");
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(["face.png", "wide.png", "lr.png"].map((f) => path.join(MEDIA, f)));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "slides", null, { timeout: 30000 });
+  await page.waitForTimeout(400);
+  const st0 = await page.evaluate(() => ({ n: WAAS.ui._state.visual.slides.length, thumbs: WAAS.ui._root.querySelectorAll(".slth:not(.add)").length, tab: WAAS.ui._state.tab }));
+  check("slides: picking three photos makes a slideshow with a strip", st0.n === 3 && st0.thumbs === 3 && st0.tab === "slides", JSON.stringify(st0));
+  // Frame photo 2 on its own.
+  const before = await page.evaluate(() => WAAS.ui._snapshot().visual.slides.map((x) => x.crop.z));
+  await page.getByRole("button", { name: "Photo 2", exact: true }).click();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Crop" }).click();
+  await page.getByRole("button", { name: "Fit whole picture" }).click();
+  await page.waitForTimeout(300);
+  const crops = await page.evaluate(() => WAAS.ui._snapshot().visual.slides.map((x) => x.crop.z));
+  check("slides: each photo keeps its own framing", before[1] > 1 && crops[1] === 1 && crops[0] === before[0] && crops[2] === before[2], JSON.stringify({ before, crops }));
+  await page.getByRole("button", { name: "Move earlier" }).click();
+  await page.waitForTimeout(700);
+  const order = await page.evaluate(() => ({ names: WAAS.ui._state.visual.slides.map((x) => x.file.name), sel: WAAS.ui._state.visual.sel, z: WAAS.ui._snapshot().visual.slides.map((x) => x.crop.z) }));
+  check("slides: move a photo earlier (its framing goes with it)", order.names.join() === "wide.png,face.png,lr.png" && order.sel === 0 && order.z[0] === 1, JSON.stringify(order));
+
+  // Sound + transition, preview, create.
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Slides" }).click();
+  await page.locator("#waas-root .chipb", { hasText: "Slide" }).click();
+  await page.waitForTimeout(500);
+  const note = await page.locator("#waas-root .pane", { hasText: "Transition" }).innerText();
+  await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 10000 });
+  await page.waitForTimeout(600);
+  const pv = await page.evaluate(() => {
+    const c = WAAS.ui._root.querySelector("canvas.slc");
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let filled = 0;
+    for (let i = 3; i < d.length; i += 16) if (d[i] > 0) filled++;
+    return { shown: c.style.display !== "none", w: c.width, filled };
+  });
+  check("slides: choosing a transition plays the slideshow in the square", pv.shown && pv.w > 100 && pv.filled > 1000 && /Each photo shows for/.test(note), JSON.stringify(pv) + " " + note.slice(-80));
+  await page.locator("#waas-root .crop").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(OUT, "slides-1-editor.png") });
+  await page.getByRole("button", { name: "Preview" }).click(); // pause
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 120000 });
+  const res = await page.evaluate(async () => {
+    const r = WAAS.ui._state.result;
+    const dec = new ImageDecoder({ data: await r.webp.arrayBuffer(), type: "image/webp" });
+    await dec.tracks.ready;
+    return { tipo: r.info.tipo, frames: dec.tracks.selectedTrack.frameCount, kb: Math.round(r.webp.size / 1000), dur: r.info.duracion };
+  });
+  check("slides: create makes an animated sticker of the photos", res.tipo === "slides" && res.frames > 3 && res.kb < 1000, JSON.stringify(res));
+  await page.waitForFunction(() => WAAS.ui._state.result.libId, null, { timeout: 10000 });
+  const files = await page.evaluate(async () => (await WAAS.lib.get(WAAS.ui._state.result.libId)).fileIds.length);
+  check("slides: My stickers keeps all the photos and the sound", files === 4, String(files));
+
+  // Remove photos: undo brings one back; down to one photo it is a photo sticker again.
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Slides" }).click();
+  await page.getByRole("button", { name: "Remove this photo" }).click();
+  await page.waitForTimeout(700);
+  const n2 = await page.evaluate(() => WAAS.ui._state.visual.slides.length);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(700);
+  const n3 = await page.evaluate(() => ({ n: WAAS.ui._state.visual.slides.length, names: WAAS.ui._state.visual.slides.map((x) => x.file.name), trans: WAAS.ui._state.slideOpts.trans }));
+  check("slides: undo brings a removed photo back in its place", n2 === 2 && n3.n === 3 && n3.names.join() === "wide.png,face.png,lr.png" && n3.trans === "slide", JSON.stringify({ n2, n3 }));
+  await page.getByRole("button", { name: "Remove this photo" }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "Remove this photo" }).click();
+  await page.waitForTimeout(500);
+  const k = await page.evaluate(() => ({ kind: WAAS.ui._state.visual.kind, link: !!WAAS.ui._root.querySelector(".link") }));
+  const linkVis = await page.getByRole("button", { name: /Add more photos for a slideshow/ }).isVisible();
+  check("slides: one photo left is a photo sticker, with «add more photos»", k.kind === "image" && linkVis, JSON.stringify(k));
+  await page.locator('#waas-root input[accept="image/*"][multiple]').setInputFiles([path.join(MEDIA, "face.png")]);
+  await page.waitForFunction(() => WAAS.ui._state.visual.kind === "slides" && WAAS.ui._state.visual.slides.length === 2, null, { timeout: 30000 });
+  check("slides: adding a photo to a photo makes a slideshow again", true, "");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator("#waas-root .crop").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(OUT, "slides-2-dark.png") });
+  await ctx.close();
+}
+
 (async () => {
   makeMedia();
   const srv = await serve();
@@ -917,6 +1010,7 @@ async function libraryTests(browser, base) {
     if (want("theme")) await themeTests(browser, base);
     if (want("undo")) await undoTests(browser, base);
     if (want("library")) await libraryTests(browser, base);
+    if (want("slides")) await slideTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

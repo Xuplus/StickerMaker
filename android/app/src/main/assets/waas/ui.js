@@ -118,6 +118,16 @@
   .crop { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1 / 1; margin: 12px auto 6px; overflow: hidden; border-radius: 14px;
           touch-action: none; user-select: none; background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 20px 20px;
           box-shadow: inset 0 0 0 2px var(--accent); }
+  .crop > canvas.slc { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .slstrip { display: flex; gap: 6px; overflow-x: auto; padding: 8px 2px 2px; scrollbar-width: none; }
+  .slstrip::-webkit-scrollbar { display: none; }
+  .slth { position: relative; flex: none; width: 56px; height: 56px; padding: 0; border-radius: 10px; border: 2px solid transparent; overflow: hidden; background: var(--card); }
+  .slth.on { border-color: var(--accent); }
+  .slth img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .slth .no { position: absolute; left: 3px; top: 3px; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
+  .slth.add { border: 1.5px dashed var(--line); color: var(--muted); font-size: 26px; background: none; }
+  .sltools { margin: 6px 0 2px; flex-wrap: nowrap; }
+  .sltools .btn { padding: 6px 12px; flex: none; }
   .crop > video, .crop > img, .crop > canvas.gifc { position: absolute; display: block; max-width: none; max-height: none; border-radius: 0; background: transparent; pointer-events: none; }
   .crop .grid { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s;
           background:
@@ -309,6 +319,7 @@
       result: null,
       resultKey: null,
       lib: { last: null, lastSent: false, lastVisual: null }, // the My stickers entry this project last made
+      slideOpts: { trans: "fade", timing: "even" },              // slideshow: transition and when photos change
       urls: [],
     };
     const refreshers = new Set();
@@ -597,9 +608,21 @@
     S.afx = AFX.normalize({});
     S.stab = "trim";
     S.tab = "crop";
-    const picInput = h("input", { type: "file", accept: "image/*,video/*", style: "display:none" });
+    const picInput = h("input", { type: "file", accept: "image/*,video/*", multiple: true, style: "display:none" });
+    const addInput = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" });
     const picBtn = h("button", { class: "big", textContent: "Choose photo, GIF or video" });
     const picInfo = h("div", { class: "muted", style: "margin-top:8px" });
+    const picTip = h("div", { class: "muted", style: "margin-top:8px" }, "Tip: pick several photos at once to make a slideshow.");
+    // Slideshow: the photos in order. Tap one to frame it; the square shows the one you are framing.
+    const slideCanvas = h("canvas", { class: "slc", style: "display:none" });
+    const slideStrip = h("div", { class: "slstrip" });
+    const slideLabel = h("span", { class: "muted grow" });
+    const slideLeft = h("button", { class: "btn", title: "Move earlier", "aria-label": "Move earlier" }, "◀");
+    const slideRight = h("button", { class: "btn", title: "Move later", "aria-label": "Move later" }, "▶");
+    const slideDel = h("button", { class: "btn", title: "Remove this photo", "aria-label": "Remove this photo" }, "Remove");
+    const slideTools = h("div", { class: "row sltools" }, slideLabel, slideLeft, slideRight, slideDel);
+    const slideBox = h("div", { style: "display:none" }, slideStrip, slideTools);
+    const toSlidesLink = h("button", { class: "link", style: "display:none" }, "＋ Add more photos for a slideshow");
     const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
     // A GIF previews on a canvas from its decoded frames, so speed and direction show live.
     const gifCanvas = h("canvas", { class: "gifc", style: "display:none" });
@@ -611,7 +634,7 @@
     const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
-    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, capCanvas, cropGrid, cropZoom, cropHint);
+    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, capCanvas, cropGrid, cropZoom, cropHint);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
     const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
@@ -638,7 +661,14 @@
     const dirBtns = FX.DIRS.map((d) => ({ id: d.id, b: h("button", { textContent: d.label, onclick: () => setFx({ dir: d.id }) }) }));
     const speedNote = h("div", { class: "muted", style: "margin-top:10px" });
 
+    // Slides tab: how one photo turns into the next, and when.
+    const transBtns = WAAS.slides.TRANSITIONS.map((x) => ({ id: x.id, b: chipBtn(null, x.label, () => setSlideOpts({ trans: x.id })) }));
+    const timingBtns = WAAS.slides.TIMINGS.map((x) => ({ id: x.id, b: h("button", { textContent: x.label, onclick: () => setSlideOpts({ timing: x.id }) }) }));
+    const slideNote = h("div", { class: "muted", style: "margin-top:10px" });
     const panes = {
+      slides: h("div", { class: "pane" },
+        h("label", { class: "f", style: "margin-top:0" }, "Transition"), h("div", { class: "chips" }, transBtns.map((x) => x.b)),
+        h("label", { class: "f", style: "margin-top:12px" }, "Change photo"), h("div", { class: "seg" }, timingBtns.map((x) => x.b)), slideNote),
       trim: h("div", { class: "pane" }, vTrim.el),
       crop: h("div", { class: "pane" }, h("div", { class: "seg" }, fitBtn, fillBtn),
         h("div", { class: "chips", style: "margin-top:10px" }, mirrorBtn, flipBtn),
@@ -653,25 +683,39 @@
         h("label", { class: "f", style: "margin-top:0" }, "Speed"), h("div", { class: "seg" }, speedBtns.map((x) => x.b)),
         h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, dirBtns.map((x) => x.b)), speedNote),
     };
-    const TABS = [["trim", "Trim"], ["crop", "Crop"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
+    const TABS = [["slides", "Slides"], ["trim", "Trim"], ["crop", "Crop"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
     const tabBtns = Object.fromEntries(TABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.tab = id; refresh(); if (id === "filters") drawTiles(); } })]));
     const fxSummary = h("span", { class: "muted grow" });
     const fxReset = h("button", { class: "link", textContent: "Reset effects" });
     // Right under the square: preview play button, the active effects and «Reset».
     const fxBar = h("div", { class: "fxbar" }, playFab, fxSummary, fxReset);
-    const framing = h("div", { style: "display:none" }, cropBox, fxBar, h("div", { class: "tabs" }, Object.values(tabBtns)), Object.values(panes));
+    const framing = h("div", { style: "display:none" }, cropBox, fxBar, slideBox, toSlidesLink, h("div", { class: "tabs" }, Object.values(tabBtns)), Object.values(panes));
     picBtn.addEventListener("click", () => picInput.click());
+    // Several photos at once make a slideshow (videos and sounds among them are left out).
+    const pickFiles = (fs) => {
+      if (!fs.length) return;
+      const stills = fs.filter((f) => !isVideoFile(f) && !isAudioFile(f));
+      if (fs.length > 1 && stills.length > 1) return setSlides(stills, { skipped: fs.length - stills.length });
+      return setVisual(stills[0] || fs[0]);
+    };
     picInput.addEventListener("change", () => {
-      const f = picInput.files && picInput.files[0];
+      const fs = [...(picInput.files || [])];
       picInput.value = "";
-      if (f) setVisual(f);
+      pickFiles(fs);
+    });
+    toSlidesLink.addEventListener("click", () => addInput.click());
+    addInput.addEventListener("change", () => {
+      const fs = [...(addInput.files || [])].filter((f) => !isVideoFile(f) && !isAudioFile(f));
+      addInput.value = "";
+      if (fs.length) addSlides(fs);
     });
     vTrim.onChange(refresh);
-    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture & effects"), picBtn, picInfo, framing, picInput);
+    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture & effects"), picBtn, picTip, picInfo, framing, picInput, addInput);
 
     // ---------------------------------------------------------------- effects: state and live preview
     const fxNow = () => FX.forKind(S.fx, S.visual ? S.visual.kind : "image");
-    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || kind !== "image"));
+    const isStill = (kind) => kind === "image" || kind === "slides";
+    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides"));
     // Preview: «▶» plays the sticker as it will be: picture with its effects, looping, with the exact sound.
     // A GIF also plays on its own (silently) while the preview is off, at the chosen speed and direction.
     const PV = { raf: 0, playing: false, starting: false, tok: 0, t0: 0, L: 3, amb0: performance.now(), key: null, canPlay: false };
@@ -777,7 +821,11 @@
       if (PV.playing && S.visual.kind === "video") syncVideo();
       const t = previewT();
       const st = FX.at(fxNow(), t == null ? 0 : t, PV.L, t == null ? null : envAt(t), t == null);
-      const el = picEl();
+      // A playing slideshow is drawn whole on its canvas; paused, the square shows the photo being framed.
+      const showSlides = S.visual.kind === "slides" && t != null && drawSlides(t);
+      slideCanvas.style.display = showSlides ? "" : "none";
+      picImg.style.visibility = showSlides ? "hidden" : "";
+      const el = showSlides ? slideCanvas : picEl();
       const B = cropBox.clientWidth;
       el.style.transformOrigin = `${B / 2 - (parseFloat(el.style.left) || 0)}px ${B / 2 - (parseFloat(el.style.top) || 0)}px`;
       el.style.transform = FX.cssTransform(st, B);
@@ -1034,19 +1082,207 @@
       softRefresh();
     }, { passive: false });
 
+    // ---------------------------------------------------------------- slideshow
+    const fillFor = (info) => ({ z: info && info.width && info.height ? Math.max(info.width, info.height) / Math.min(info.width, info.height) : 1, cx: 0.5, cy: 0.5 });
+    const newSlide = (file, info, crop) => {
+      const url = URL.createObjectURL(file);
+      S.urls.push(url);
+      return { file, info, crop: crop ? { ...crop } : fillFor(info), url, bmp: null, bmpP: null, sq: null, sqKey: "" };
+    };
+    // The slides with the framing of the one being edited (it lives in S.crop while you edit it).
+    const slideList = () => S.visual.slides.map((x, i) => ({ file: x.file, info: x.info, crop: i === S.visual.sel ? { ...S.crop } : x.crop }));
+    // Shows slide i in the square for framing (the current framing is kept with its slide first).
+    function showSlide(i, keep = true) {
+      const v = S.visual;
+      if (!v || v.kind !== "slides") return;
+      if (keep && v.slides[v.sel]) v.slides[v.sel].crop = { ...S.crop };
+      v.sel = Math.max(0, Math.min(v.slides.length - 1, i));
+      const x = v.slides[v.sel];
+      v.file = x.file;
+      v.info = x.info;
+      S.crop = { ...x.crop };
+      picImg.src = x.url;
+      picImg.style.display = "";
+      requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
+    }
+    const selectSlide = (i) => { stopAll(); showSlide(i); refresh(); };
+    function moveSlide(d) {
+      const v = S.visual, j = v.sel + d;
+      if (j < 0 || j >= v.slides.length) return;
+      v.slides[v.sel].crop = { ...S.crop };
+      [v.slides[v.sel], v.slides[j]] = [v.slides[j], v.slides[v.sel]];
+      v.sel = j;
+      refresh();
+      requestAnimationFrame(() => { const th = slideStrip.children[j]; if (th) th.scrollIntoView({ block: "nearest", inline: "nearest" }); });
+    }
+    function removeSlide() {
+      const v = S.visual;
+      stopAll();
+      v.slides.splice(v.sel, 1);
+      if (v.slides.length === 1) {
+        // One photo left: a plain photo again.
+        const x = v.slides[0];
+        S.visual = { kind: "image", file: x.file, info: x.info };
+        S.crop = { ...x.crop };
+        picImg.src = x.url;
+        S.tab = "crop";
+        requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
+        ptoast("One photo left: it's a photo sticker now");
+      } else {
+        v.sel = Math.min(v.sel, v.slides.length - 1);
+        showSlide(v.sel, false);
+      }
+      refresh();
+    }
+    slideLeft.addEventListener("click", () => moveSlide(-1));
+    slideRight.addEventListener("click", () => moveSlide(1));
+    slideDel.addEventListener("click", removeSlide);
+    function setSlideOpts(patch) {
+      S.slideOpts = { ...S.slideOpts, ...patch };
+      if (patch.trans) store.set("waas-slide-trans", patch.trans);
+      if (S.visual && !PV.playing) startPreview();
+      refresh();
+    }
+    S.slideOpts.trans = store.get("waas-slide-trans", "fade");
+    // Reads photos (already ours with o.own) and returns slides, or throws.
+    async function readSlides(files, o) {
+      const out = [];
+      for (const f0 of files) {
+        const f = o.own ? f0 : await ownCopy(f0);
+        const info = await WAAS.probeImage(f);
+        if (!info.width) throw new Error(f.name + " is not a picture");
+        out.push(newSlide(f, info));
+      }
+      return out;
+    }
+    async function setSlides(files, o = {}) {
+      files = files.filter(Boolean);
+      if (files.length > WAAS.slides.MAX) { o.skipped = (o.skipped || 0) + files.length - WAAS.slides.MAX; files = files.slice(0, WAAS.slides.MAX); }
+      await run("picture", async () => {
+        picInfo.textContent = `Reading ${files.length} photos…`;
+        let slides;
+        try { slides = await readSlides(files, o); } catch (e) { picInfo.textContent = "Could not read them: " + friendly(e); log("error", "ui:slides-read", e); return; }
+        clearVisual();
+        S.visual = { kind: "slides", slides, sel: 0, file: slides[0].file, info: slides[0].info };
+        showSlide(0, false);
+        S.tab = "slides";
+        if (S.audioMode === "own" || !S.audioMode) S.audioMode = "file";
+        vTrim.setMuted(true);
+        log("info", "ui:slides", { n: slides.length, skipped: o.skipped || 0 });
+      });
+      if (o.skipped) ptoast(`${o.skipped} file${o.skipped === 1 ? "" : "s"} left out (only photos, up to ${WAAS.slides.MAX})`);
+    }
+    // Adds photos after the current one (a single photo becomes the first slide).
+    async function addSlides(files) {
+      const v = S.visual;
+      if (!v || !isStill(v.kind)) return;
+      const have = v.kind === "slides" ? v.slides.length : 1;
+      const room = WAAS.slides.MAX - have;
+      if (room <= 0) { ptoast(`A slideshow has up to ${WAAS.slides.MAX} photos`); return; }
+      await run("picture", async () => {
+        let more;
+        try { more = await readSlides(files.slice(0, room), {}); } catch (e) { ptoast("Could not add them: " + friendly(e)); return; }
+        stopAll();
+        if (v.kind === "image") {
+          S.visual = { kind: "slides", slides: [newSlide(v.file, v.info, S.crop), ...more], sel: 0, file: v.file, info: v.info };
+          showSlide(1, false);
+          S.tab = "slides";
+        } else {
+          v.slides[v.sel].crop = { ...S.crop };
+          v.slides.splice(v.sel + 1, 0, ...more);
+          showSlide(v.sel + 1, false);
+        }
+      });
+      if (files.length > room) ptoast(`Added ${room}: a slideshow has up to ${WAAS.slides.MAX} photos`);
+    }
+    // Preview: each slide framed as a square once (redrawn when its framing changes).
+    const PSQ = 384;
+    function slideSquare(x, crop) {
+      if (!x.bmp) {
+        if (!x.bmpP) {
+          const w = x.info.width, hh = x.info.height, k = Math.min(1, 1024 / Math.max(w, hh));
+          x.bmpP = createImageBitmap(x.file, { resizeWidth: Math.max(1, Math.round(w * k)), resizeHeight: Math.max(1, Math.round(hh * k)), resizeQuality: "medium" })
+            .then((b) => { x.bmp = b; kick(); }, (e) => log("warn", "ui:slide-bitmap", e));
+        }
+        return null;
+      }
+      const key = [crop.z, crop.cx, crop.cy].map((n) => n.toFixed(4)).join();
+      if (x.sqKey !== key) {
+        if (!x.sq) x.sq = new OffscreenCanvas(PSQ, PSQ);
+        const ctx = x.sq.getContext("2d");
+        ctx.clearRect(0, 0, PSQ, PSQ);
+        const w = x.info.width, hh = x.info.height, k = Math.min(PSQ / w, PSQ / hh) * (crop.z > 0 ? crop.z : 1);
+        ctx.drawImage(x.bmp, PSQ / 2 - crop.cx * w * k, PSQ / 2 - crop.cy * hh * k, w * k, hh * k);
+        x.sqKey = key;
+      }
+      return x.sq;
+    }
+    function drawSlides(t) {
+      const v = S.visual;
+      const sq = v.slides.map((x, i) => slideSquare(x, i === v.sel ? S.crop : x.crop));
+      if (sq.some((q) => !q)) return false;
+      const B = cropBox.clientWidth;
+      const px = Math.round(B * Math.min(2, (window.devicePixelRatio || 1) * (parseFloat(host.style.zoom) || 1)));
+      if (!px) return false;
+      if (slideCanvas.width !== px) { slideCanvas.width = px; slideCanvas.height = px; }
+      const cuts = PV.cuts && PV.cuts.length === v.slides.length - 1 ? PV.cuts : WAAS.slides.cuts(v.slides.length, PV.L);
+      WAAS.slides.draw(slideCanvas.getContext("2d"), sq, t, cuts, S.slideOpts.trans, PV.L, px);
+      return true;
+    }
+    // The sound's loudness over the sticker (30 per second), for «On the beat».
+    function beatCurve(L) {
+      const o = soundPeaks();
+      if (!o) return null;
+      const n = Math.ceil(L * 30), out = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i / 30) * o.rate;
+        if (x > o.len) break;
+        const v = o.peaks[Math.min(o.peaks.length - 1, Math.floor(((o.start + x) / o.dur) * o.peaks.length))] / o.max;
+        out[i] = v * v;
+      }
+      return out;
+    }
+    // The strip is rebuilt only when the photos or their order change.
+    let stripKey = "";
+    function renderStrip() {
+      const v = S.visual;
+      if (!v || v.kind !== "slides") { stripKey = ""; return; }
+      const key = v.slides.map((x) => x.url).join() + "|" + v.sel + "|" + G.busy;
+      if (key === stripKey) return;
+      stripKey = key;
+      const items = v.slides.map((x, i) => {
+        const b = h("button", { class: "slth" + (i === v.sel ? " on" : ""), "aria-label": `Photo ${i + 1}`, disabled: G.busy }, h("img", { src: x.url, alt: "" }), h("span", { class: "no" }, String(i + 1)));
+        b.addEventListener("click", () => selectSlide(i));
+        return b;
+      });
+      const add = h("button", { class: "slth add", title: "Add photos", "aria-label": "Add photos", disabled: G.busy || v.slides.length >= WAAS.slides.MAX }, "+");
+      add.addEventListener("click", () => addInput.click());
+      slideStrip.replaceChildren(...items, add);
+      slideLabel.textContent = `Framing photo ${v.sel + 1} of ${v.slides.length}`;
+      slideLeft.disabled = G.busy || v.sel === 0;
+      slideRight.disabled = G.busy || v.sel === v.slides.length - 1;
+      slideDel.disabled = G.busy;
+    }
+
+    // Back to no picture (keeps the sound).
+    function clearVisual() {
+      stopAll();
+      S.visual = null; S.videoAudio = null;
+      if (S.gif) { S.gif.frames.forEach((f) => f.bmp.close()); S.gif = null; }
+      picImg.style.display = "none"; vTrim.media.style.display = "none"; gifCanvas.style.display = "none"; slideCanvas.style.display = "none";
+      picImg.style.visibility = "";
+      S.fx = FX.normalize({});
+      topInput.value = botInput.value = "";
+      for (const el of [picImg, vTrim.media, gifCanvas, slideCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
+      vTrim.clear();
+    }
+
     // o.own: the file is already ours (undo, library), no need to copy it. file = null removes the picture.
     async function setVisual(file, o = {}) {
       await run("picture", async () => {
         if (file) picInfo.textContent = "Reading " + file.name + "…";
         if (file && !o.own) try { file = await ownCopy(file); } catch (e) { picInfo.textContent = e.message; log("error", "ui:picture-copy", e); return; }
-        stopAll();
-        S.visual = null; S.videoAudio = null;
-        if (S.gif) { S.gif.frames.forEach((f) => f.bmp.close()); S.gif = null; }
-        picImg.style.display = "none"; vTrim.media.style.display = "none"; gifCanvas.style.display = "none";
-        S.fx = FX.normalize({});
-        topInput.value = botInput.value = "";
-        for (const el of [picImg, vTrim.media, gifCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
-        vTrim.clear();
+        clearVisual();
         if (!file) { picInfo.textContent = ""; return; }
         try {
           if (isVideoFile(file)) {
@@ -1452,7 +1688,7 @@
       if (S.sndKey && !busy && visible) prefetchSound();
       if (!ok) return;
       const a = p.audio.afx, pl = p.audio.plan, fx = fxNow(), picture = p.visual.disp;
-      const avail = STABS.map(([id]) => id).filter((id) => (id !== "trim" || !own) && (id !== "loop" || (!own && kind !== "image")));
+      const avail = STABS.map(([id]) => id).filter((id) => (id !== "trim" || !own) && (id !== "loop" || (!own && !isStill(kind))));
       if (!avail.includes(S.stab)) S.stab = own ? "effects" : avail[0];
       const has = {
         speed: a.speed !== 1 || a.dir !== "normal" || (a.keepPitch && (own ? fx.speed !== 1 : a.speed !== 1 || a.loop === "perfect")),
@@ -1543,6 +1779,7 @@
       let visual;
       if (v.kind === "video") visual = { kind: "video", file: v.file, start: vTrim.start, dur: vTrim.len };
       else if (v.kind === "gif") visual = { kind: "gif", file: v.file, start: 0, dur: v.info.duration };
+      else if (v.kind === "slides") visual = { kind: "slides", file: v.slides[0].file, slides: slideList(), trans: S.slideOpts.trans, timing: S.slideOpts.timing, start: 0, dur: 0 };
       else visual = { kind: "image", file: v.file, start: 0, dur: 0 };
       visual.disp = FX.displayLen(visual.dur, effects);
       let audio = null;
@@ -1564,6 +1801,8 @@
       audio.dur = audio.plan.total;
       // Automatic: a sound shorter than the picture plays over the whole picture (never cut the picture short);
       // a longer sound makes the picture loop until the sound ends. A looped sound already covers the picture.
+      // A slideshow spreads its photos over the sound.
+      if (visual.kind === "slides") visual.cuts = WAAS.slides.cuts(visual.slides.length, audio.dur, visual.timing, visual.timing === "beat" ? beatCurve(audio.dur) : null);
       let fitMode = own || audio.afx.loop !== "off" ? "repetir" : S.fit;
       if (fitMode === "auto") fitMode = visual.kind !== "image" && audio.dur < visual.disp - 0.05 ? "independiente" : "repetir";
       return { visual, audio, fit: fitMode, effects };
@@ -1574,10 +1813,11 @@
       if (p.missing) return null;
       return JSON.stringify([p.visual.kind, fileId(p.visual.file), +p.visual.start.toFixed(3), +p.visual.dur.toFixed(3),
         fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), +p.audio.dur.toFixed(3), p.audio.afx, +p.audio.plan.rate.toFixed(5), p.fit,
-        +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects]);
+        +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects,
+        p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3)]), p.visual.trans, p.visual.cuts] : null]);
     }
     function stickerLength(p) {
-      if (p.visual.kind === "image" || p.fit !== "independiente") return p.audio.dur;
+      if (isStill(p.visual.kind) || p.fit !== "independiente") return p.audio.dur;
       return p.visual.disp;
     }
 
@@ -1616,15 +1856,15 @@
       if (frac != null) { bar.style.display = frac > 0 && frac < 1 ? "" : "none"; barIn.style.width = Math.round(frac * 100) + "%"; }
       if (typeof updateDock === "function") updateDock();
     };
-    const revoke = () => { S.urls.forEach((u) => URL.revokeObjectURL(u)); S.urls = []; };
 
     // The sticker shown under «Create»: just made, or opened from My stickers.
+    let resUrls = [];
     function showResult(res, key) {
-      revoke();
+      resUrls.forEach((u) => URL.revokeObjectURL(u));
       S.result = res;
       S.resultKey = key;
       const u1 = URL.createObjectURL(res.webp), u2 = URL.createObjectURL(res.ogg);
-      S.urls.push(u1, u2);
+      resUrls = [u1, u2];
       resImg.src = u1;
       resAudio.src = u2;
       const i = res.info;
@@ -1926,7 +2166,8 @@
           closeLibrary();
           await restore(rec.project, files);
           showResult(res, paramsKey());
-          S.lib = { last: rec.id, lastSent: (rec.sent || 0) > 0, lastVisual: rec.project.visual && rec.project.visual.file };
+          const pv = rec.project.visual;
+          S.lib = { last: rec.id, lastSent: (rec.sent || 0) > 0, lastVisual: pv && (pv.file || (pv.slides && pv.slides[0].file)) };
           setStatus("", 0);
           refresh();
           noteNow();
@@ -2034,7 +2275,10 @@
       const v = S.visual;
       return {
         v: 1,
-        visual: v ? { kind: v.kind, file: fid(v.file) } : null,
+        visual: !v ? null : v.kind === "slides"
+          ? { kind: "slides", sel: v.sel, slides: slideList().map((x) => ({ file: fid(x.file), crop: { z: r3(x.crop.z), cx: r3(x.crop.cx), cy: r3(x.crop.cy) } })) }
+          : { kind: v.kind, file: fid(v.file) },
+        slides: v && v.kind === "slides" ? { ...S.slideOpts } : null,
         crop: v ? { z: r3(S.crop.z), cx: r3(S.crop.cx), cy: r3(S.crop.cy) } : null,
         vtrim: v && v.kind === "video" && vTrim.loaded ? [r3(vTrim.start), r3(vTrim.end)] : null,
         fx: v ? S.fx : null,
@@ -2051,15 +2295,32 @@
       try {
         stopAll(); vTrim.stop(); aTrim.stop();
         if (R.mr) stopRecording(true);
-        const vf = snap.visual ? FILES.get(snap.visual.file) : null;
-        if (!vf) { if (S.visual) await setVisual(null); }
-        else if (!S.visual || fid(S.visual.file) !== snap.visual.file) await setVisual(vf, { own: true });
+        const sv = snap.visual;
+        if (sv && sv.kind === "slides") {
+          const files = sv.slides.map((x) => FILES.get(x.file)).filter(Boolean);
+          const cur = S.visual && S.visual.kind === "slides" ? S.visual.slides : null;
+          // Same photos (maybe reordered): rearrange; otherwise read them again.
+          const pool = cur ? new Map(cur.map((x) => [fid(x.file), x])) : null;
+          if (pool && sv.slides.every((x) => pool.has(x.file)) && pool.size >= sv.slides.length) {
+            S.visual.slides = sv.slides.map((x) => pool.get(x.file));
+          } else if (files.length > 1) await setSlides(files, { own: true });
+          else if (files.length === 1) await setVisual(files[0], { own: true });
+          if (S.visual && S.visual.kind === "slides") {
+            S.visual.slides.forEach((x, i) => { if (sv.slides[i]) x.crop = { ...sv.slides[i].crop }; });
+            showSlide(Math.min(sv.sel || 0, S.visual.slides.length - 1), false);
+          }
+          if (snap.slides) S.slideOpts = { ...S.slideOpts, ...snap.slides };
+        } else {
+          const vf = sv ? FILES.get(sv.file) : null;
+          if (!vf) { if (S.visual) await setVisual(null); }
+          else if (!S.visual || S.visual.kind === "slides" || fid(S.visual.file) !== sv.file) await setVisual(vf, { own: true });
+        }
         if (S.visual) {
           if (snap.vtrim && vTrim.loaded) vTrim.setRange(snap.vtrim[0], snap.vtrim[1]);
           S.fx = FX.normalize(snap.fx || {});
           topInput.value = S.fx.top || "";
           botInput.value = S.fx.bottom || "";
-          if (snap.crop) S.crop = { ...snap.crop };
+          if (snap.crop && S.visual.kind !== "slides") S.crop = { ...snap.crop };
         }
         const af = snap.audio ? FILES.get(snap.audio.file) : null;
         if (!af) { if (S.audioFile) await setAudioFile(null); }
@@ -2083,8 +2344,9 @@
       try {
         const snap = snapshot();
         const files = {};
-        for (const ref of [snap.visual, snap.audio]) if (ref && FILES.get(ref.file)) files[ref.file] = FILES.get(ref.file);
-        const vis = snap.visual && snap.visual.file;
+        const refs = [snap.audio, ...(snap.visual && snap.visual.slides ? snap.visual.slides : [snap.visual])];
+        for (const ref of refs) if (ref && FILES.get(ref.file)) files[ref.file] = FILES.get(ref.file);
+        const vis = snap.visual && (snap.visual.file || snap.visual.slides[0].file);
         const replace = S.lib.last && !S.lib.lastSent && S.lib.lastVisual === vis ? S.lib.last : null;
         const id = await WAAS.lib.add({ webp: res.webp, ogg: res.ogg, info: res.info, project: snap, files, replace });
         res.libId = id;
@@ -2098,7 +2360,7 @@
 
     // History: a snapshot is kept once things settle (not in the middle of a drag or while busy).
     const H = { stack: [], idx: -1, timer: 0, restoring: false, down: false };
-    const GROUPS = [["visual", "picture"], ["crop", "framing"], ["vtrim", "video trim"], ["fx", "effects"], ["audioMode", "sound source"],
+    const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["fx", "effects"], ["audioMode", "sound source"],
       ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"]];
     const whatChanged = (a, b) => {
       const g = GROUPS.find(([k]) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
@@ -2149,7 +2411,13 @@
       const busy = G.busy;
       const v = S.visual;
       picBtn.disabled = busy;
-      picBtn.textContent = v ? "Change picture" : "Choose photo, GIF or video";
+      picBtn.textContent = v ? (v.kind === "slides" ? "Choose other pictures" : "Change picture") : "Choose photo, GIF or video";
+      picTip.style.display = v ? "none" : "";
+      slideBox.style.display = v && v.kind === "slides" ? "" : "none";
+      toSlidesLink.style.display = v && v.kind === "image" ? "" : "none";
+      toSlidesLink.disabled = busy;
+      renderStrip();
+      if (v && v.kind === "slides") picInfo.textContent = `Slideshow · ${v.slides.length} photos`;
       framing.style.display = v ? "" : "none";
       fitBtn.classList.toggle("on", !!v && sameCrop(S.crop, FIT()));
       fillBtn.classList.toggle("on", !!v && sameCrop(S.crop, FILL()));
@@ -2185,6 +2453,17 @@
         fxReset.style.display = names.length ? "" : "none";
         const p0 = params();
         PV.L = p0.missing ? pictureLen() || 3 : stickerLength(p0);
+        if (v.kind === "slides") {
+          PV.cuts = p0.missing ? WAAS.slides.cuts(v.slides.length, PV.L) : p0.visual.cuts;
+          for (const x of transBtns) x.b.classList.toggle("on", S.slideOpts.trans === x.id);
+          for (const x of timingBtns) x.b.classList.toggle("on", S.slideOpts.timing === x.id);
+          const each = PV.L / v.slides.length;
+          slideNote.textContent = p0.missing
+            ? `The slideshow lasts as long as your sound: choose one below. Preview: ${fmtT(each)} per photo.`
+            : S.slideOpts.timing === "beat"
+              ? (soundPeaks() ? `Photos change on the strongest beats of your sound (about ${fmtT(each)} each).` : "Photos change evenly until the sound's waveform is ready.")
+              : `Each photo shows for ${fmtT(each)} (${fmtT(PV.L)} of sound, ${v.slides.length} photos).`;
+        }
         renderPreview();
       }
 
@@ -2216,12 +2495,12 @@
       if (showTrim) requestAnimationFrame(aTrim.drawWave);
       recBox.style.display = S.audioMode === "mic" ? "" : "none";
       audPick.disabled = busy;
-      fitWrap.style.display = v && v.kind !== "image" && S.audioMode !== "own" && S.afx.loop === "off" ? "" : "none";
+      fitWrap.style.display = v && !isStill(v.kind) && S.audioMode !== "own" && S.afx.loop === "off" ? "" : "none";
       fitSel.value = S.fit;
 
       const p = params();
       refreshSoundFx(p, showTrim, busy);
-      soundSummary.textContent = p.missing ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (p.visual.kind !== "image" && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
+      soundSummary.textContent = p.missing ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (!isStill(p.visual.kind) && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
 
       createSection.classList.toggle("off", !!p.missing && !S.result);
       missing.textContent = p.missing && v ? p.missing : "";
@@ -2295,6 +2574,7 @@
       if (!items.length) return;
       show();
       closeLibrary();
+      const pics = [];
       for (const it of items) {
         try {
           const r = await fetch(it.url);
@@ -2303,12 +2583,13 @@
           const file = new File([blob], it.name || "shared", { type: it.type || blob.type });
           log("info", "ui:shared", { type: file.type, bytes: file.size });
           if (isAudioFile(file) && !isVideoFile(file)) { S.audioMode = "file"; await setAudioFile(file, "file"); }
-          else if (!S.visual || !isAudioFile(file)) await setVisual(file);
+          else pics.push(file);
         } catch (e) {
           log("error", "ui:shared-error", e);
           picInfo.textContent = "Could not open the shared file: " + e.message;
         }
       }
+      if (pics.length) await pickFiles(pics);
       refresh();
     }
 

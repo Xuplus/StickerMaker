@@ -902,11 +902,13 @@
     const prog = onProgress || (() => {});
     const t0 = performance.now();
     const isImage = visual.kind === "image";
+    // A slideshow is photos too: it lasts as long as the sound.
+    const isSlides = visual.kind === "slides";
     // visual.dur is the length of the source clip; speed and direction change how long it shows.
     const fx = WAAS.fx.forKind(WAAS.fx.normalize(effects), visual.kind);
     const withFx = WAAS.fx.isActive(fx);
-    const vDur = isImage ? audio.dur : WAAS.fx.displayLen(visual.dur, fx);
-    const dur = isImage || fit !== "independiente" ? audio.dur : vDur; // duración del sticker
+    const vDur = isImage || isSlides ? audio.dur : WAAS.fx.displayLen(visual.dur, fx);
+    const dur = isImage || isSlides || fit !== "independiente" ? audio.dur : vDur; // duración del sticker
     const base = { file: visual.file, start: visual.start || 0, visual, audio, fit, dur, vDur, mode, fx };
     const fxLog = withFx ? WAAS.fx.summary(fx, visual.kind) : [];
 
@@ -924,7 +926,51 @@
 
     const captureFps = captureFpsFor(dur);
     let captureSide, display, dispDur;
-    if (isImage) {
+    if (isSlides) {
+      captureSide = SIDE;
+      const list = visual.slides || [];
+      const cutList = visual.cuts || WAAS.slides.cuts(list.length, dur);
+      const trans = visual.trans || "fade";
+      log("info", "analizar:parametros", { tipo: "slides", fotos: list.length, cortes: cutList, transicion: trans, duracionAudio: audio.dur, captureFps, efectos: fxLog });
+      // Each photo framed once as a square; transition frames are blends of two of them.
+      const squares = [];
+      for (let i = 0; i < list.length; i++) {
+        checkAbort(signal);
+        prog(`Reading photo ${i + 1} of ${list.length}…`, (0.6 * i) / list.length);
+        squares.push(await captureImage(list[i].file, SIDE, list[i].crop || "ajustar"));
+      }
+      const n = Math.max(1, Math.round(dur * captureFps));
+      const canvas = new OffscreenCanvas(SIDE, SIDE), ctx = canvas.getContext("2d");
+      const fpCanvas = new OffscreenCanvas(32, 32), fpCtx = fpCanvas.getContext("2d", { willReadFrequently: true });
+      const byKey = new Map();
+      display = new Array(n);
+      try {
+        for (let i = 0; i < n; i++) {
+          const t = (i + 0.5) / captureFps;
+          const st = WAAS.slides.at(t, cutList, trans, dur);
+          if (st.b < 0) { display[i] = squares[Math.min(st.a, squares.length - 1)]; continue; }
+          const key = WAAS.slides.keyAt(t, cutList, trans, dur, captureFps);
+          let f = byKey.get(key);
+          if (!f) {
+            checkAbort(signal);
+            WAAS.slides.draw(ctx, squares.map((q) => q.bmp), t, cutList, trans, dur, SIDE);
+            fpCtx.clearRect(0, 0, 32, 32);
+            fpCtx.drawImage(canvas, 0, 0, 32, 32);
+            f = { bmp: await createImageBitmap(canvas), fp: fpCtx.getImageData(0, 0, 32, 32).data };
+            byKey.set(key, f);
+          }
+          display[i] = f;
+          if (i % 8 === 0) prog("Making transitions…", 0.6 + (0.2 * i) / n);
+        }
+      } catch (e) {
+        for (const q of squares) q.bmp.close();
+        for (const f of byKey.values()) f.bmp.close();
+        throw e;
+      }
+      const used = new Set(display);
+      for (const q of squares) if (!used.has(q)) q.bmp.close();
+      dispDur = dur;
+    } else if (isImage) {
       // A photo with moving effects becomes an animation of the same picture.
       captureSide = SIDE;
       log("info", "analizar:parametros", { tipo: "imagen animada", archivo: visual.file.name, bytes: visual.file.size, duracionAudio: audio.dur, modo: mode, captureFps, efectos: fxLog });
