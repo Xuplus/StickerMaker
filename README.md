@@ -10,6 +10,21 @@ An Android app for making **WhatsApp stickers with sound** on your phone. Pick a
 2. Open the downloaded file. If Android asks, allow your browser to *install unknown apps*, then tap **Install**.
 3. Updates: from version 1.0.11 on, the app checks for a new version by itself (twice a day at most) and offers to install it, with a short *What's new*. You can also check from the panel's **⋮** menu or the long-press menu (**Check for updates**). For older versions, download the same link again and install over the old one. Your WhatsApp link and your stickers are kept.
 
+### Updates while the repository is private
+
+GitHub hides a private repository's releases from anyone who isn't signed in, and the app isn't signed in, so its update check gets *HTTP 404*. There are two ways to fix it:
+
+- **Make the repository public** (GitHub → *Settings* → *General* → *Danger zone* → *Change visibility*). Nothing else is needed: the app checks the public release.
+- **Or give the build a read-only token.** The app then asks GitHub with it.
+  1. GitHub → your picture → *Settings* → *Developer settings* → *Personal access tokens* → *Fine-grained tokens* → **Generate new token**.
+  2. Name it (for example *Audio Stickers updates*), pick an expiration, set *Repository access* to **Only select repositories** → *Xuplus/StickerMaker*.
+  3. Under *Permissions* → *Repository permissions*, set **Contents** to **Read-only** (GitHub adds *Metadata: Read-only* by itself). Nothing else.
+  4. Generate it and copy it.
+  5. In the repository: *Settings* → *Secrets and variables* → *Actions* → **New repository secret**, name **`UPDATE_TOKEN`**, paste the token.
+  6. Push anything, or run the *Build app* workflow by hand from the *Actions* tab. Install that build by hand once; from then on it updates itself.
+
+  Good to know: the token is built into the app, so anyone who has the APK could dig it out and use it to read the repository's code and releases (nothing else: it can't change anything). When it expires, make a new one, update the secret, and install the next build by hand.
+
 ## First run: link WhatsApp
 
 The app opens WhatsApp Web, which needs to be linked as one of your devices:
