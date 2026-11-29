@@ -16,6 +16,14 @@ android {
         targetSdk = 36
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
+        // Optional read-only GitHub token (CI secret UPDATE_TOKEN) so the update check works while the
+        // repository is private. Empty when not set: the check then works only for a public repository.
+        val updateToken = (System.getenv("UPDATE_TOKEN") ?: "").filter { it.isLetterOrDigit() || it == '_' }
+        buildConfigField("String", "UPDATE_TOKEN", "\"$updateToken\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {

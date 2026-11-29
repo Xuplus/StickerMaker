@@ -37,6 +37,40 @@ class Updater(
 
     data class Release(val build: Long, val name: String, val notes: String, val apkUrl: String, val size: Long)
 
+    private val token = BuildConfig.UPDATE_TOKEN
+
+    /** GET with the token when there is one. GitHub's file download redirects to another server that must
+     *  not get the token, so redirects are followed here, without it. */
+    private fun open(url: String, accept: String): HttpURLConnection {
+        var u = url
+        var auth = token.isNotEmpty()
+        repeat(5) {
+            val c = URL(u).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 30000
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("Accept", accept)
+            c.setRequestProperty("User-Agent", "AudioStickers/${installedName()} (Android)")
+            if (auth) c.setRequestProperty("Authorization", "Bearer $token")
+            val code = c.responseCode
+            if (code in 300..399) {
+                val next = c.getHeaderField("Location") ?: throw Exception("GitHub answered HTTP $code without a location")
+                val nu = URL(URL(u), next)
+                if (nu.host != URL(u).host) auth = false
+                u = nu.toString()
+                c.disconnect()
+                return@repeat
+            }
+            if (code == 404 && token.isEmpty())
+                throw Exception("GitHub answered HTTP 404. The app's GitHub repository is private, so the app can't see new versions by itself (see «Updates» in the README to fix it).")
+            if ((code == 401 || code == 403) && token.isNotEmpty())
+                throw Exception("GitHub refused the app's update token (HTTP $code): it may have expired.")
+            if (code !in 200..299) throw Exception("GitHub answered HTTP $code")
+            return c
+        }
+        throw Exception("Too many redirects")
+    }
+
     private val prefs get() = act.getSharedPreferences(MainActivity.PREFS, android.content.Context.MODE_PRIVATE)
     private var pendingInstall: File? = null
     private var busy = false
@@ -89,12 +123,7 @@ class Updater(
     }
 
     private fun fetchRelease(): Release {
-        val c = URL(RELEASE_API).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000
-        c.readTimeout = 20000
-        c.setRequestProperty("Accept", "application/vnd.github+json")
-        c.setRequestProperty("User-Agent", "AudioStickers/${installedName()} (Android)")
-        if (c.responseCode !in 200..299) throw Exception("GitHub answered HTTP ${c.responseCode}")
+        val c = open(RELEASE_API, "application/vnd.github+json")
         val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
         val name = j.optString("name")
         // «Audio Stickers 1.0.42» → build 42 (the CI run number, also the installed versionCode).
@@ -110,7 +139,7 @@ class Updater(
         // The notes end with install instructions after a «---» line: the dialog only shows what's new.
         val notes = j.optString("body").replace("\r", "").split("\n---").first().trim()
             .replace(Regex("""(?m)^\s*[-*] """), "• ").replace("**", "").replace("*", "")
-        return Release(build, name.removePrefix("Audio Stickers ").trim(), notes, apk.getString("browser_download_url"), apk.optLong("size"))
+        return Release(build, name.removePrefix("Audio Stickers ").trim(), notes, if (token.isNotEmpty()) apk.getString("url") else apk.getString("browser_download_url"), apk.optLong("size"))
     }
 
     private fun offer(r: Release) {
@@ -142,12 +171,8 @@ class Updater(
             val dir = File(act.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
             val out = File(dir, "AudioStickers-${r.build}.apk")
             val res = runCatching {
-                val c = URL(r.apkUrl).openConnection() as HttpURLConnection
-                c.connectTimeout = 15000
-                c.readTimeout = 30000
-                c.instanceFollowRedirects = true
-                c.setRequestProperty("User-Agent", "AudioStickers/${installedName()} (Android)")
-                if (c.responseCode !in 200..299) throw Exception("Download failed: HTTP ${c.responseCode}")
+                // With a token: the API's asset URL (the browser link needs a signed-in browser).
+                val c = open(r.apkUrl, "application/octet-stream")
                 val total = if (r.size > 0) r.size else c.contentLengthLong
                 var got = 0L
                 var lastPct = -1

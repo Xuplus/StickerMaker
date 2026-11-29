@@ -26,6 +26,8 @@ jobs:
         working-directory: android
         env:
           BUILD_NUMBER: ${{ github.run_number }}
+          # Optional: lets the app check for updates while the repository is private (see README).
+          UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
