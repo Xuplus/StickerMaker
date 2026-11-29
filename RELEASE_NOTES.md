@@ -1,7 +1,4 @@
-- **Undo / Redo** at the top of the panel, for every change.
-- **My stickers:** every sticker you create is kept, ready to send again or edit again exactly as you left it.
-- **Remix:** open a sticker someone sent in the chat (with its sound) and make your own version.
-- **Slideshow:** pick several photos at once. Choose the transition, and whether the photos change evenly or on the beat of the sound.
-- **Extra sounds:** put short sounds on top of the background sound at exact moments. Drag, nudge and set the volume of each one.
-- **Cut out:** remove a photo's background on the phone, then add a white outline and a shadow.
-- **Updates inside the app:** from now on the app tells you when there is a new version and installs it (also *Check for updates* in the menu).
+- **Parts:** make part of a photo move: a wobbling belly, a talking jaw, a waving arm, bulging eyes, a head that bobs to the beat. Tap what should move, pick a motion (Jiggle, Bounce, Swing, Pulse, Stretch, Shake, Wave) and when it moves (steady, on the beat, with the sound or on your extra sounds).
+- **Act it out:** while the preview plays, move a part with your finger; it repeats your movement in time with the sound.
+- **Brush:** paint more of the picture into a part, or keep something still.
+- **Updates:** the update check now explains why it fails while the app's GitHub repository is private, and can work with an update token (see the README).

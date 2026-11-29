@@ -299,7 +299,9 @@
     const out = new OffscreenCanvas(x1 - x0 + 1, y1 - y0 + 1);
     out.getContext("2d").drawImage(c, -x0, -y0);
     const png = await out.convertToBlob({ type: "image/png" });
-    return { file: new File([png], name, { type: "image/png", lastModified: Date.now() }), share: r3(share) };
+    // box: where the trimmed picture is in the one given (0..1), so things placed on it can follow.
+    const box = { x: x0 / w, y: y0 / hh, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / hh };
+    return { file: new File([png], name, { type: "image/png", lastModified: Date.now() }), share: r3(share), box, width: x1 - x0 + 1, height: y1 - y0 + 1 };
   }
 
   // Squared distance to the nearest set pixel, exact (Felzenszwalb & Huttenlocher), in place.
@@ -337,6 +339,17 @@
       edt1(f, w, v, z, d);
       for (let x = 0; x < w; x++) grid[row + x] = d[x];
     }
+  }
+
+  // Size of renderEdge's margins: where its result is, relative to the picture it starts from (0..1 units of it).
+  function edgeRect(bw, bh, outline, shadow) {
+    const o = OUTLINES.find((x) => x.id === outline) || OUTLINES[0];
+    if (o.k === 0 && !shadow) return { x: 0, y: 0, w: 1, h: 1 };
+    const k = Math.min(1, EDGE_MAX / Math.max(bw, bh));
+    const w = Math.max(1, Math.round(bw * k)), hh = Math.max(1, Math.round(bh * k)), L = Math.max(w, hh);
+    const r = Math.round(o.k * L);
+    const pad = r + (shadow ? Math.max(2, Math.round(0.03 * L)) + Math.max(1, Math.round(0.02 * L)) : 0) + 2;
+    return { x: -pad / w, y: -pad / hh, w: (w + 2 * pad) / w, h: (hh + 2 * pad) / hh };
   }
 
   // A new PNG: the picture with a white outline and/or a shadow around its shape.
@@ -390,6 +403,6 @@
     FILTERS, MOTIONS, SPEEDS, DIRS, DEFAULTS, MAX_TEXT,
     normalize, forKind, hasText, isAnimated, hasTime, isActive, needsEnvelope,
     displayLen, srcTime, at, stateKey, cssTransform, draw, drawCaption, loadFont, ready, summary,
-    OUTLINES, EDGE_DEFAULT, hasAlpha, trimToSubject, renderEdge,
+    OUTLINES, EDGE_DEFAULT, hasAlpha, trimToSubject, renderEdge, edgeRect,
   };
 })();

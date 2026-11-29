@@ -44,6 +44,14 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    **Effects** (tabs under the square; the square previews them live, ▶ plays the preview, *Reset effects* undoes everything):
    - **Crop:** *Mirror* and *Upside down*, as well as Fit / Fill.
    - **Cut out** (photos): **✂ Remove the background** keeps the person, pet or thing in front and makes the rest see-through, like a real sticker. It runs on the phone (Google's ML Kit through Google Play services); the photo is not uploaded. The first time, Play services downloads the tool (a few MB), and the tab shows the progress. Then choose a **White outline** (None, Thin or Thick) and a **Shadow**; both follow the shape. *Back to the original photo* undoes the cut-out. A picture that is already see-through (a PNG, a sticker) gets the outline and shadow straight away.
+   - **Parts** (photos): make *part* of a still picture move: a wobbling belly or bum, a talking jaw, a waving arm or tail, bulging eyes, a head that bobs to the beat. Up to 6 parts, each with its own motion. The rest of the picture bends smoothly around them, so nothing tears or leaves holes.
+     - **Tap what should move** in the square: an oval appears there. Drag it to move it, its white dots to size and turn it (or pinch). *＋ Add a part* adds another; the chips at the top pick which one you are editing.
+     - **Motion:** *Jiggle* (wobbles like jelly), *Bounce* (hops and squashes as it lands), *Swing* (turns around the yellow dot: put it on the shoulder, neck or base of the tail), *Pulse* (grows and shrinks), *Stretch* (gets longer from the yellow dot; *Shorter instead* squashes it: a jaw, a blink), *Shake* (trembles) and *Wave* (a wave runs along it: hair, a flag, noodle arms). Drag the **arrow** to set the direction and how far it moves.
+     - **When:** *Steady* (with a speed, rounded so the loop has no jump), *On the beat* (kicks on the hits of your sound), *With the sound* (follows its loudness: Stretch on a jaw makes it talk) or *On extra sounds* (kicks each time one of your extra sounds starts). *Opposite timing* makes a part move against another one: two cheeks, two eyes.
+     - **Amount** and **Soft edge**: how far it moves, and how gently the movement fades into the rest of the picture. If a part is asked to move so far that the picture would tear, it is held back, and the tab says so.
+     - **✋ Act it out:** while the preview plays, press the part and move your finger. The part copies your movement, in time with the sound, and repeats it in every loop. Press again to redo it.
+     - **🖌 Paint more / ⌫ Paint less:** brush to add more of the picture to the part (an arm sticking out of the oval) or to keep something still (a hand holding the belly). *Back to the plain oval* drops the painting.
+     - Parts stay on the same spot of the picture when you reframe it, cut it out or add an outline. *✓ Done* on the square (or Android's back) puts away *Add a part*, *Act it out* or the brush.
    - **Filters:** B&W, Noir, Old photo, Sad blue, Vivid, Deep fried, Invert, Rainbow (the colours cycle).
    - **Animate:**
      - one motion: Shake, Pulse to sound (the picture throbs with the sound's loud parts), Spin, Wobble, Bounce or Slow zoom;
@@ -89,7 +97,7 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - **Only save to «You» chat**
    - **Save files to Downloads** saves the `.webp` sticker and `.ogg` sound to `Downloads/AudioStickers`.
 
-**Undo / Redo** (the arrows at the top of the panel) go back and forward through your changes: picture, framing, effects, sound, trims, extra sounds, cut-out. A short message says what was undone.
+**Undo / Redo** (the arrows at the top of the panel) go back and forward through your changes: picture, framing, effects, sound, trims, extra sounds, cut-out, moving parts. A short message says what was undone.
 
 **My stickers** (the grid button at the top): every sticker you create is kept on the phone, newest first, with what it was made from.
 - Tap one to play it, send it again (to the open chat or to several chats), save its files, or **Edit again**: it opens in the panel exactly as you left it. Creating it again right after a change updates the same entry, unless it was already sent.
@@ -128,6 +136,7 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 | Android app: WhatsApp Web in a WebView presented as desktop Chrome; file picker, mic permission, share target, menu | `android/app/src/main/java/.../MainActivity.kt` |
 | Converter: video/GIF/image/slideshow + audio (and extra sounds mixed on top) → animated WebP (≤ 1 MB, WhatsApp EXIF with `sound-sha256`) + Ogg/Opus mono 48 kHz | `android/app/src/main/assets/waas/convert.js` |
 | Effects: filters, motions, fades, captions, speed and direction (shared by the live preview and the converter); outline and shadow for cut-outs | `android/app/src/main/assets/waas/effects.js` |
+| Moving parts: soft regions, motions and rhythms, and the warp that bends the picture (WebGL, with a plain fallback), shared by the preview and the converter | `android/app/src/main/assets/waas/parts.js` |
 | Slideshow timing and transitions (shared by the preview and the converter) | `android/app/src/main/assets/waas/slides.js` |
 | My stickers (IndexedDB: the stickers, their projects and source files) | `android/app/src/main/assets/waas/library.js` |
 | Background removal: ML Kit subject segmentation on the phone, called from the panel through the app | `MainActivity.kt` (`cutout`) |

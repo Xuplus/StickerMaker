@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
         // Behind the status bar: WhatsApp Web's background in each theme.
         const val BAR_LIGHT = 0xFFFFFFFF.toInt()
         const val BAR_DARK = 0xFF111B21.toInt()
-        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
+        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "parts.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
     }
 
     private lateinit var web: WebView

@@ -161,6 +161,8 @@
   .crop.active .zoom { opacity: 1; }
   .nowrap { flex-wrap: nowrap; }
   .crop .cap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .crop .phint { top: 10px; bottom: auto; }
+  .crop .pdone { position: absolute; right: 10px; bottom: 10px; padding: 8px 16px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
   .playfab { flex: none; width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-fg); font-size: 16px; padding: 0; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 12px -14px 0; padding: 2px 14px 4px; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
@@ -631,6 +633,14 @@
     S.afx = AFX.normalize({});
     S.stab = "trim";
     S.tab = "crop";
+    // Moving parts (photos), see parts.js. PT: what the Parts tab is doing on the square.
+    const PARTS = WAAS.parts;
+    S.parts = [];
+    const PT = { sel: -1, mode: null /* place | paint | erase | act */, ptrs: new Map(), drag: null, rec: null, recRaf: 0, planKey: "", plan: null,
+      srcKey: "", src: null, rd: null, overKey: "", brushAt: null, lastBrush: null, fullWarned: false };
+    const partsOn = () => !!(S.visual && S.visual.kind === "image");
+    const editingParts = () => partsOn() && S.tab === "parts";
+    const selPart = () => (partsOn() && PT.sel >= 0 ? S.parts[PT.sel] || null : null);
     const picInput = h("input", { type: "file", accept: "image/*,video/*", multiple: true, style: "display:none" });
     const addInput = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" });
     const picBtn = h("button", { class: "big", textContent: "Choose photo, GIF or video" });
@@ -638,6 +648,8 @@
     const picTip = h("div", { class: "muted", style: "margin-top:8px" }, "Tip: pick several photos at once to make a slideshow.");
     // Slideshow: the photos in order. Tap one to frame it; the square shows the one you are framing.
     const slideCanvas = h("canvas", { class: "slc", style: "display:none" });
+    // The photo with its moving parts, while the preview plays.
+    const warpCanvas = h("canvas", { class: "slc", style: "display:none" });
     const slideStrip = h("div", { class: "slstrip" });
     const slideLabel = h("span", { class: "muted grow" });
     const slideLeft = h("button", { class: "btn", title: "Move earlier", "aria-label": "Move earlier" }, "◀");
@@ -655,10 +667,14 @@
     const cropZoom = h("div", { class: "zoom" });
     const cropHint = h("div", { class: "hint" }, "Pinch to zoom · drag to move · double-tap: fit / fill");
     const capCanvas = h("canvas", { class: "cap" });
+    const partCanvas = h("canvas", { class: "cap", style: "display:none" });
+    const partHint = h("div", { class: "hint phint", style: "display:none" });
+    // Ends «Add a part», «Act it out» or the brush, right on the square (their buttons may be scrolled away).
+    const partDone = h("button", { class: "pdone", style: "display:none" }, "✓ Done");
     const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
-    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, capCanvas, cropGrid, cropZoom, cropHint);
+    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partDone);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
     const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
@@ -702,6 +718,7 @@
     const origLink = h("button", { class: "link", style: "margin-top:6px" }, "↺ Back to the original photo");
     const panes = {
       cut: h("div", { class: "pane" }, cutBtn, edgeBox, origLink, cutNote),
+      parts: h("div", { class: "pane" }), // filled in «moving parts» below
       slides: h("div", { class: "pane" },
         h("label", { class: "f", style: "margin-top:0" }, "Transition"), h("div", { class: "chips" }, transBtns.map((x) => x.b)),
         h("label", { class: "f", style: "margin-top:12px" }, "Change photo"), h("div", { class: "seg" }, timingBtns.map((x) => x.b)), slideNote),
@@ -719,7 +736,7 @@
         h("label", { class: "f", style: "margin-top:0" }, "Speed"), h("div", { class: "seg" }, speedBtns.map((x) => x.b)),
         h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, dirBtns.map((x) => x.b)), speedNote),
     };
-    const TABS = [["slides", "Slides"], ["trim", "Trim"], ["crop", "Crop"], ["cut", "Cut out"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
+    const TABS = [["slides", "Slides"], ["trim", "Trim"], ["crop", "Crop"], ["cut", "Cut out"], ["parts", "Parts"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
     const tabBtns = Object.fromEntries(TABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.tab = id; refresh(); if (id === "filters") drawTiles(); } })]));
     const fxSummary = h("span", { class: "muted grow" });
     const fxReset = h("button", { class: "link", textContent: "Reset effects" });
@@ -754,7 +771,7 @@
     const isStill = (kind) => kind === "image" || kind === "slides";
     // «Cut out» is for photos: to remove the background (in the app) or to outline a see-through picture.
     const cutOk = () => !!(S.visual && S.visual.kind === "image" && (canCut() || S.visual.alpha || S.visual.edge));
-    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides") && (id !== "cut" || cutOk()));
+    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides") && (id !== "cut" || cutOk()) && (id !== "parts" || kind === "image"));
     // Preview: «▶» plays the sticker as it will be: picture with its effects, looping, with the exact sound.
     // A GIF also plays on its own (silently) while the preview is off, at the chosen speed and direction.
     const PV = { raf: 0, playing: false, starting: false, tok: 0, t0: 0, L: 3, amb0: performance.now(), key: null, canPlay: false };
@@ -773,6 +790,7 @@
     }
     fxReset.addEventListener("click", () => {
       S.fx = FX.normalize({});
+      if (S.parts.length) { S.parts = []; PT.sel = -1; PT.mode = null; PT.overKey = ""; }
       topInput.value = botInput.value = "";
       drawCap(); renderPreview(); refresh();
     });
@@ -863,8 +881,11 @@
       // A playing slideshow is drawn whole on its canvas; paused, the square shows the photo being framed.
       const showSlides = S.visual.kind === "slides" && t != null && drawSlides(t);
       slideCanvas.style.display = showSlides ? "" : "none";
-      picImg.style.visibility = showSlides ? "hidden" : "";
-      const el = showSlides ? slideCanvas : picEl();
+      // A photo with moving parts plays bent by them (paused, the square shows the photo to frame and edit).
+      const showWarp = !showSlides && t != null && partsOn() && PARTS.active(S.parts) && drawWarp(t);
+      warpCanvas.style.display = showWarp ? "" : "none";
+      picImg.style.visibility = showSlides || showWarp ? "hidden" : "";
+      const el = showSlides ? slideCanvas : showWarp ? warpCanvas : picEl();
       const B = cropBox.clientWidth;
       el.style.transformOrigin = `${B / 2 - (parseFloat(el.style.left) || 0)}px ${B / 2 - (parseFloat(el.style.top) || 0)}px`;
       el.style.transform = FX.cssTransform(st, B);
@@ -874,7 +895,16 @@
       const playing = PV.playing || (S.visual.kind === "video" && !vTrim.media.paused);
       playFab.textContent = PV.starting ? "…" : playing ? "❚❚" : "▶";
       playFab.style.display = PV.canPlay || playing ? "" : "none";
-      cropHint.style.display = FX.hasText(S.fx) ? "none" : "";
+      cropHint.style.display = FX.hasText(S.fx) || editingParts() ? "none" : "";
+      drawParts();
+      partHints();
+    }
+    // What the square says while a Parts tool is in use, and its «Done».
+    function partHints() {
+      partHint.textContent = PT.rec ? "● Recording: move your finger, lift to stop" : PT.mode === "act" && editingParts() ? (PV.playing ? "Press the part and move it" : PV.starting ? "Starting the preview…" : "Press the part to play it") : PT.mode === "place" && editingParts() ? "Tap what should move"
+        : PT.mode === "paint" && editingParts() ? "Paint over more that should move" : PT.mode === "erase" && editingParts() ? "Paint over what should stay still" : "";
+      partHint.style.display = partHint.textContent ? "" : "none";
+      partDone.style.display = PT.mode && editingParts() ? "" : "none";
     }
     const wantsLoop = () => visible && S.visual && (PV.playing || (S.visual.kind === "gif" && S.gif) || (S.visual.kind === "video" && !vTrim.media.paused));
     function loop() {
@@ -1075,6 +1105,7 @@
     if (store.get("waas-crop-hint", 0)) cropHint.style.opacity = "0";
     cropBox.addEventListener("pointerdown", (ev) => {
       if (!S.visual || G.busy) return;
+      if (editingParts()) { partsDown(ev); return; }
       try { cropBox.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
       ptrs.set(ev.pointerId, localPt(ev));
       beginGesture();
@@ -1083,6 +1114,7 @@
       ev.preventDefault();
     });
     cropBox.addEventListener("pointermove", (ev) => {
+      if (PT.ptrs.has(ev.pointerId) || (editingParts() && (PT.mode === "paint" || PT.mode === "erase") && ev.pointerType === "mouse")) { partsMove(ev); return; }
       if (!ptrs.has(ev.pointerId) || !gest) return;
       ptrs.set(ev.pointerId, localPt(ev));
       const pts = [...ptrs.values()];
@@ -1095,6 +1127,7 @@
       softRefresh();
     });
     const endPtr = (ev) => {
+      if (PT.ptrs.has(ev.pointerId)) { partsUp(ev); return; }
       if (!ptrs.has(ev.pointerId)) return;
       ptrs.delete(ev.pointerId);
       if (ptrs.size) { beginGesture(); return; }
@@ -1115,6 +1148,7 @@
     cropBox.addEventListener("wheel", (ev) => {
       if (!S.visual || G.busy) return;
       ev.preventDefault();
+      if (editingParts()) { partsWheel(ev); return; }
       const p = localPt(ev);
       S.crop = transformTo(S.crop, p, p, S.crop.z * Math.exp(-ev.deltaY * 0.0015));
       hideHint();
@@ -1314,7 +1348,11 @@
       picImg.style.visibility = "";
       S.fx = FX.normalize({});
       topInput.value = botInput.value = "";
-      for (const el of [picImg, vTrim.media, gifCanvas, slideCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
+      for (const el of [picImg, vTrim.media, gifCanvas, slideCanvas, warpCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
+      warpCanvas.style.display = "none";
+      S.parts = [];
+      Object.assign(PT, { sel: -1, mode: null, drag: null, rec: null, srcKey: "", planKey: "", plan: null, overKey: "" });
+      PT.ptrs.clear();
       vTrim.clear();
     }
 
@@ -1387,14 +1425,51 @@
       if (!CUT.cache.has(key)) CUT.cache.set(key, FX.renderEdge(e.base, e.outline, e.shadow, e.base.name.replace(/\.[^.]+$/, "") + ".png"));
       try { return await CUT.cache.get(key); } catch (x) { CUT.cache.delete(key); throw x; }
     }
-    // Shows another version of the same photo, keeping effects and text.
+    // Where a version of the photo sits in the photo it was made from: { ref: that file, r: its rect there (0..1) }.
+    const UNIT = { x: 0, y: 0, w: 1, h: 1 };
+    function picRect(v) {
+      if (!v || v.kind !== "image") return null;
+      const e = v.edge;
+      if (!e) return { ref: v.file, r: UNIT };
+      if (!(e.bw > 0 && e.bh > 0)) return null;
+      const er = FX.edgeRect(e.bw, e.bh, e.outline, e.shadow);
+      if (!e.orig) return { ref: e.base, r: er };
+      if (!e.box) return null;
+      const b = e.box;
+      return { ref: e.orig, r: { x: b.x + er.x * b.w, y: b.y + er.y * b.h, w: er.w * b.w, h: er.h * b.h } };
+    }
+    // Moving parts stay on the same spot of the photo when its version changes (cut out, outline, back).
+    function remapParts(list, da, db, ra, rb) {
+      const ua = Math.min(1 / da.w, 1 / da.h), ub = Math.min(1 / db.w, 1 / db.h);
+      const ax = { W1: da.w * ua, H1: da.h * ua }, bx = { W1: db.w * ub, H1: db.h * ub };
+      const sx = (ra.w / rb.w) * (bx.W1 / ax.W1), sy = (ra.h / rb.h) * (bx.H1 / ax.H1), k = Math.sqrt(sx * sy);
+      const pt = (x, y) => {
+        const ix = 0.5 + (x - 0.5) / ax.W1, iy = 0.5 + (y - 0.5) / ax.H1;
+        const jx = (ra.x + ix * ra.w - rb.x) / rb.w, jy = (ra.y + iy * ra.h - rb.y) / rb.h;
+        return { x: 0.5 + (jx - 0.5) * bx.W1, y: 0.5 + (jy - 0.5) * bx.H1 };
+      };
+      return list.map((p) => {
+        const c = pt(p.x, p.y), v = pt(p.px, p.py);
+        return { ...p, x: c.x, y: c.y, px: v.x, py: v.y, rx: p.rx * k, ry: p.ry * k,
+          strokes: p.strokes.map((s) => ({ ...s, x: s.x * sx, y: s.y * sy, r: s.r * k })),
+          path: p.path ? p.path.map((q) => [q[0] * sx, q[1] * sy]) : null };
+      });
+    }
+    // Shows another version of the same photo, keeping effects, text and moving parts.
     async function swapStill(file, edge, frame) {
+      const was = S.parts.length ? { pr: picRect(S.visual), d: srcDims() } : null;
       const info = await WAAS.probeImage(file);
       stopAll();
       const u = URL.createObjectURL(file);
       S.urls.push(u);
       await new Promise((res) => { const done = () => { picImg.removeEventListener("load", done); picImg.removeEventListener("error", done); res(); }; picImg.addEventListener("load", done); picImg.addEventListener("error", done); picImg.src = u; });
       S.visual = { kind: "image", file, info, edge, alpha: !!edge || (await FX.hasAlpha(file)) };
+      if (was) {
+        const now = picRect(S.visual), d = srcDims();
+        if (was.pr && now && was.d && d && was.pr.ref === now.ref) S.parts = PARTS.normalize(remapParts(S.parts, was.d, d, was.pr.r, now.r));
+        PT.planKey = ""; PT.overKey = "";
+      }
+      PT.srcKey = "";
       picImg.style.display = "";
       if (frame) S.crop = frame === "fill" ? FILL() : FIT();
       picInfo.textContent = `${file.name} · ${info.width}×${info.height}`;
@@ -1403,7 +1478,7 @@
     async function setEdge(patch) {
       const v = S.visual;
       if (!v || v.kind !== "image" || G.busy) return;
-      const e = { ...(v.edge || { base: v.file, orig: null, outline: "none", shadow: false }), ...patch };
+      const e = { ...(v.edge || { base: v.file, orig: null, outline: "none", shadow: false, bw: v.info.width, bh: v.info.height }), ...patch };
       const plain = e.outline === "none" && !e.shadow && !e.orig;
       CUT.msg = "";
       await run("picture", async () => {
@@ -1446,7 +1521,7 @@
             const r = await fetch(ans.url);
             if (!r.ok) throw new Error("HTTP " + r.status);
             const cut = await FX.trimToSubject(await r.blob(), src.name.replace(/\.[^.]+$/, "") + " (cut out).png");
-            const e = { base: cut.file, orig: src, ...FX.EDGE_DEFAULT };
+            const e = { base: cut.file, orig: src, box: cut.box, bw: cut.width, bh: cut.height, ...FX.EDGE_DEFAULT };
             await swapStill(await edgeFile(e), e, "fit");
             ok = true;
             log("info", "ui:cutout", { share: cut.share, ms: Math.round(performance.now() - t0) });
@@ -1487,6 +1562,467 @@
           : isCut ? "Outline and shadow follow the shape. Pinch the square to frame it."
             : "This picture already has a see-through background: give it an outline or a shadow.");
       cutNote.classList.toggle("err", !!CUT.msg && !CUT.working);
+    });
+
+    // ---------------------------------------------------------------- moving parts (photos)
+    // S.parts: moving parts in fit units (see parts.js). While the Parts tab is open the square edits them:
+    // drag an oval to move it, its two white dots to size and turn it, the arrow for direction and amount,
+    // the yellow dot for the pivot; pinch to resize and turn. The preview plays the picture bent by the parts.
+    const pView = () => PARTS.view(S.crop, srcDims());
+    const HIT = 24; // px: how close a finger must be to a handle
+    // A part in square pixels, plus its handles.
+    function partGeo(p, B) {
+      const V = pView(), z = V.z, c = V.toSq(p.x, p.y), pv = V.toSq(p.px, p.py);
+      const cx = c.x * B, cy = c.y * B, rx = p.rx * z * B, ry = p.ry * z * B, R = Math.sqrt(rx * ry);
+      const ca = Math.cos(p.a), sa = Math.sin(p.a), m = PARTS.motionOf(p.motion);
+      const len = R * (0.5 + 1.5 * p.amt);
+      const tip = m.arrow ? { x: cx + Math.cos(p.dir) * len, y: cy + Math.sin(p.dir) * len } : null;
+      const pivot = m.pivot ? { x: pv.x * B, y: pv.y * B } : null;
+      // The height dot goes on whichever end (top or bottom) is further from the pivot and the arrow.
+      const ends = [{ x: cx + sa * ry, y: cy - ca * ry }, { x: cx - sa * ry, y: cy + ca * ry }];
+      const room = (q) => Math.min(...[tip, pivot].filter(Boolean).map((o) => dist(o, q)), 1e9);
+      const hdot = room(ends[1]) > room(ends[0]) + 1 ? ends[1] : ends[0];
+      return { cx, cy, rx, ry, R, a: p.a, m, wdot: { x: cx + ca * rx, y: cy + sa * rx }, hdot, tip, pivot };
+    }
+    const inOval = (g, pt, extra = 0) => {
+      const dx = pt.x - g.cx, dy = pt.y - g.cy, c = Math.cos(-g.a), s = Math.sin(-g.a);
+      const u = (dx * c - dy * s) / (g.rx + extra), v = (dx * s + dy * c) / (g.ry + extra);
+      return u * u + v * v <= 1;
+    };
+    function hitPart(pt) {
+      const B = cropBox.clientWidth, p = selPart();
+      if (p) {
+        const g = partGeo(p, B);
+        for (const [kind, q] of [["pivot", g.pivot], ["tip", g.tip], ["wdot", g.wdot], ["hdot", g.hdot]]) if (q && dist(pt, q) <= HIT) return { i: PT.sel, kind };
+        if (inOval(g, pt, 8)) return { i: PT.sel, kind: "move" };
+      }
+      for (let i = S.parts.length - 1; i >= 0; i--) if (i !== PT.sel && inOval(partGeo(S.parts[i], B), pt, 8)) return { i, kind: "move" };
+      return null;
+    }
+    // Pivot of a part whose pivot you haven't placed: the joint for Swing, the base for Stretch and Wave.
+    function fixPivot(p) {
+      if (p.pivotSet) return;
+      const m = p.motion;
+      if (m === "swing") { p.px = p.x + Math.sin(p.a) * p.ry; p.py = p.y - Math.cos(p.a) * p.ry; }
+      else if (m === "stretch" || m === "wave") {
+        const c = Math.cos(p.dir - p.a), s = Math.sin(p.dir - p.a), half = Math.sqrt((p.rx * c) ** 2 + (p.ry * s) ** 2);
+        p.px = p.x - Math.cos(p.dir) * half; p.py = p.y - Math.sin(p.dir) * half;
+      } else { p.px = p.x; p.py = p.y; }
+    }
+    // Sound input for the parts: the sticker's own rendered sound once ready (exact), else the raw waveform.
+    function partsInput(L) {
+      const exact = !!(SND.pcm && SND.env && SND.key === S.sndKey);
+      return { list: PARTS.toSquare(S.parts, S.crop, srcDims()), curve: exact ? SND.env : beatCurve(L), hits: S.layers.map((x) => x.at),
+        ck: exact ? "s" + SND.key : "p" + (soundPeaks() ? peakCache.key : "") };
+    }
+    function curPlan() {
+      const L = PV.L, inp = partsInput(L);
+      const key = JSON.stringify(inp.list) + "|" + L.toFixed(3) + "|" + inp.ck + "|" + inp.hits.join();
+      if (key !== PT.planKey) { PT.plan = PARTS.plan(inp.list, L, inp); PT.planKey = key; }
+      return PT.plan;
+    }
+    // The preview: the framed picture as a square, bent on the GPU into the warp canvas.
+    function drawWarp(t) {
+      const B = cropBox.clientWidth, d = srcDims();
+      if (!B || !d || !picImg.complete || !picImg.naturalWidth) return false;
+      const px = Math.min(720, Math.round(B * Math.min(2, window.devicePixelRatio || 1)));
+      const key = picImg.src + "|" + px + "|" + S.crop.z.toFixed(4) + "," + S.crop.cx.toFixed(4) + "," + S.crop.cy.toFixed(4);
+      if (PT.srcKey !== key) {
+        if (!PT.src || PT.src.width !== px) PT.src = new OffscreenCanvas(px, px);
+        const ctx = PT.src.getContext("2d"), k = Math.min(px / d.w, px / d.h) * S.crop.z, w = d.w * k, hh = d.h * k;
+        ctx.clearRect(0, 0, px, px);
+        ctx.drawImage(picImg, px / 2 - S.crop.cx * w, px / 2 - S.crop.cy * hh, w, hh);
+        PT.srcKey = key;
+      }
+      if (warpCanvas.width !== px) { warpCanvas.width = px; warpCanvas.height = px; }
+      if (!PT.rd) PT.rd = PARTS.renderer(warpCanvas);
+      try {
+        const P = curPlan();
+        PT.rd.draw(PT.src, PT.srcKey, P, PARTS.stateAt(P, t));
+      } catch (e) { log("warn", "ui:parts-draw", e); return false; }
+      return true;
+    }
+    // The ovals, arrow and pivot over the square (only while the Parts tab is open).
+    const wTint = new WeakMap();
+    function drawParts() {
+      const B = cropBox.clientWidth;
+      const on = editingParts() && B > 0;
+      const playing = PV.playing;
+      const key = on ? JSON.stringify(S.parts) + [PT.sel, PT.mode, playing, B, S.crop.z, S.crop.cx, S.crop.cy, PT.brushAt && PT.brushAt.x, PT.brushAt && PT.brushAt.y, !!PT.rec].join() : "off";
+      if (key === PT.overKey) return;
+      PT.overKey = key;
+      partCanvas.style.display = on ? "" : "none";
+      if (!on) return;
+      const k = Math.min(3, (window.devicePixelRatio || 1) * (parseFloat(host.style.zoom) || 1)), px = Math.round(B * k);
+      if (partCanvas.width !== px) { partCanvas.width = px; partCanvas.height = px; }
+      const ctx = partCanvas.getContext("2d");
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, px, px);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      const sq = PARTS.toSquare(S.parts, S.crop, srcDims());
+      const ring = (g, dash, wdt) => {
+        ctx.beginPath();
+        ctx.ellipse(g.cx, g.cy, Math.max(1, g.rx), Math.max(1, g.ry), g.a, 0, 2 * Math.PI);
+        ctx.setLineDash([]); ctx.lineWidth = wdt + 2; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.stroke();
+        ctx.setLineDash(dash); ctx.lineWidth = wdt; ctx.strokeStyle = "#fff"; ctx.stroke();
+        ctx.setLineDash([]);
+      };
+      const dot = (q, r, fill) => {
+        ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, 2 * Math.PI);
+        ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.stroke();
+      };
+      S.parts.forEach((p, i) => {
+        const g = partGeo(p, B), sel = i === PT.sel;
+        if (sel && !playing) {
+          // How much each spot moves with the part: the soft edge and the brush strokes show here.
+          const w = PARTS.weightMap(sq[i]);
+          let c = wTint.get(w);
+          if (!c) {
+            const n = PARTS.G;
+            c = new OffscreenCanvas(n, n);
+            const id = new ImageData(n, n);
+            for (let q = 0; q < n * n; q++) { id.data[q * 4] = 0; id.data[q * 4 + 1] = 200; id.data[q * 4 + 2] = 160; id.data[q * 4 + 3] = Math.round(w[q] * 0.42); }
+            c.getContext("2d").putImageData(id, 0, 0);
+            wTint.set(w, c);
+          }
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(c, 0, 0, B, B);
+        }
+        ring(g, sel ? [] : [5, 4], sel ? 2 : 1.5);
+        if (!sel) {
+          ctx.font = "600 12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          dot({ x: g.cx, y: g.cy }, 9, "rgba(0,0,0,.55)");
+          ctx.fillStyle = "#fff"; ctx.fillText(String(i + 1), g.cx, g.cy + 0.5);
+          return;
+        }
+        if (PT.mode === "paint" || PT.mode === "erase") return;
+        if (g.tip) {
+          const ang = Math.atan2(g.tip.y - g.cy, g.tip.x - g.cx);
+          for (const [wd, col] of [[5, "rgba(0,0,0,.45)"], [2.5, "#fff"]]) {
+            ctx.beginPath(); ctx.moveTo(g.cx, g.cy); ctx.lineTo(g.tip.x, g.tip.y);
+            ctx.lineWidth = wd; ctx.strokeStyle = col; ctx.lineCap = "round"; ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.moveTo(g.tip.x + Math.cos(ang) * 4, g.tip.y + Math.sin(ang) * 4);
+          ctx.lineTo(g.tip.x + Math.cos(ang + 2.5) * 13, g.tip.y + Math.sin(ang + 2.5) * 13);
+          ctx.lineTo(g.tip.x + Math.cos(ang - 2.5) * 13, g.tip.y + Math.sin(ang - 2.5) * 13);
+          ctx.closePath(); ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.stroke();
+        }
+        dot(g.wdot, 7, "#fff");
+        dot(g.hdot, 7, "#fff");
+        if (g.pivot) { dot(g.pivot, 8, "#ffc233"); dot(g.pivot, 2.5, "#000"); }
+      });
+      if ((PT.mode === "paint" || PT.mode === "erase") && PT.brushAt) {
+        const r = 0.05 * B;
+        ctx.beginPath(); ctx.arc(PT.brushAt.x, PT.brushAt.y, r, 0, 2 * Math.PI);
+        ctx.lineWidth = 2; ctx.strokeStyle = PT.mode === "paint" ? "#fff" : "#ff6b6b"; ctx.stroke();
+      }
+    }
+    function partsChanged() {
+      PT.overKey = "";
+      drawParts();
+      renderPreview();
+      kick();
+      softRefresh();
+    }
+    function addPartAt(pt) {
+      if (S.parts.length >= PARTS.MAX) { ptoast(`Up to ${PARTS.MAX} moving parts.`); PT.mode = null; refresh(); return; }
+      const B = cropBox.clientWidth, V = pView(), f = V.toFit(pt.x / B, pt.y / B);
+      const p = PARTS.make(f.x, f.y, 0.12 / V.z);
+      p.amt = 0.6;
+      S.parts.push(p);
+      PT.sel = S.parts.length - 1;
+      PT.mode = null;
+      log("info", "ui:part-add", { n: S.parts.length });
+      partsChanged();
+      refresh();
+      if (!PV.playing && !PV.starting) startPreview();
+    }
+    function setPart(patch, show) {
+      const p = selPart();
+      if (!p) return;
+      if ("motion" in patch && patch.motion !== p.motion && !p.dirSet) {
+        // A natural first direction: hop up, stretch down (a jaw), the rest sideways.
+        patch.dir = patch.motion === "bounce" ? -Math.PI / 2 : patch.motion === "stretch" ? Math.PI / 2 : 0;
+      }
+      Object.assign(p, patch);
+      fixPivot(p);
+      if ("motion" in patch || "when" in patch) log("info", "ui:part", { motion: p.motion, when: p.when });
+      partsChanged();
+      refresh();
+      if (show && !PV.playing && !PV.starting) startPreview();
+    }
+    // ---- gestures on the square
+    function partsDown(ev) {
+      const pt = localPt(ev);
+      try { cropBox.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      ev.preventDefault();
+      PT.ptrs.set(ev.pointerId, pt);
+      const p = selPart();
+      if (PT.ptrs.size === 2 && p && !PT.rec && (!PT.drag || PT.drag.kind === "move")) {
+        const [a, b] = [...PT.ptrs.values()];
+        PT.drag = { kind: "pinch", base: { ...p }, d0: Math.max(10, dist(a, b)), a0: Math.atan2(b.y - a.y, b.x - a.x), c0: centroid([a, b]) };
+        return;
+      }
+      if (PT.ptrs.size > 1) return;
+      if (PT.mode === "place" || !S.parts.length) { PT.drag = { kind: "place", start: pt }; return; }
+      if (PT.mode === "paint" || PT.mode === "erase") { if (p) { PT.drag = { kind: "brush" }; brushAt(pt); } return; }
+      if (PT.mode === "act") { startAct(pt); return; }
+      const hit = hitPart(pt);
+      if (!hit) { PT.drag = null; return; }
+      if (hit.i !== PT.sel) { PT.sel = hit.i; refresh(); }
+      PT.drag = { kind: hit.kind, start: pt, base: { ...S.parts[hit.i] } };
+      partsChanged();
+    }
+    function partsMove(ev) {
+      const pt = localPt(ev);
+      if (PT.ptrs.has(ev.pointerId)) PT.ptrs.set(ev.pointerId, pt);
+      const d = PT.ptrs.has(ev.pointerId) ? PT.drag : null, p = selPart();
+      if (PT.mode === "paint" || PT.mode === "erase") { PT.brushAt = pt; if (!d) drawParts(); }
+      if (!d || !p) return;
+      const B = cropBox.clientWidth, V = pView(), z = V.z;
+      if (d.kind === "brush") { brushAt(pt); return; }
+      if (d.kind === "act") { PT.rec.pt = pt; recSample(); return; }
+      if (d.kind === "place") return;
+      if (d.kind === "pinch") {
+        const pts = [...PT.ptrs.values()];
+        if (pts.length < 2) return;
+        const r = clamp(dist(pts[0], pts[1]) / d.d0, 0.2, 6), da = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) - d.a0, c = centroid(pts);
+        const mx = (c.x - d.c0.x) / B / z, my = (c.y - d.c0.y) / B / z;
+        Object.assign(p, { rx: clamp(d.base.rx * r, 0.02 / z, 1.5), ry: clamp(d.base.ry * r, 0.02 / z, 1.5), a: d.base.a + da, x: d.base.x + mx, y: d.base.y + my,
+          px: d.base.px + mx, py: d.base.py + my, strokes: d.base.strokes.map((s) => ({ ...s, x: s.x * r, y: s.y * r, r: s.r * r })) });
+        fixPivot(p);
+        partsChanged();
+        return;
+      }
+      const g = partGeo(d.base, B);
+      if (d.kind === "move") {
+        const mx = (pt.x - d.start.x) / B / z, my = (pt.y - d.start.y) / B / z;
+        Object.assign(p, { x: d.base.x + mx, y: d.base.y + my, px: d.base.px + mx, py: d.base.py + my });
+      } else if (d.kind === "wdot") {
+        const vx = pt.x - g.cx, vy = pt.y - g.cy;
+        Object.assign(p, { rx: Math.max(0.02 * B, Math.hypot(vx, vy)) / B / z, a: Math.atan2(vy, vx) });
+      } else if (d.kind === "hdot") {
+        p.ry = Math.max(0.02 * B, Math.hypot(pt.x - g.cx, pt.y - g.cy)) / B / z;
+      } else if (d.kind === "tip") {
+        const vx = pt.x - g.cx, vy = pt.y - g.cy, len = Math.hypot(vx, vy);
+        Object.assign(p, { dir: Math.atan2(vy, vx), amt: Math.round(clamp((len / g.R - 0.5) / 1.5, 0, 1) * 100) / 100, dirSet: true });
+      } else if (d.kind === "pivot") {
+        const f = V.toFit(pt.x / B, pt.y / B);
+        Object.assign(p, { px: f.x, py: f.y, pivotSet: true });
+      }
+      fixPivot(p);
+      partsChanged();
+    }
+    function partsUp(ev) {
+      PT.ptrs.delete(ev.pointerId);
+      const d = PT.drag;
+      if (d && d.kind === "act") { stopAct(); PT.drag = null; return; }
+      if (PT.ptrs.size) { if (d && d.kind === "pinch") PT.drag = null; return; }
+      PT.drag = null;
+      PT.lastBrush = null;
+      if (d && d.kind === "place" && ev.type === "pointerup") addPartAt(d.start);
+      refresh();
+    }
+    function partsWheel(ev) {
+      const p = selPart();
+      if (!p) return;
+      const r = Math.exp(-ev.deltaY * 0.0015), z = pView().z;
+      Object.assign(p, { rx: clamp(p.rx * r, 0.02 / z, 1.5), ry: clamp(p.ry * r, 0.02 / z, 1.5) });
+      fixPivot(p);
+      partsChanged();
+    }
+    // ---- brush: paint more of the picture into the part, or take some out
+    function brushAt(pt) {
+      const p = selPart();
+      if (!p) return;
+      PT.brushAt = pt;
+      const B = cropBox.clientWidth, V = pView(), f = V.toFit(pt.x / B, pt.y / B), r = 0.05 / V.z;
+      if (PT.lastBrush && Math.hypot(f.x - PT.lastBrush.x, f.y - PT.lastBrush.y) < 0.35 * r) { drawParts(); return; }
+      if (p.strokes.length >= 600) { if (!PT.fullWarned) { PT.fullWarned = true; ptoast("That's as much painting as a part can hold."); } return; }
+      PT.lastBrush = f;
+      p.strokes.push({ x: f.x - p.x, y: f.y - p.y, r, add: PT.mode === "paint" });
+      partsChanged();
+    }
+    // ---- act it out: while the preview plays, the part follows your finger, and that becomes its motion
+    function startAct(pt) {
+      const hit = hitPart(pt);
+      if (hit && hit.i !== PT.sel) PT.sel = hit.i;
+      const p = selPart();
+      if (!p) return;
+      if (!PV.playing) { if (!PV.starting) startPreview(); return; }
+      const N = Math.max(1, Math.ceil(PV.L * PARTS.PATH_FPS));
+      PT.rec = { start: pt, pt, buf: new Array(N).fill(null), last: -1, N, L: PV.L };
+      p.motion = "acted"; p.pathL = PV.L; p.path = Array.from({ length: N }, () => [0, 0]);
+      PT.drag = { kind: "act" };
+      recSample();
+      const tick = () => { if (!PT.rec) return; recSample(); PT.recRaf = requestAnimationFrame(tick); };
+      PT.recRaf = requestAnimationFrame(tick);
+      refresh();
+    }
+    function recSample() {
+      const R = PT.rec, p = selPart();
+      if (!R || !p || !PV.playing) return;
+      const B = cropBox.clientWidth, z = pView().z;
+      const v = [Math.round(((R.pt.x - R.start.x) / B / z) * 10000) / 10000, Math.round(((R.pt.y - R.start.y) / B / z) * 10000) / 10000];
+      const i = Math.min(R.N - 1, Math.floor((clock() % PV.L) * PARTS.PATH_FPS));
+      // Fill the frames since the last sample (the clock may have jumped a few).
+      if (R.last >= 0 && R.last !== i) for (let j = (R.last + 1) % R.N, n = 0; j !== i && n < R.N; j = (j + 1) % R.N, n++) R.buf[j] = v;
+      R.buf[i] = v;
+      R.last = i;
+      p.path[i] = v;
+      partsChanged();
+    }
+    function stopAct() {
+      const R = PT.rec, p = selPart();
+      cancelAnimationFrame(PT.recRaf);
+      PT.rec = null;
+      if (!R || !p) return;
+      // Frames you didn't act ease back to rest, so the loop has no jump.
+      const N = R.N, out = new Array(N), EASE = 8;
+      const known = R.buf.map((x) => !!x);
+      if (!known.some(Boolean)) { p.motion = "jiggle"; p.path = null; partsChanged(); refresh(); return; }
+      for (let i = 0; i < N; i++) {
+        if (known[i]) { out[i] = R.buf[i]; continue; }
+        let a = 1; while (a < N && !known[(i - a + N) % N]) a++;
+        let b = 1; while (b < N && !known[(i + b) % N]) b++;
+        const pa = R.buf[(i - a + N) % N], pb = R.buf[(i + b) % N];
+        const ka = Math.max(0, 1 - a / EASE), kb = Math.max(0, 1 - b / EASE);
+        const sa = 1 - (1 - ka) * (1 - ka), sb = 1 - (1 - kb) * (1 - kb);
+        out[i] = [Math.round((pa[0] * sa + pb[0] * sb) / Math.max(1, sa + sb > 1 ? sa + sb : 1) * 10000) / 10000,
+          Math.round((pa[1] * sa + pb[1] * sb) / Math.max(1, sa + sb > 1 ? sa + sb : 1) * 10000) / 10000];
+      }
+      p.path = out;
+      p.pathL = R.L;
+      p.motion = "acted";
+      log("info", "ui:part-acted", { frames: known.filter(Boolean).length, of: N });
+      partsChanged();
+      refresh();
+    }
+    // ---- the Parts tab
+    const partChips = h("div", { class: "chips" });
+    // Picks a tool for the square (or puts it away), and brings the square into view to use it.
+    function partTool(mode) {
+      PT.mode = PT.mode === mode ? null : mode;
+      PT.brushAt = null;
+      if (PT.mode === "act" && !PV.playing && !PV.starting) startPreview();
+      if (PT.mode) {
+        const r = cropBox.getBoundingClientRect(), vh = window.innerHeight || 0;
+        if (r.top < 40 || r.bottom > vh - 60) cropBox.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      refresh(); drawParts(); renderPreview();
+    }
+    partDone.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    partDone.addEventListener("click", (ev) => { ev.stopPropagation(); partTool(PT.mode); });
+    const addPartBtn = chipBtn("＋", "Add a part", () => partTool("place"));
+    const partIntro = h("div", { class: "muted", style: "margin-top:8px" });
+    const pMotionBtns = PARTS.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(m.icon, m.label, () => setPart({ motion: m.id }, true)) }));
+    const pMotionNote = h("div", { class: "muted", style: "margin-top:6px" });
+    const pWhenBtns = PARTS.WHENS.map((w) => ({ id: w.id, b: chipBtn(null, w.label, () => setPart({ when: w.id }, true)) }));
+    const pWhenNote = h("div", { class: "muted", style: "margin-top:6px" });
+    const pWhenBox = h("div", null, h("label", { class: "f", style: "margin-top:12px" }, "When"), h("div", { class: "chips" }, pWhenBtns.map((x) => x.b)), pWhenNote);
+    const slider = (min, max, step) => h("input", { type: "range", class: "range", min: String(min), max: String(max), step: String(step) });
+    const setSlider = (el, v) => { if (+el.value !== v) el.value = String(v); el.style.setProperty("--p", ((+el.value - +el.min) / (+el.max - +el.min)) * 100 + "%"); };
+    const pAmtIn = slider(0, 100, 5), pAmtVal = h("span", { class: "val" }), pCapNote = h("div", { class: "muted" });
+    const pAmtBox = h("div", null, h("label", { class: "f" }, "Amount: ", pAmtVal), pAmtIn, pCapNote);
+    const pSpeedIn = slider(PARTS.SPEED_MIN * 2, PARTS.SPEED_MAX * 2, 1), pSpeedVal = h("span", { class: "val" });
+    const pSpeedBox = h("div", null, h("label", { class: "f" }, "Speed: ", pSpeedVal), pSpeedIn);
+    const pSoftIn = slider(10, 100, 5), pSoftVal = h("span", { class: "val" });
+    const pOppBtn = chipBtn("⇄", "Opposite timing", () => setPart({ opp: !selPart().opp }));
+    const pSquashBtn = chipBtn("↧", "Shorter instead", () => setPart({ squash: !selPart().squash }));
+    const pActBtn = chipBtn("✋", "Act it out", () => partTool("act"));
+    const pPaintBtn = chipBtn("🖌", "Paint more", () => partTool("paint"));
+    const pEraseBtn = chipBtn("⌫", "Paint less", () => partTool("erase"));
+    const pToolNote = h("div", { class: "muted", style: "margin-top:6px" });
+    const pResetShape = h("button", { class: "link", onclick: () => setPart({ strokes: [] }) }, "↺ Back to the plain oval");
+    const pRemove = h("button", { class: "btn", onclick: () => {
+      if (PT.sel < 0) return;
+      S.parts.splice(PT.sel, 1);
+      PT.sel = Math.min(PT.sel, S.parts.length - 1);
+      PT.mode = null;
+      partsChanged(); refresh();
+      ptoast("Part removed. Undo brings it back.");
+    } }, "Remove this part");
+    pAmtIn.addEventListener("input", () => setPart({ amt: +pAmtIn.value / 100 }));
+    pSpeedIn.addEventListener("input", () => setPart({ speed: +pSpeedIn.value / 2 }));
+    pSoftIn.addEventListener("input", () => setPart({ soft: +pSoftIn.value / 100 }));
+    const partEdit = h("div", { style: "display:none" },
+      h("label", { class: "f", style: "margin-top:12px" }, "Motion"), h("div", { class: "chips" }, pMotionBtns.map((x) => x.b)), pMotionNote,
+      pWhenBox, pAmtBox, pSpeedBox,
+      h("label", { class: "f" }, "Soft edge: ", pSoftVal), pSoftIn,
+      h("div", { class: "chips", style: "margin-top:10px" }, pOppBtn, pSquashBtn),
+      h("label", { class: "f", style: "margin-top:14px" }, "Fine-tune"),
+      h("div", { class: "chips" }, pActBtn, pPaintBtn, pEraseBtn), pToolNote,
+      h("div", { class: "row" }, pResetShape, h("span", { class: "grow" }), pRemove));
+    panes.parts.append(partChips, partIntro, partEdit);
+    let chipKey = "";
+    refreshers.add(() => {
+      if (!partsOn()) { PT.mode = null; PT.sel = -1; drawParts(); partHints(); return; }
+      if (S.tab !== "parts" && PT.mode) PT.mode = null;
+      partHints();
+      if (PT.sel >= S.parts.length) PT.sel = S.parts.length - 1;
+      if (PT.sel < 0 && S.parts.length) PT.sel = 0;
+      const busy = G.busy, p = selPart();
+      const ck = S.parts.map((x) => x.motion).join() + "|" + PT.sel + "|" + busy + "|" + PT.mode;
+      if (ck !== chipKey) {
+        chipKey = ck;
+        partChips.replaceChildren(...S.parts.map((x, i) => h("button", { class: "chipb" + (i === PT.sel ? " on" : ""), disabled: busy, onclick: () => { PT.sel = i; PT.mode = null; refresh(); drawParts(); } },
+          `${i + 1} · ${PARTS.motionOf(x.motion).label}`)), addPartBtn);
+      }
+      addPartBtn.classList.toggle("on", PT.mode === "place");
+      addPartBtn.disabled = busy || S.parts.length >= PARTS.MAX;
+      partIntro.textContent = PT.mode === "place" ? "Now tap what should move, in the square."
+        : !S.parts.length ? "Make part of the picture move: a wobbling belly, a talking mouth, a waving arm, a head that bobs to the beat. Tap what should move, in the square."
+          : "Drag the oval to move it, its white dots to size and turn it, and the arrow for the direction and how far. Pinch to resize.";
+      partEdit.style.display = p ? "" : "none";
+      if (!p) { drawParts(); return; }
+      const m = PARTS.motionOf(p.motion), acted = p.motion === "acted";
+      for (const x of pMotionBtns) {
+        x.b.classList.toggle("on", p.motion === x.id);
+        x.b.style.display = x.id === "acted" && !p.path ? "none" : "";
+        x.b.disabled = busy;
+      }
+      pMotionNote.textContent = m.desc + (m.pivot ? " Drag the yellow dot to move the pivot." : "");
+      pWhenBox.style.display = acted ? "none" : "";
+      for (const x of pWhenBtns) {
+        x.b.classList.toggle("on", p.when === x.id);
+        x.b.style.display = x.id === "hits" && !S.layers.length && p.when !== "hits" ? "none" : "";
+        x.b.disabled = busy;
+      }
+      const hasSound = !!soundPeaks() || !!(SND.env && SND.key === S.sndKey);
+      pWhenNote.textContent = p.when === "beat" ? (hasSound ? "Kicks on the beats of your sound." : "Kicks twice a second until you choose a sound below.")
+        : p.when === "sound" ? (hasSound ? "Follows how loud your sound is. For a talking mouth: Stretch on the jaw, arrow down." : "Follows how loud your sound is, once you choose one below.")
+          : p.when === "hits" ? (S.layers.length ? "Kicks each time one of your extra sounds starts." : "Add extra sounds below (Sound → Extra sounds) to use this.")
+            : "Repeats evenly, rounded so the sticker loops without a jump.";
+      pAmtBox.style.display = acted ? "none" : "";
+      setSlider(pAmtIn, Math.round(p.amt * 100));
+      pAmtVal.textContent = Math.round(p.amt * 100) + "%";
+      let cap = 1;
+      try { const P = curPlan(); cap = P.parts[PT.sel] ? P.parts[PT.sel].cap : 1; } catch (e) { /* ignore */ }
+      pCapNote.textContent = p.amt > 0 && cap < 0.97 ? "Held back so the picture doesn't tear. A softer edge or a bigger part lets it move further." : "";
+      pCapNote.style.display = pCapNote.textContent ? "" : "none";
+      const speedUsed = !acted && (p.when === "steady" || p.motion === "shake" || p.motion === "wave");
+      pSpeedBox.style.display = speedUsed ? "" : "none";
+      setSlider(pSpeedIn, Math.round(p.speed * 2));
+      const L = PV.L || 3, n = Math.max(1, Math.round(p.speed * L));
+      pSpeedVal.textContent = p.motion === "shake" ? (p.speed <= 1 ? "slow" : p.speed >= 3 ? "fast" : "medium") : `${(n / L).toFixed(n / L >= 10 ? 0 : 1).replace(/\.0$/, "")} a second`;
+      setSlider(pSoftIn, Math.round(p.soft * 100));
+      pSoftVal.textContent = Math.round(p.soft * 100) + "%";
+      pOppBtn.style.display = acted ? "none" : "";
+      pOppBtn.classList.toggle("on", p.opp);
+      pSquashBtn.style.display = p.motion === "stretch" ? "" : "none";
+      pSquashBtn.classList.toggle("on", p.squash);
+      for (const [b, md] of [[pActBtn, "act"], [pPaintBtn, "paint"], [pEraseBtn, "erase"]]) { b.classList.toggle("on", PT.mode === md); b.disabled = busy; }
+      pToolNote.textContent = PT.mode === "act" ? (PT.rec ? "Recording… lift your finger to stop."
+        : acted ? "Done: it replays your movement. Press the part again to redo it, or tap ✓ Done."
+          : "While it plays, press the part and move your finger: the part does what you do. Lift to stop; press again to redo it.")
+        : PT.mode === "paint" ? "Paint over more of the picture that should move with this part."
+          : PT.mode === "erase" ? "Paint over what should stay still."
+            : acted ? "It replays your movement. Pick another motion to use that instead, or ✋ to act it again." : "";
+      pToolNote.style.display = pToolNote.textContent ? "" : "none";
+      pResetShape.style.display = p.strokes.length ? "" : "none";
+      for (const el of [pAmtIn, pSpeedIn, pSoftIn, pRemove, pResetShape]) el.disabled = busy;
+      drawParts();
     });
 
     // ---------------------------------------------------------------- 2. sound
@@ -2164,7 +2700,7 @@
       placeFileUi(ok && !own);
       sfxBox.style.display = ok ? "" : "none";
       S.sndKey = sndKeyOf(p);
-      PV.canPlay = !!S.visual && (kind !== "image" || FX.isAnimated(fxNow()) || !!S.sndKey);
+      PV.canPlay = !!S.visual && (kind !== "image" || FX.isAnimated(fxNow()) || !!S.sndKey || PARTS.active(S.parts));
       if (S.sndKey && !busy && visible) prefetchSound();
       if (!ok) return;
       const a = p.audio.afx, pl = p.audio.plan, fx = fxNow(), picture = p.visual.disp;
@@ -2300,7 +2836,8 @@
       return JSON.stringify([p.visual.kind, fileId(p.visual.file), +p.visual.start.toFixed(3), +p.visual.dur.toFixed(3),
         fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), +p.audio.dur.toFixed(3), p.audio.afx, +p.audio.plan.rate.toFixed(5), p.fit,
         +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects,
-        p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3)]), p.visual.trans, p.visual.cuts] : null, layKey(p.audio)]);
+        p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3)]), p.visual.trans, p.visual.cuts] : null, layKey(p.audio),
+        p.visual.kind === "image" && PARTS.active(S.parts) ? S.parts : null]);
     }
     function stickerLength(p) {
       if (isStill(p.visual.kind) || p.fit !== "independiente") return p.audio.dur;
@@ -2367,7 +2904,9 @@
       try {
         const res = await run("create", async (signal) => {
           setStatus("Reading frames…", 0.01);
-          const an = await WAAS.analyze({ ...p, mode: { ...S.crop }, captureMethod: accurateChk.checked ? "saltos" : "reproduccion", signal, onProgress: (txt, f) => setStatus(txt, 0.02 + f * 0.48) });
+          // Moving parts follow the sticker's own sound, so render it first (it is cached for the sticker anyway).
+          const parts = p.visual.kind === "image" && PARTS.active(S.parts) ? (await sound(), partsInput(stickerLength(p))) : null;
+          const an = await WAAS.analyze({ ...p, parts, mode: { ...S.crop }, captureMethod: accurateChk.checked ? "saltos" : "reproduccion", signal, onProgress: (txt, f) => setStatus(txt, 0.02 + f * 0.48) });
           try {
             if (!an.auto) throw new Error("This clip does not fit WhatsApp's 1 MB limit even at the lowest quality. Make it shorter.");
             return await WAAS.create(an, {
@@ -2920,7 +3459,8 @@
         v: 1,
         visual: !v ? null : v.kind === "slides"
           ? { kind: "slides", sel: v.sel, slides: slideList().map((x) => ({ file: fid(x.file), crop: { z: r3(x.crop.z), cx: r3(x.crop.cx), cy: r3(x.crop.cy) } })) }
-          : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow } : null },
+          : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow, box: v.edge.box || null, bw: v.edge.bw || 0, bh: v.edge.bh || 0 } : null },
+        parts: v && v.kind === "image" && S.parts.length ? JSON.parse(JSON.stringify(S.parts)) : null,
         slides: v && v.kind === "slides" ? { ...S.slideOpts } : null,
         crop: v ? { z: r3(S.crop.z), cx: r3(S.crop.cx), cy: r3(S.crop.cy) } : null,
         vtrim: v && v.kind === "video" && vTrim.loaded ? [r3(vTrim.start), r3(vTrim.end)] : null,
@@ -2962,7 +3502,7 @@
           else if (!S.visual || S.visual.kind === "slides" || fid(S.visual.file) !== sv.file) await setVisual(vf, { own: true });
           if (S.visual && S.visual.kind === "image") {
             const se = sv.edge, base = se && FILES.get(se.base);
-            S.visual.edge = base ? { base, orig: (se.orig && FILES.get(se.orig)) || null, outline: se.outline, shadow: !!se.shadow } : null;
+            S.visual.edge = base ? { base, orig: (se.orig && FILES.get(se.orig)) || null, outline: se.outline, shadow: !!se.shadow, box: se.box || null, bw: se.bw || 0, bh: se.bh || 0 } : null;
             if (S.visual.edge) S.visual.alpha = true;
           }
         }
@@ -2972,6 +3512,9 @@
           topInput.value = S.fx.top || "";
           botInput.value = S.fx.bottom || "";
           if (snap.crop && S.visual.kind !== "slides") S.crop = { ...snap.crop };
+          S.parts = S.visual.kind === "image" ? PARTS.normalize(snap.parts || []) : [];
+          if (PT.sel >= S.parts.length) PT.sel = S.parts.length - 1;
+          PT.mode = null; PT.drag = null; PT.rec = null; PT.ptrs.clear(); PT.overKey = ""; PT.srcKey = "";
         }
         const af = snap.audio ? FILES.get(snap.audio.file) : null;
         if (!af) { if (S.audioFile) await setAudioFile(null); }
@@ -3017,7 +3560,7 @@
 
     // History: a snapshot is kept once things settle (not in the middle of a drag or while busy).
     const H = { stack: [], idx: -1, timer: 0, restoring: false, down: false };
-    const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["fx", "effects"], ["audioMode", "sound source"],
+    const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["parts", "moving parts"], ["fx", "effects"], ["audioMode", "sound source"],
       ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"], ["layers", "extra sounds"], ["bgVol", "background volume"]];
     const whatChanged = (a, b) => {
       const ea = a.visual && a.visual.edge, eb = b.visual && b.visual.edge;
@@ -3089,7 +3632,7 @@
         const avail = tabsFor(v.kind);
         if (!avail.includes(S.tab)) S.tab = avail[0];
         const has = { crop: fx.mirror || fx.flipV, filters: fx.filter !== "none", animate: fx.motion !== "none" || fx.fadeIn || fx.fadeOut || fx.fadeBW, text: FX.hasText(fx), speed: FX.hasTime(fx),
-          cut: !!(v.edge && (v.edge.orig || v.edge.outline !== "none" || v.edge.shadow)) };
+          cut: !!(v.edge && (v.edge.orig || v.edge.outline !== "none" || v.edge.shadow)), parts: v.kind === "image" && PARTS.active(S.parts) };
         for (const [id, b] of Object.entries(tabBtns)) {
           b.style.display = avail.includes(id) ? "" : "none";
           b.classList.toggle("on", S.tab === id);
@@ -3111,10 +3654,10 @@
           S.audioMode === "own" && FX.hasTime(fx) ? "The video's own sound follows" + (fx.speed === 1 ? "" : S.afx.keepPitch ? " (same voice pitch)" : ": faster sounds higher, slower sounds deeper") + (fx.dir !== "normal" ? ", and it plays backwards too." : ".") : "",
           fx.dir !== "normal" && v.kind === "video" ? "Reverse and boomerang show in the created sticker (the video preview plays forwards)." : "",
         ].filter(Boolean).join(" ");
-        const names = FX.summary(fx, v.kind);
+        const names = [...(v.kind === "image" ? PARTS.summary(S.parts) : []), ...FX.summary(fx, v.kind)];
         const edgeNames = v.edge ? [v.edge.orig ? "Cut out" : "", v.edge.outline !== "none" ? "Outline" : "", v.edge.shadow ? "Shadow" : ""].filter(Boolean) : [];
         fxSummary.textContent = names.length || edgeNames.length ? [...edgeNames, ...names].join(" · ")
-          : `No effects yet: try ${v.kind === "image" && cutOk() ? "Cut out, " : ""}Filters, Animate or Text below.`;
+          : `No effects yet: try ${v.kind === "image" ? (cutOk() ? "Cut out, Parts, " : "Parts, ") : ""}Filters, Animate or Text below.`;
         fxReset.style.display = names.length ? "" : "none";
         const p0 = params();
         PV.L = p0.missing ? pictureLen() || 3 : stickerLength(p0);
@@ -3269,6 +3812,7 @@
       back: () => {
         if (!visible) return false;
         if (menu.style.display !== "none") closeMenu();
+        else if (PT.mode && editingParts() && !LIB.open) { PT.mode = null; refresh(); drawParts(); renderPreview(); }
         else if (LIB.detail) renderGrid();
         else if (LIB.open) closeLibrary();
         else hide();
@@ -3289,6 +3833,7 @@
       _lay: LAY,
       _snd: SND,
       _audio: AU,
+      _parts: { PT, plan: () => curPlan(), input: (L) => partsInput(L), set: (patch) => setPart(patch), addAt: (x, y) => addPartAt({ x, y }), draw: () => drawParts(), geo: (i) => partGeo(S.parts[i], cropBox.clientWidth) },
     };
     refresh();
     log("info", "ui:mounted", { scale: host.style.zoom });

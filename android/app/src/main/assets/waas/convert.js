@@ -443,10 +443,12 @@
 
   // A frame is either a captured picture { bmp, fp } or an effect frame { src, st, key, fx } that is
   // drawn on demand from its source picture (so effects never multiply the memory used).
+  // A moving-parts frame { wsrc, plan, ws, key } is the picture { bmp, fp } bent by the parts at one moment.
+  const pictureOf = (x, side) => (x.wsrc ? WAAS.parts.render(x.wsrc.bmp, x.plan, x.ws, side) : x.bmp);
   function drawSticker(ctx, f, side) {
-    if (f.src) { WAAS.fx.draw(ctx, f.src.bmp, f.st, side, f.fx); return; }
+    if (f.src) { WAAS.fx.draw(ctx, pictureOf(f.src, side), f.st, side, f.fx); return; }
     ctx.clearRect(0, 0, side, side);
-    ctx.drawImage(f.bmp, 0, 0, side, side);
+    ctx.drawImage(pictureOf(f, side), 0, 0, side, side);
   }
   // Whether two frames look the same (repeated frames are merged and cost almost nothing).
   function sameFrame(a, b) {
@@ -454,7 +456,8 @@
     if (a.key || b.key) return !!a.key && a.key === b.key;
     return sameBytes(a.fp, b.fp);
   }
-  const bitmapOf = (f) => (f.src ? f.src.bmp : f.bmp);
+  const baseOf = (x) => (x.wsrc ? x.wsrc.bmp : x.bmp);
+  const bitmapOf = (f) => baseOf(f.src || f);
 
   // Codifica un cuadro como WebP estático y devuelve los sub-chunks de imagen (ALPH + VP8 / VP8L).
   async function encodeStaticFrame(frame, quality, canvas, ctx) {
@@ -912,12 +915,25 @@
     let nextId = 0, prev = null;
     return frames.map((b, i) => {
       let id = ids.get(b);
-      if (id == null) { id = prev && sameBytes(b.fp, prev.fp) ? ids.get(prev) : nextId++; ids.set(b, id); }
+      if (id == null) { id = prev && !b.key && !prev.key && sameBytes(b.fp, prev.fp) ? ids.get(prev) : nextId++; ids.set(b, id); }
       prev = b;
       const st = WAAS.fx.at(fx, (i + 0.5) / fps, dur, env ? env[i] : null);
       const key = id + "|" + WAAS.fx.stateKey(st);
       let f = cache.get(key);
       if (!f) { f = { src: b, st, key, fx }; cache.set(key, f); }
+      return f;
+    });
+  }
+
+  // Moving parts: every frame is the picture bent at that moment. Equal moments share one frame.
+  function applyParts(frames, parts, dur, fps) {
+    const P = WAAS.parts.plan(parts.list, dur, { curve: parts.curve, hits: parts.hits });
+    const cache = new Map();
+    return frames.map((b, i) => {
+      const ws = WAAS.parts.stateAt(P, (i + 0.5) / fps);
+      const key = "w" + ws.key;
+      let f = cache.get(key);
+      if (!f) { f = { wsrc: b, plan: P, ws, key }; cache.set(key, f); }
       return f;
     });
   }
@@ -935,7 +951,8 @@
   //   "independiente" cada uno conserva su duración (WhatsApp no exige que coincidan).
   // Si la animación es más larga que el audio, con "repetir"/"congelar" se corta al largo del audio.
   // Una imagen fija siempre dura lo que el audio.
-  async function analyze({ file, start = 0, duration, mode = "ajustar", visual, audio, fit = "repetir", effects = null, captureMethod = "saltos", onProgress, signal }) {
+  // parts (photos only): { list: moving parts in sticker-square units (WAAS.parts.toSquare), curve, hits }.
+  async function analyze({ file, start = 0, duration, mode = "ajustar", visual, audio, fit = "repetir", effects = null, parts = null, captureMethod = "saltos", onProgress, signal }) {
     if (!visual) visual = { kind: "video", file, start, dur: duration };
     if (!audio) audio = { file: visual.file, start: visual.start, dur: visual.dur };
     const prog = onProgress || (() => {});
@@ -950,8 +967,10 @@
     const dur = isImage || isSlides || fit !== "independiente" ? audio.dur : vDur; // duración del sticker
     const base = { file: visual.file, start: visual.start || 0, visual, audio, fit, dur, vDur, mode, fx };
     const fxLog = withFx ? WAAS.fx.summary(fx, visual.kind) : [];
+    const withParts = isImage && !!parts && WAAS.parts.active(parts.list);
+    if (withParts) fxLog.push(...WAAS.parts.summary(parts.list));
 
-    if (isImage && !WAAS.fx.isAnimated(fx)) {
+    if (isImage && !WAAS.fx.isAnimated(fx) && !withParts) {
       // Un solo cuadro que dura todo el audio: no hay combinaciones de fps que elegir.
       log("info", "analizar:parametros", { tipo: "imagen", archivo: visual.file.name, bytes: visual.file.size, duracionAudio: audio.dur, modo: mode, efectos: fxLog });
       prog("Reading image…", 0.3);
@@ -1043,6 +1062,10 @@
     }
     let frames = fitTimeline(display, dispDur, dur, captureFps, fit);
     try {
+      if (withParts) {
+        prog("Moving the parts…", 0.75);
+        frames = applyParts(frames, parts, dur, captureFps);
+      }
       if (withFx) {
         prog("Applying effects…", 0.8);
         frames = await applyEffects(frames, fx, dur, captureFps, audio, signal);
@@ -1092,7 +1115,8 @@
       }
       const pick = (st) => cells.filter((c) => c.estado === st).sort((x, y) => y.score - x.score)[0];
       const auto = pick("ok") || pick("baja") || null;
-      const an = { ...base, frames, captureFps, captureSide, sampleBytes, distinct, cells, auto, animated: true, ms: Math.round(performance.now() - t0) };
+      const an = { ...base, frames, captureFps, captureSide, sampleBytes, distinct, cells, auto, animated: true, ms: Math.round(performance.now() - t0),
+        partsLog: withParts ? WAAS.parts.summary(parts.list) : [] };
       log("info", "analizar:resultado", {
         ms: an.ms, captureFps, captureSide, distintos: distinct, muestra: M,
         auto: auto && { side: auto.side, fps: auto.fps, est: auto.est, estado: auto.estado },
@@ -1149,7 +1173,7 @@
     const info = {
       tipo: an.visual.kind, ajuste: an.fit,
       duracion: dur, duracionAudio: A.dur, segundosAudio: Math.max(1, Math.round(A.dur)),
-      fps: an.animated ? w.fps : null, efectos: an.fx ? WAAS.fx.summary(an.fx, an.visual.kind) : [],
+      fps: an.animated ? w.fps : null, efectos: [...(an.partsLog || []), ...(an.fx ? WAAS.fx.summary(an.fx, an.visual.kind) : [])],
       efectosSonido: WAAS.afx.summary(WAAS.afx.normalize(A.afx), !!A.tfx, A.plan), calidad: w.q, lado: w.side, cuadros: w.frames, isAnimated: !still,
       compensacionMs: syncMs, webpBytes: w.bytes.length, estimado: cell && cell.est,
       oggBytes: ogg.length, audioKbps: Math.round(bitrate / 1000), soundSha256: soundSha, paquete: exifMeta["sticker-pack-name"] || "", autor: exifMeta["sticker-pack-publisher"] || "",

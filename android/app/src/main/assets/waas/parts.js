@@ -1,0 +1,560 @@
+// Moving parts of a still picture: a wobbling belly, a talking jaw, a waving arm, a head that bobs.
+// Each part is a soft region (an oval, refined with a brush) with a motion and a rhythm. The picture
+// is bent smoothly around the parts (a warp, drawn on the GPU when it can), so nothing tears.
+// The panel's preview and the converter both use this module: what the square shows is the sticker.
+//
+// Coordinates: a part is stored in "fit" units, the square of the picture framed with «Fit» (0..1).
+// That keeps parts on the same spot of the picture when the framing changes. view() converts to the
+// sticker square of the current framing, which is where the motion and the warp work.
+(() => {
+  const WAAS = (window.WAAS = window.WAAS || {});
+  if (WAAS.parts) return;
+  const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
+
+  const MAX = 6;
+  // arrow: the direction (and size) is set with an arrow; pivot: it moves around a dot you place.
+  const MOTIONS = [
+    { id: "jiggle", label: "Jiggle", icon: "〰", arrow: true, desc: "Wobbles back and forth like jelly, along the arrow." },
+    { id: "bounce", label: "Bounce", icon: "⤒", arrow: true, desc: "Hops along the arrow and squashes a little when it lands." },
+    { id: "swing", label: "Swing", icon: "↶", pivot: true, desc: "Turns around the dot: put the dot on the joint (shoulder, neck, base of the tail)." },
+    { id: "pulse", label: "Pulse", icon: "◉", desc: "Grows and shrinks: bulging eyes, breathing, puffed cheeks." },
+    { id: "stretch", label: "Stretch", icon: "↕", arrow: true, pivot: true, desc: "Gets longer along the arrow, from the dot. «Shorter» squashes it instead: a jaw, a blink, a long neck." },
+    { id: "shake", label: "Shake", icon: "≋", desc: "Trembles: rage, cold, fear." },
+    { id: "wave", label: "Wave", icon: "≈", arrow: true, pivot: true, desc: "A wave runs from the dot along the arrow: hair, a flag, a tail, noodle arms." },
+    { id: "acted", label: "Acted", icon: "✋", hidden: true, desc: "Moves the way you moved it with your finger." },
+  ];
+  const WHENS = [
+    { id: "steady", label: "Steady" },
+    { id: "beat", label: "On the beat" },
+    { id: "sound", label: "With the sound" },
+    { id: "hits", label: "On extra sounds" },
+  ];
+  const SPEED_MIN = 0.5, SPEED_MAX = 4;
+  const PATH_FPS = 30;
+  const G = 128; // weight map resolution
+  const CURVE_FPS = 30;
+
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const clamp01 = (x) => clamp(x, 0, 1);
+  const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+  const r4 = (x) => Math.round(x * 10000) / 10000;
+  const num = (v, d, a, b) => (Number.isFinite(+v) ? clamp(+v, a, b) : d);
+  const motionOf = (id) => MOTIONS.find((m) => m.id === id) || MOTIONS[0];
+
+  // A new part at (x, y) of the fit square, sized `size` there (radius).
+  function make(x, y, size) {
+    return { x, y, rx: size, ry: size, a: 0, soft: 0.6, motion: "jiggle", when: "steady", speed: 1, amt: 0.5, dir: 0,
+      px: x, py: y, pivotSet: false, dirSet: false, opp: false, squash: false, strokes: [], path: null, pathL: 0 };
+  }
+  function normalizePart(p) {
+    const o = make(num(p && p.x, 0.5, -1, 2), num(p && p.y, 0.5, -1, 2), 0.1);
+    if (!p) return o;
+    o.rx = num(p.rx, 0.1, 0.01, 2); o.ry = num(p.ry, 0.1, 0.01, 2);
+    o.a = num(p.a, 0, -20, 20);
+    o.soft = num(p.soft, 0.6, 0.1, 1);
+    o.motion = MOTIONS.some((m) => m.id === p.motion) ? p.motion : "jiggle";
+    if (o.motion === "acted" && !(Array.isArray(p.path) && p.path.length)) o.motion = "jiggle";
+    o.when = WHENS.some((w) => w.id === p.when) ? p.when : "steady";
+    o.speed = num(p.speed, 1, SPEED_MIN, SPEED_MAX);
+    o.amt = num(p.amt, 0.5, 0, 1);
+    o.dir = num(p.dir, 0, -20, 20);
+    o.px = num(p.px, o.x, -1, 2); o.py = num(p.py, o.y, -1, 2);
+    o.pivotSet = !!p.pivotSet; o.dirSet = !!p.dirSet; o.opp = !!p.opp; o.squash = !!p.squash;
+    o.strokes = Array.isArray(p.strokes) ? p.strokes.slice(0, 600).map((s) => ({ x: num(s.x, 0, -2, 2), y: num(s.y, 0, -2, 2), r: num(s.r, 0.05, 0.005, 1), add: !!s.add })) : [];
+    o.path = Array.isArray(p.path) && p.path.length ? p.path.slice(0, 30 * 60).map((q) => [num(q && q[0], 0, -2, 2), num(q && q[1], 0, -2, 2)]) : null;
+    o.pathL = o.path ? num(p.pathL, o.path.length / PATH_FPS, 0.1, 60) : 0;
+    return o;
+  }
+  const normalize = (list) => (Array.isArray(list) ? list.slice(0, MAX).map(normalizePart) : []);
+  const active = (list) => Array.isArray(list) && list.some((p) => p.amt > 0.001 || p.motion === "acted");
+  const summary = (list) => (active(list) ? [list.length === 1 ? "1 moving part" : list.length + " moving parts"] : []);
+
+  // ------------------------------------------------------------------ framing
+  // The sticker square of a framing { z, cx, cy } (see the panel's crop) is the fit square zoomed by z
+  // around the picture point at its centre, so points, sizes and angles convert simply.
+  function view(crop, dims) {
+    const z = crop && crop.z > 0 ? crop.z : 1;
+    let W1 = 1, H1 = 1;
+    if (dims && dims.w > 0 && dims.h > 0) { const u = Math.min(1 / dims.w, 1 / dims.h); W1 = dims.w * u; H1 = dims.h * u; }
+    const pcx = 0.5 + ((crop && Number.isFinite(crop.cx) ? crop.cx : 0.5) - 0.5) * W1;
+    const pcy = 0.5 + ((crop && Number.isFinite(crop.cy) ? crop.cy : 0.5) - 0.5) * H1;
+    return {
+      z,
+      toSq: (x, y) => ({ x: 0.5 + z * (x - pcx), y: 0.5 + z * (y - pcy) }),
+      toFit: (x, y) => ({ x: pcx + (x - 0.5) / z, y: pcy + (y - 0.5) / z }),
+    };
+  }
+  // The parts in sticker-square units.
+  function toSquare(list, crop, dims) {
+    const v = view(crop, dims), z = v.z;
+    return normalize(list).map((p) => {
+      const c = v.toSq(p.x, p.y), pv = v.toSq(p.px, p.py);
+      return { ...p, x: c.x, y: c.y, rx: p.rx * z, ry: p.ry * z, px: pv.x, py: pv.y,
+        strokes: p.strokes.map((s) => ({ x: s.x * z, y: s.y * z, r: s.r * z, add: s.add })),
+        path: p.path ? p.path.map((q) => [q[0] * z, q[1] * z]) : null };
+    });
+  }
+
+  // ------------------------------------------------------------------ region (weight map)
+  // How much each point of the square belongs to the part: 1 inside, fading to 0 across the soft edge.
+  function ovalWeight(p, x, y) {
+    const c = Math.cos(-p.a), s = Math.sin(-p.a);
+    const dx = x - p.x, dy = y - p.y;
+    const u = (dx * c - dy * s) / p.rx, v = (dx * s + dy * c) / p.ry;
+    const r = Math.sqrt(u * u + v * v);
+    const k = 0.6 * p.soft;
+    return 1 - smooth((r - (1 - k)) / (2 * k));
+  }
+  const wCache = new Map();
+  function weightMap(p) {
+    const key = [p.x, p.y, p.rx, p.ry, p.a, p.soft].map(r4).join() + "|" + p.strokes.map((s) => [r4(s.x), r4(s.y), r4(s.r), s.add ? 1 : 0].join()).join(";");
+    const hit = wCache.get(key);
+    if (hit) return hit;
+    const out = new Uint8Array(G * G);
+    // Strokes only matter near them: each is applied to its own box.
+    const f = new Float32Array(G * G);
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) f[j * G + i] = ovalWeight(p, (i + 0.5) / G, (j + 0.5) / G);
+    for (const s of p.strokes) {
+      const cx = p.x + s.x, cy = p.y + s.y, R = s.r * 1.2;
+      const i0 = Math.max(0, Math.floor((cx - R) * G)), i1 = Math.min(G - 1, Math.ceil((cx + R) * G));
+      const j0 = Math.max(0, Math.floor((cy - R) * G)), j1 = Math.min(G - 1, Math.ceil((cy + R) * G));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const d = Math.hypot((i + 0.5) / G - cx, (j + 0.5) / G - cy);
+        const wd = 1 - smooth((d - 0.5 * s.r) / (0.7 * s.r));
+        if (wd <= 0) continue;
+        const q = j * G + i;
+        f[q] = s.add ? Math.max(f[q], wd) : Math.min(f[q], 1 - wd);
+      }
+    }
+    for (let q = 0; q < G * G; q++) out[q] = Math.round(clamp01(f[q]) * 255);
+    if (wCache.size > 24) wCache.delete(wCache.keys().next().value);
+    wCache.set(key, out);
+    return out;
+  }
+  // Bilinear lookup with texel centres, like the GPU's.
+  function sampleW(w, x, y) {
+    const fx = clamp(x * G - 0.5, 0, G - 1), fy = clamp(y * G - 0.5, 0, G - 1);
+    const i = Math.min(G - 2, Math.floor(fx)), j = Math.min(G - 2, Math.floor(fy));
+    const ax = fx - i, ay = fy - j, q = j * G + i;
+    return ((w[q] * (1 - ax) + w[q + 1] * ax) * (1 - ay) + (w[q + G] * (1 - ax) + w[q + G + 1] * ax) * ay) / 255;
+  }
+
+  // ------------------------------------------------------------------ motion
+  const rnd = (n, k) => { const x = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+  // Smooth random value in -1..1 that repeats every N steps.
+  function noise(x, k, N) {
+    const i = Math.floor(x), f = x - i;
+    const a = 2 * rnd(((i % N) + N) % N, k) - 1, b = 2 * rnd((((i + 1) % N) + N) % N, k) - 1;
+    return a + (b - a) * smooth(f);
+  }
+  const WOBBLE_HZ = 4.5, WOBBLE_TAU = 0.22, WOBBLE_PEAK = Math.exp(-1 / (4 * WOBBLE_HZ * WOBBLE_TAU));
+  // A kick that wobbles and dies out (jelly), and one that goes out and comes back.
+  const hOsc = (tau) => (tau < 0 ? 0 : (Math.exp(-tau / WOBBLE_TAU) * Math.sin(2 * Math.PI * WOBBLE_HZ * tau)) / WOBBLE_PEAK);
+  const hOne = (tau, decay = 0.18) => (tau < 0 ? 0 : tau < 0.07 ? smooth(tau / 0.07) : Math.exp(-(tau - 0.07) / decay));
+
+  // Moments where the sound hits: attacks in its loudness curve (sampled CURVE_FPS times a second).
+  function onsets(curve, L) {
+    if (!curve || curve.length < 4) return null;
+    const n = Math.min(curve.length, Math.ceil(L * CURVE_FPS));
+    const on = new Float32Array(n);
+    let top = 0;
+    for (let i = 1; i < n; i++) {
+      const before = Math.max(curve[i - 1], i > 1 ? curve[i - 2] : 0, i > 2 ? curve[i - 3] : 0);
+      on[i] = Math.max(0, curve[i] - before);
+      top = Math.max(top, on[i]);
+    }
+    if (top < 0.03) return [];
+    const out = [];
+    let last = -1;
+    for (let i = 1; i < n; i++) {
+      if (on[i] < Math.max(0.03, 0.3 * top)) continue;
+      if (on[i] < on[i - 1] || (i + 1 < n && on[i] < on[i + 1])) continue;
+      const t = i / CURVE_FPS;
+      if (last >= 0 && t - last < 0.16) continue;
+      out.push(t);
+      last = t;
+    }
+    return out;
+  }
+
+  // The rhythm of a part at time t: y is the main movement (-1..1 for back-and-forth motions, 0..1 for
+  // the others), q the landing squash (Bounce), n a random tremble (Shake), ph the wave's travel.
+  function drive(pp, t, P) {
+    const L = P.L, m = pp.motion;
+    const cyc = Math.max(1, Math.round(pp.speed * L)), f = cyc / L;
+    const opp = pp.opp;
+    let ph = (t * f + (opp ? 0.5 : 0)) % 1;
+    const out = { y: 0, q: 0, nx: 0, ny: 0, nr: 0, ph };
+    const sign = opp ? -1 : 1;
+    const shakeN = () => {
+      const rate = Math.max(4, 8 * pp.speed), N = Math.max(2, Math.round(rate * L));
+      const x = (t / L) * N;
+      out.nx = noise(x, 1, N); out.ny = noise(x, 2, N); out.nr = noise(x, 3, N);
+    };
+    if (pp.when === "steady") {
+      switch (m) {
+        case "jiggle": { let y = 0; for (let j = 0; j < 6; j++) y += hOsc(ph / f + j / f); out.y = sign * y; break; }
+        case "bounce": out.y = Math.sin(Math.PI * ph); out.q = Math.pow(1 - out.y, 8); break;
+        case "swing": out.y = sign * Math.sin(2 * Math.PI * ph); break;
+        case "pulse": case "stretch": out.y = 0.5 - 0.5 * Math.cos(2 * Math.PI * ph); break;
+        case "shake": out.y = 1; shakeN(); if (opp) { out.nx = -out.nx; out.ny = -out.ny; out.nr = -out.nr; } break;
+        case "wave": out.y = 1; break;
+      }
+      return out;
+    }
+    if (pp.when === "sound") {
+      const e = curveAt(P.curve, t);
+      switch (m) {
+        case "jiggle": { const c2 = Math.max(1, Math.round(WOBBLE_HZ * L)); out.y = sign * e * Math.sin((2 * Math.PI * c2 * t) / L); break; }
+        case "swing": out.y = sign * e; break;
+        case "shake": out.y = e; shakeN(); break;
+        default: out.y = e;
+      }
+      return out;
+    }
+    // On the beat / on the extra sounds: a kick at each hit (the loop's last hits carry over to its start).
+    let K = pp.when === "hits" ? P.hits : P.beats;
+    if (opp && (m === "pulse" || m === "stretch" || m === "bounce")) K = K.filter((_, i) => i % 2 === 1);
+    let y = 0, q = 0;
+    for (const k0 of K) for (const k of [k0, k0 - L]) {
+      const tau = t - k;
+      if (tau < 0 || tau > 2.5) continue;
+      if (m === "jiggle") y += hOsc(tau);
+      else if (m === "bounce") {
+        const H = 0.32;
+        if (tau < H) y = Math.max(y, Math.sin((Math.PI * tau) / H));
+        else if (tau < H + 0.12) q = Math.max(q, Math.sin((Math.PI * (tau - H)) / 0.12));
+      } else y = Math.max(y, hOne(tau, m === "shake" ? 0.3 : 0.18));
+    }
+    out.y = m === "jiggle" || m === "swing" ? sign * clamp(y, -1.3, 1.3) : y;
+    out.q = q;
+    if (m === "shake") shakeN();
+    return out;
+  }
+  function curveAt(curve, t) {
+    if (!curve || !curve.length) return 0.5 + 0.5 * Math.sin(2 * Math.PI * 2 * t); // no sound yet: a stand-in
+    const i = Math.floor(t * CURVE_FPS);
+    if (i >= curve.length) return 0;
+    return clamp01(0.6 * curve[Math.max(0, i)] + 0.4 * curve[Math.max(0, i - 1)]);
+  }
+
+  // The part's movement as an affine map A(s) = M s + b (plus a wave), for drive d and strength k.
+  // Returns [m00, m01, m10, m11, bx, by, waveAmp, wavePhase, ox, oy, ex/len, ey/len].
+  function xform(pp, d, k, t) {
+    const R = Math.sqrt(pp.rx * pp.ry), amt = pp.amt * k;
+    const ex = Math.cos(pp.dir), ey = Math.sin(pp.dir);
+    let ox = pp.x, oy = pp.y, th = 0, us = 1, sa = 1, sp = 1, tx = 0, ty = 0, wa = 0, wp = 0, wex = 0, wey = 0;
+    switch (pp.motion) {
+      case "jiggle": tx = ex * d.y * amt * 0.5 * R; ty = ey * d.y * amt * 0.5 * R; sa = 1 + 0.1 * amt * d.y; break;
+      case "bounce":
+        tx = ex * d.y * amt * 0.6 * R; ty = ey * d.y * amt * 0.6 * R;
+        sa = 1 - 0.3 * amt * d.q; sp = 1 + 0.2 * amt * d.q; break;
+      case "swing": ox = pp.px; oy = pp.py; th = d.y * amt * 0.7; break;
+      case "pulse": ox = pp.px; oy = pp.py; us = 1 + d.y * amt * 0.5; break;
+      case "stretch": {
+        ox = pp.px; oy = pp.py;
+        const g = d.y * amt * 0.6;
+        if (pp.squash) { sa = Math.max(0.3, 1 - g); sp = 1 + 0.15 * g; } else { sa = 1 + g; sp = 1 - 0.2 * g; }
+        break;
+      }
+      case "shake":
+        tx = d.nx * d.y * amt * 0.18 * R; ty = d.ny * d.y * amt * 0.18 * R; th = d.nr * d.y * amt * 0.12; break;
+      case "wave": {
+        // From the dot to the far end of the region along the arrow.
+        const c = Math.cos(pp.dir - pp.a), s = Math.sin(pp.dir - pp.a);
+        const half = Math.sqrt((pp.rx * c) ** 2 + (pp.ry * s) ** 2);
+        const len = Math.max(0.02, (pp.x - pp.px) * ex + (pp.y - pp.py) * ey + half);
+        ox = pp.px; oy = pp.py; wa = d.y * amt * 0.3 * R; wp = 2 * Math.PI * d.ph; wex = ex / len; wey = ey / len;
+        break;
+      }
+      case "acted": {
+        const pth = pp.path || [];
+        const i = Math.floor(((t % pp.pathL) + pp.pathL) % pp.pathL * PATH_FPS);
+        const q = pth[Math.min(pth.length - 1, i)] || [0, 0];
+        tx = q[0] * k; ty = q[1] * k; break;
+      }
+    }
+    // M = rotate(th) · scale along the arrow (sa) and across it (sp) · uniform scale (us)
+    const c = Math.cos(pp.dir), s = Math.sin(pp.dir);
+    const a00 = (sa * c * c + sp * s * s) * us, a01 = (sa - sp) * c * s * us, a11 = (sa * s * s + sp * c * c) * us;
+    const ct = Math.cos(th), st = Math.sin(th);
+    const m00 = ct * a00 - st * a01, m01 = ct * a01 - st * a11, m10 = st * a00 + ct * a01, m11 = st * a01 + ct * a11;
+    const bx = ox - (m00 * ox + m01 * oy) + tx, by = oy - (m10 * ox + m11 * oy) + ty;
+    return [m00, m01, m10, m11, bx, by, wa, wp, ox, oy, wex, wey];
+  }
+  // How far point (x, y) is moved by one part's map (without its weight).
+  function moveOf(X, x, y) {
+    let dx = X[0] * x + X[1] * y + X[4] - x, dy = X[2] * x + X[3] * y + X[5] - y;
+    if (X[6]) {
+      const l = (x - X[8]) * X[10] + (y - X[9]) * X[11];
+      const n = Math.hypot(X[10], X[11]) || 1;
+      const v = X[6] * Math.sin(2 * Math.PI * l - X[7]) * clamp01(l);
+      dx += (-X[11] / n) * v; dy += (X[10] / n) * v;
+    }
+    return [dx, dy];
+  }
+
+  // Biggest move a part can make before the picture would fold over itself: the steepness of the
+  // movement field (weight × move) must stay under 1. Returned as a factor (≤ 1) on its strength.
+  function capFor(pp, w) {
+    const states = pp.motion === "acted" ? [null]
+      : pp.motion === "bounce" ? [{ y: 1, q: 0 }, { y: 0, q: 1 }]
+      : pp.motion === "wave" ? [{ y: 1, ph: 0 }, { y: 1, ph: 0.25 }]
+      : pp.motion === "shake" ? [{ y: 1, nx: 1, ny: 1, nr: 1 }]
+      : pp.motion === "jiggle" || pp.motion === "swing" ? [{ y: 1 }, { y: -1 }] : [{ y: 1 }];
+    const N = 48, h = 1 / N;
+    let worst = 0;
+    for (const st0 of states) {
+      let Xs;
+      if (st0) Xs = [xform(pp, { y: 0, q: 0, nx: 0, ny: 0, nr: 0, ph: 0, ...st0 }, 1, 0)];
+      else {
+        // Acted: the frames where the part is furthest from home.
+        const pth = pp.path || [];
+        let best = 0, bi = 0;
+        for (let i = 0; i < pth.length; i++) { const m = Math.hypot(pth[i][0], pth[i][1]); if (m > best) { best = m; bi = i; } }
+        Xs = [xform(pp, {}, 1, bi / PATH_FPS)];
+      }
+      for (const X of Xs) {
+        const D = new Float32Array((N + 1) * (N + 1) * 2);
+        for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+          const x = i * h, y = j * h, ww = sampleW(w, x, y), mv = moveOf(X, x, y), q = (j * (N + 1) + i) * 2;
+          D[q] = ww * mv[0]; D[q + 1] = ww * mv[1];
+        }
+        for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+          const q = (j * (N + 1) + i) * 2, qx = q + 2, qy = q + (N + 1) * 2;
+          const a = (D[qx] - D[q]) / h, b = (D[qy] - D[q]) / h, c = (D[qx + 1] - D[q + 1]) / h, d = (D[qy + 1] - D[q + 1]) / h;
+          worst = Math.max(worst, Math.abs(a) + Math.abs(b), Math.abs(c) + Math.abs(d));
+        }
+      }
+    }
+    return worst > 0.9 ? 0.9 / worst : 1;
+  }
+
+  // ------------------------------------------------------------------ plan and state
+  let planIds = 0;
+  // Everything that doesn't change from frame to frame. input: { curve: loudness at 30/s or null,
+  // hits: times (s) when the extra sounds start }.
+  function plan(sqParts, L, input = {}) {
+    L = L > 0 ? L : 1;
+    const curve = input.curve || null;
+    const found = onsets(curve, L);
+    const beats = found && found.length ? found : Array.from({ length: Math.max(1, Math.round(L * 2)) }, (_, i) => i / 2);
+    const hits = (input.hits || []).filter((x) => x >= 0 && x < L);
+    const parts = sqParts.slice(0, MAX).map((pp) => {
+      const w = weightMap(pp);
+      return { ...pp, w, cap: pp.amt > 0.001 || pp.motion === "acted" ? capFor(pp, w) : 0 };
+    });
+    return { id: ++planIds, L, curve, beats, hits: hits.length ? hits : beats, parts };
+  }
+  // The warp at time t: 12 numbers per part, and a key (equal keys → equal pictures).
+  function stateAt(P, t) {
+    const X = new Float32Array(MAX * 12);
+    const keys = [];
+    P.parts.forEach((pp, k) => {
+      const x = pp.cap > 0 ? xform(pp, drive(pp, t, P), pp.cap, t) : [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+      for (let i = 0; i < 12; i++) X[k * 12 + i] = r4(x[i]);
+      keys.push(Array.from(X.subarray(k * 12, k * 12 + 8)).join(","));
+    });
+    return { X, n: P.parts.length, key: P.id + ":" + keys.join("|") };
+  }
+  // Where the picture point shown at (x, y) comes from: solves s + move(s) = (x, y).
+  function sourceOf(P, S, x, y) {
+    let sx = x, sy = y;
+    for (let it = 0; it < 12; it++) {
+      let dx = 0, dy = 0;
+      for (let k = 0; k < S.n; k++) {
+        const ww = sampleW(P.parts[k].w, sx, sy);
+        if (ww <= 0) continue;
+        const mv = moveOf(S.X.subarray(k * 12, k * 12 + 12), sx, sy);
+        dx += ww * mv[0]; dy += ww * mv[1];
+      }
+      sx = x - dx; sy = y - dy;
+    }
+    return [sx, sy];
+  }
+
+  // ------------------------------------------------------------------ drawing (GPU)
+  const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = vec2((p.x + 1.0) * 0.5, (1.0 - p.y) * 0.5); gl_Position = vec4(p, 0.0, 1.0); }";
+  const FS = `precision highp float;
+varying vec2 uv;
+uniform sampler2D img, w0, w1;
+uniform vec4 M[${MAX}], T[${MAX}], V[${MAX}];
+uniform int n;
+vec2 disp(vec2 s) {
+  vec4 a = texture2D(w0, s), b = texture2D(w1, s);
+  vec2 d = vec2(0.0);
+  for (int k = 0; k < ${MAX}; k++) {
+    if (k >= n) break;
+    float ww = k == 0 ? a.r : k == 1 ? a.g : k == 2 ? a.b : k == 3 ? a.a : k == 4 ? b.r : b.g;
+    if (ww <= 0.0) continue;
+    vec4 m = M[k], t = T[k], v = V[k];
+    vec2 mv = vec2(m.x * s.x + m.y * s.y, m.z * s.x + m.w * s.y) + t.xy - s;
+    if (t.z != 0.0) {
+      float l = dot(s - v.xy, v.zw);
+      vec2 nn = normalize(vec2(-v.w, v.z));
+      mv += nn * (t.z * sin(6.28318530718 * l - t.w) * clamp(l, 0.0, 1.0));
+    }
+    d += ww * mv;
+  }
+  return d;
+}
+void main() {
+  vec2 s = uv;
+  for (int i = 0; i < 12; i++) s = uv - disp(s);
+  if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) { gl_FragColor = vec4(0.0); return; }
+  gl_FragColor = texture2D(img, s);
+}`;
+  function glSetup(canvas) {
+    let gl = null;
+    if (!WAAS.parts || !WAAS.parts._noGL) {
+      try { gl = canvas.getContext("webgl", { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false, alpha: true }); } catch (e) { gl = null; }
+    }
+    if (!gl) return null;
+    const sh = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("shader: " + gl.getShaderInfoLog(s));
+      return s;
+    };
+    try {
+      const prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+      gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link: " + gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, "p");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      const tex = () => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return t;
+      };
+      const u = (name) => gl.getUniformLocation(prog, name);
+      const R = { gl, prog, img: tex(), w0: tex(), w1: tex(), uM: u("M"), uT: u("T"), uV: u("V"), uN: u("n"), lastImg: null, lastImgKey: null, lastPlan: 0 };
+      gl.uniform1i(u("img"), 0); gl.uniform1i(u("w0"), 1); gl.uniform1i(u("w1"), 2);
+      return R;
+    } catch (e) {
+      log("warn", "parts:gl", String(e && e.message || e));
+      return null;
+    }
+  }
+  function glDraw(R, img, imgKey, P, S) {
+    const gl = R.gl;
+    if (R.lastImg !== img || R.lastImgKey !== imgKey) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, R.img);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      R.lastImg = img; R.lastImgKey = imgKey;
+    }
+    if (R.lastPlan !== P.id) {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      for (let t = 0; t < 2; t++) {
+        const data = new Uint8Array(G * G * 4);
+        for (let c = 0; c < 4; c++) {
+          const pp = P.parts[t * 4 + c];
+          if (!pp) continue;
+          for (let q = 0; q < G * G; q++) data[q * 4 + c] = pp.w[q];
+        }
+        gl.activeTexture(t ? gl.TEXTURE2 : gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, t ? R.w1 : R.w0);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, G, G, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      }
+      R.lastPlan = P.id;
+    }
+    const M = new Float32Array(MAX * 4), T = new Float32Array(MAX * 4), V = new Float32Array(MAX * 4);
+    for (let k = 0; k < MAX; k++) for (let i = 0; i < 4; i++) {
+      M[k * 4 + i] = S.X[k * 12 + i]; T[k * 4 + i] = S.X[k * 12 + 4 + i]; V[k * 4 + i] = S.X[k * 12 + 8 + i];
+    }
+    gl.uniform4fv(R.uM, M); gl.uniform4fv(R.uT, T); gl.uniform4fv(R.uV, V);
+    gl.uniform1i(R.uN, S.n);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ------------------------------------------------------------------ drawing (without a GPU)
+  // Same maths on the processor: the source point is solved on a coarse grid and interpolated.
+  function cpuDraw(ctx, img, P, S, side) {
+    const src = new OffscreenCanvas(side, side), sctx = src.getContext("2d", { willReadFrequently: true });
+    sctx.drawImage(img, 0, 0, side, side);
+    const sd = sctx.getImageData(0, 0, side, side).data;
+    const out = ctx.createImageData(side, side), od = out.data;
+    const step = Math.max(2, Math.round(side / 96)), GN = Math.ceil(side / step) + 1;
+    const gx = new Float32Array(GN * GN), gy = new Float32Array(GN * GN);
+    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+      const s = sourceOf(P, S, Math.min(1, (i * step) / side), Math.min(1, (j * step) / side));
+      gx[j * GN + i] = s[0]; gy[j * GN + i] = s[1];
+    }
+    for (let y = 0; y < side; y++) {
+      const fj = (y + 0.5) / step, j = Math.min(GN - 2, Math.floor(fj)), ay = fj - j;
+      for (let x = 0; x < side; x++) {
+        const fi = (x + 0.5) / step, i = Math.min(GN - 2, Math.floor(fi)), ax = fi - i, q = j * GN + i;
+        const sx = (gx[q] * (1 - ax) + gx[q + 1] * ax) * (1 - ay) + (gx[q + GN] * (1 - ax) + gx[q + GN + 1] * ax) * ay;
+        const sy = (gy[q] * (1 - ax) + gy[q + 1] * ax) * (1 - ay) + (gy[q + GN] * (1 - ax) + gy[q + GN + 1] * ax) * ay;
+        if (sx < 0 || sy < 0 || sx > 1 || sy > 1) continue;
+        // Bilinear, weighted by alpha so see-through edges don't darken.
+        const fx = clamp(sx * side - 0.5, 0, side - 1), fy = clamp(sy * side - 0.5, 0, side - 1);
+        const x0 = Math.min(side - 2, Math.floor(fx)), y0 = Math.min(side - 2, Math.floor(fy)), bx = fx - x0, by = fy - y0;
+        const o = (y * side + x) * 4;
+        let r = 0, g = 0, b = 0, a = 0;
+        for (const [px, py, k] of [[x0, y0, (1 - bx) * (1 - by)], [x0 + 1, y0, bx * (1 - by)], [x0, y0 + 1, (1 - bx) * by], [x0 + 1, y0 + 1, bx * by]]) {
+          const p = (py * side + px) * 4, wa = sd[p + 3] * k;
+          r += sd[p] * wa; g += sd[p + 1] * wa; b += sd[p + 2] * wa; a += wa;
+        }
+        if (a > 0) { od[o] = r / a; od[o + 1] = g / a; od[o + 2] = b / a; od[o + 3] = a; }
+      }
+    }
+    ctx.putImageData(out, 0, 0);
+  }
+
+  // ------------------------------------------------------------------ renderers
+  // A renderer draws the bent picture on its own canvas (a page canvas for the preview, or offscreen).
+  function renderer(canvas) {
+    let R, cpuCtx = null;
+    const self = {
+      canvas,
+      gpu: () => (R === undefined ? (R = glSetup(canvas)) : R) !== null,
+      // img: the square picture (any drawable); imgKey: changes when its content does.
+      draw(img, imgKey, P, S) {
+        if (R === undefined) R = glSetup(canvas);
+        if (R) { glDraw(R, img, imgKey, P, S); return canvas; }
+        if (!cpuCtx) cpuCtx = canvas.getContext("2d");
+        cpuDraw(cpuCtx, img, P, S, canvas.width);
+        return canvas;
+      },
+    };
+    return self;
+  }
+  // For the converter: one offscreen renderer per size, reused.
+  const offs = new Map();
+  function render(img, P, S, side) {
+    let r = offs.get(side);
+    if (!r) {
+      if (offs.size > 3) offs.clear();
+      r = { rd: renderer(new OffscreenCanvas(side, side)), key: null };
+      offs.set(side, r);
+    }
+    if (r.key !== S.key || r.img !== img) { r.rd.draw(img, null, P, S); r.key = S.key; r.img = img; }
+    return r.rd.canvas;
+  }
+
+  WAAS.parts = {
+    MAX, MOTIONS, WHENS, SPEED_MIN, SPEED_MAX, PATH_FPS, CURVE_FPS, G,
+    make, normalize, normalizePart, active, summary, motionOf, view, toSquare,
+    weightMap, ovalWeight, onsets, plan, stateAt, sourceOf, renderer, render,
+    _noGL: false,
+  };
+})();
