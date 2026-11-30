@@ -46,6 +46,7 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - **Cut out** (photos): **✂ Remove the background** keeps the person, pet or thing in front and makes the rest see-through, like a real sticker. It runs on the phone (Google's ML Kit through Google Play services); the photo is not uploaded. The first time, Play services downloads the tool (a few MB), and the tab shows the progress. Then choose a **White outline** (None, Thin or Thick) and a **Shadow**; both follow the shape. *Back to the original photo* undoes the cut-out. A picture that is already see-through (a PNG, a sticker) gets the outline and shadow straight away.
    - **Parts** (photos): make *part* of a still picture move: a wobbling belly or bum, a talking jaw, a waving arm or tail, bulging eyes, a head that bobs to the beat. Up to 6 parts, each with its own motion. The rest of the picture bends smoothly around them, so nothing tears or leaves holes.
      - **Tap what should move** in the square: an oval appears there. Drag it to move it, its white dots to size and turn it (or pinch). *＋ Add a part* adds another; the chips at the top pick which one you are editing.
+     - **✨ Smart select** (optional, a one-time 20 MB download offered in the tab): the part takes the exact shape of what you tap instead of an oval. Tap a hand and you get the hand; **Bigger ＋** / **− Smaller** on the square step through the shapes around it (hand → arm → whole person). Not quite right? Tap outside the shape to add that bit, or inside it to take it away; **↶** takes back the last tap. *✓ Done* when it looks right. The part also knows where it is attached (a wrist, a neck), so *Swing* turns it around that joint. *✨ Smart shape* in the part's settings fine-tunes it later. The picture is looked at once when you open the tab (a few seconds); after that each tap takes a moment. It all runs on the phone and works offline; the photo is not uploaded.
      - **Motion:** *Jiggle* (wobbles like jelly), *Bounce* (hops and squashes as it lands), *Swing* (turns around the yellow dot: put it on the shoulder, neck or base of the tail), *Pulse* (grows and shrinks), *Stretch* (gets longer from the yellow dot; *Shorter instead* squashes it: a jaw, a blink), *Shake* (trembles) and *Wave* (a wave runs along it: hair, a flag, noodle arms). Drag the **arrow** to set the direction and how far it moves.
      - **When:** *Steady* (with a speed, rounded so the loop has no jump), *On the beat* (kicks on the hits of your sound), *With the sound* (follows its loudness: Stretch on a jaw makes it talk) or *On extra sounds* (kicks each time one of your extra sounds starts). *Opposite timing* makes a part move against another one: two cheeks, two eyes.
      - **Amount** and **Soft edge**: how far it moves, and how gently the movement fades into the rest of the picture. If a part is asked to move so far that the picture would tear, it is held back, and the tab says so.
@@ -125,7 +126,7 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 
 - **People without sound-sticker support** see "This message is not supported in your version of WhatsApp" until they update WhatsApp. Your own phone may be one of them if sound stickers haven't reached your account yet.
 - **The feature is switched on locally.** The app turns on WhatsApp Web's sound-sticker switches in its own session and sends through WhatsApp Web's internal code. That isn't an official API: a WhatsApp update can break it, and it may go against WhatsApp's terms. Use it at your own risk.
-- **Everything stays on the phone.** Converting, the cut-out and My stickers all run on the phone. The app only talks to WhatsApp, to myinstants.com when you search sounds, and to GitHub to check for updates.
+- **Everything stays on the phone.** Converting, the cut-out, smart select and My stickers all run on the phone. The app only talks to WhatsApp, to myinstants.com when you search sounds, to GitHub to check for updates, and to Hugging Face once if you download smart select's model.
 - **Cut-out needs Google Play services** (on almost every Android phone). Without it, the *Cut out* tab only appears for pictures that are already see-through.
 - **My stickers lives in the app's storage.** Uninstalling the app (or clearing its data) deletes it. Updating keeps it.
 
@@ -137,6 +138,7 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 | Converter: video/GIF/image/slideshow + audio (and extra sounds mixed on top) → animated WebP (≤ 1 MB, WhatsApp EXIF with `sound-sha256`) + Ogg/Opus mono 48 kHz | `android/app/src/main/assets/waas/convert.js` |
 | Effects: filters, motions, fades, captions, speed and direction (shared by the live preview and the converter); outline and shadow for cut-outs | `android/app/src/main/assets/waas/effects.js` |
 | Moving parts: soft regions, motions and rhythms, and the warp that bends the picture (WebGL, with a plain fallback), shared by the preview and the converter | `android/app/src/main/assets/waas/parts.js` |
+| Smart select: EdgeTAM ("segment anything" for phones) on ONNX Runtime Web, in a worker; the model is downloaded once by the app (pinned revision, SHA-256 checked) and served to the page like the other assets | `android/app/src/main/assets/waas/smart.js`, `waas/ort/`, `MainActivity.kt` (`smartModel`) |
 | Slideshow timing and transitions (shared by the preview and the converter) | `android/app/src/main/assets/waas/slides.js` |
 | My stickers (IndexedDB: the stickers, their projects and source files) | `android/app/src/main/assets/waas/library.js` |
 | Background removal: ML Kit subject segmentation on the phone, called from the panel through the app | `MainActivity.kt` (`cutout`) |
@@ -155,12 +157,14 @@ Every push runs `.github/workflows/android.yml`, which:
 - runs the converter and panel tests (`tools/test/run-tests.js`, headless Chromium);
 - can also run an Android emulator smoke test (`tools/ci/smoke.sh`). It only runs when started by hand, because CI emulators are flaky with WhatsApp Web.
 
-Locally: `cd android && ./gradlew assembleRelease`, and `node tools/test/run-tests.js`. The tests need Playwright, ffmpeg and Pillow.
+Locally: `cd android && ./gradlew assembleRelease`, and `node tools/test/run-tests.js`. The tests need Playwright, ffmpeg and Pillow. The smart select tests also need the model: `tools/test/get-smart-model.sh` downloads it to `tools/test/.cache/smart` (or `SMART_DIR`).
 
 The signing key in `android/keystore/` is committed on purpose, so that every CI build installs as an update over the previous one.
 
 ## Credits and license
 
 The meme caption font is [Anton](https://fonts.google.com/specimen/Anton) by Vernon Adams, used under the SIL Open Font License (`android/app/src/main/assets/waas/fonts/OFL-Anton.txt`).
+
+Smart select runs [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT, bundled: `android/app/src/main/assets/waas/ort/NOTICE.txt`) with [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta (Apache 2.0, [ONNX export by onnx-community](https://huggingface.co/onnx-community/EdgeTAM-ONNX), downloaded on request).
 
 The conversion and WhatsApp Web integration are adapted from [WA-audio-stickers](https://github.com/Shirtep/WA-audio-stickers) by **Shirtep** and its [English fork](https://github.com/vish-4-1/WA-audio-stickers-en) by **vish-4-1**. Both are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md), and so is this project: **non-commercial use only**.

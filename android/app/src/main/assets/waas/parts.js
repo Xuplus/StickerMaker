@@ -1,5 +1,6 @@
 // Moving parts of a still picture: a wobbling belly, a talking jaw, a waving arm, a head that bobs.
-// Each part is a soft region (an oval, refined with a brush) with a motion and a rhythm. The picture
+// Each part is a soft region (an oval, or the exact shape found by smart select, refined with a brush)
+// with a motion and a rhythm. The picture
 // is bent smoothly around the parts (a warp, drawn on the GPU when it can), so nothing tears.
 // The panel's preview and the converter both use this module: what the square shows is the sticker.
 //
@@ -44,7 +45,8 @@
   // A new part at (x, y) of the fit square, sized `size` there (radius).
   function make(x, y, size) {
     return { x, y, rx: size, ry: size, a: 0, soft: 0.6, motion: "jiggle", when: "steady", speed: 1, amt: 0.5, dir: 0,
-      px: x, py: y, pivotSet: false, dirSet: false, opp: false, squash: false, strokes: [], path: null, pathL: 0 };
+      px: x, py: y, pivotSet: false, dirSet: false, opp: false, squash: false, strokes: [], path: null, pathL: 0,
+      mask: null, pts: null, joint: null };
   }
   function normalizePart(p) {
     const o = make(num(p && p.x, 0.5, -1, 2), num(p && p.y, 0.5, -1, 2), 0.1);
@@ -63,6 +65,9 @@
     o.strokes = Array.isArray(p.strokes) ? p.strokes.slice(0, 600).map((s) => ({ x: num(s.x, 0, -2, 2), y: num(s.y, 0, -2, 2), r: num(s.r, 0.05, 0.005, 1), add: !!s.add })) : [];
     o.path = Array.isArray(p.path) && p.path.length ? p.path.slice(0, 30 * 60).map((q) => [num(q && q[0], 0, -2, 2), num(q && q[1], 0, -2, 2)]) : null;
     o.pathL = o.path ? num(p.pathL, o.path.length / PATH_FPS, 0.1, 60) : 0;
+    o.mask = validMask(p.mask);
+    o.pts = o.mask && Array.isArray(p.pts) && p.pts.length ? p.pts.slice(0, 24).map((q) => [num(q && q[0], 0.5, -1, 2), num(q && q[1], 0.5, -1, 2), q && q[2] ? 1 : 0]) : null;
+    o.joint = o.mask && Array.isArray(p.joint) ? [num(p.joint[0], o.x, -1, 2), num(p.joint[1], o.y, -1, 2)] : null;
     return o;
   }
   const normalize = (list) => (Array.isArray(list) ? list.slice(0, MAX).map(normalizePart) : []);
@@ -91,8 +96,206 @@
       const c = v.toSq(p.x, p.y), pv = v.toSq(p.px, p.py);
       return { ...p, x: c.x, y: c.y, rx: p.rx * z, ry: p.ry * z, px: pv.x, py: pv.y,
         strokes: p.strokes.map((s) => ({ x: s.x * z, y: s.y * z, r: s.r * z, add: s.add })),
-        path: p.path ? p.path.map((q) => [q[0] * z, q[1] * z]) : null };
+        path: p.path ? p.path.map((q) => [q[0] * z, q[1] * z]) : null,
+        pts: p.pts ? p.pts.map((q) => { const t = v.toSq(q[0], q[1]); return [t.x, t.y, q[2]]; }) : null,
+        joint: p.joint ? (({ x, y }) => [x, y])(v.toSq(p.joint[0], p.joint[1])) : null };
     });
+  }
+
+  // ------------------------------------------------------------------ shapes (smart select)
+  // A shape is a bitmap of n×n cells over the part's own frame: the box from -1 to 1 along the part's
+  // axes (rx, ry, turned by a), so moving, sizing and turning the part carries the shape along.
+  // Stored as runs of empty/full cells (base 36, comma-separated, starting with an empty run).
+  const MASK_N = 64;
+  function validMask(m) {
+    if (!m || typeof m.d !== "string" || !(m.n >= 8 && m.n <= 128) || m.d.length > 20000 || !/^[0-9a-z,]*$/.test(m.d)) return null;
+    const bits = maskBits(m);
+    return bits && bits.some((b) => b) ? { n: m.n | 0, d: m.d } : null;
+  }
+  const bitCache = new Map();
+  function maskBits(m) {
+    const key = m.n + ":" + m.d;
+    if (bitCache.has(key)) return bitCache.get(key);
+    const n = m.n | 0, out = new Uint8Array(n * n);
+    let q = 0, v = 0;
+    for (const t of m.d ? m.d.split(",") : []) {
+      const r = parseInt(t, 36);
+      if (!(r >= 0) || q + r > n * n) return null;
+      if (v) out.fill(1, q, q + r);
+      q += r; v ^= 1;
+    }
+    if (bitCache.size > 40) bitCache.delete(bitCache.keys().next().value);
+    bitCache.set(key, out);
+    return out;
+  }
+  function encodeBits(bits) {
+    const runs = [];
+    let v = 0, r = 0;
+    for (let i = 0; i < bits.length; i++) {
+      if ((bits[i] ? 1 : 0) === v) { r++; continue; }
+      runs.push(r.toString(36)); v ^= 1; r = 1;
+    }
+    runs.push(r.toString(36));
+    return runs.join(",");
+  }
+  // Keeps the pieces that matter (touching a "this" tap, or big) and fills small holes, in place.
+  function cleanMask(bin, N, seeds) {
+    const lab = new Int32Array(N * N), sizes = [0], stack = [];
+    const comps = (want, fn) => {
+      lab.fill(0); sizes.length = 1;
+      for (let s0 = 0; s0 < N * N; s0++) {
+        if (lab[s0] || bin[s0] !== want) continue;
+        const id = sizes.length; let n = 0, edge = false;
+        lab[s0] = id; stack.push(s0);
+        while (stack.length) {
+          const q = stack.pop(), x = q % N, y = (q - x) / N; n++;
+          if (x === 0 || y === 0 || x === N - 1 || y === N - 1) edge = true;
+          for (const nq of [x > 0 ? q - 1 : -1, x < N - 1 ? q + 1 : -1, y > 0 ? q - N : -1, y < N - 1 ? q + N : -1])
+            if (nq >= 0 && !lab[nq] && bin[nq] === want) { lab[nq] = id; stack.push(nq); }
+        }
+        sizes.push(n); fn && fn(id, n, edge);
+      }
+    };
+    comps(1);
+    const big = Math.max(0, ...sizes.slice(1));
+    const keep = new Set();
+    for (const [x, y] of seeds) {
+      const i = Math.round(x * N - 0.5), j = Math.round(y * N - 0.5);
+      if (i >= 0 && j >= 0 && i < N && j < N && lab[j * N + i]) keep.add(lab[j * N + i]);
+    }
+    for (let id = 1; id < sizes.length; id++) if (sizes[id] >= 0.15 * big) keep.add(id);
+    let area = 0;
+    for (let q = 0; q < N * N; q++) { bin[q] = keep.has(lab[q]) ? 1 : 0; area += bin[q]; }
+    const holes = [];
+    comps(0, (id, n, edge) => { if (!edge && n < 0.1 * area) holes.push(id); });
+    if (holes.length) { const hs = new Set(holes); for (let q = 0; q < N * N; q++) if (hs.has(lab[q])) { bin[q] = 1; area++; } }
+    return area;
+  }
+  // A part (frame + shape) from a bitmap of the fit square (N×N, 1 = in the part). seeds: [x, y] of the
+  // taps that should be in it (fit units). Null when nothing is left.
+  function fromMask(bin0, N, seeds = []) {
+    const bin = Uint8Array.from(bin0);
+    const area = cleanMask(bin, N, seeds);
+    if (area < 4) return null;
+    let sx = 0, sy = 0;
+    for (let q = 0; q < N * N; q++) if (bin[q]) { sx += q % N; sy += (q / N) | 0; }
+    const mx = sx / area, my = sy / area;
+    let xx = 0, yy = 0, xy = 0;
+    for (let q = 0; q < N * N; q++) if (bin[q]) { const dx = (q % N) - mx, dy = ((q / N) | 0) - my; xx += dx * dx; yy += dy * dy; xy += dx * dy; }
+    // Along the long side: the arrow, the stretch and the wave follow the shape.
+    const a = 0.5 * Math.atan2(2 * xy, xx - yy), c = Math.cos(a), s = Math.sin(a);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (let q = 0; q < N * N; q++) if (bin[q]) {
+      const x = (q % N) + 0.5, y = ((q / N) | 0) + 0.5;
+      for (const [ox, oy] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+        const u = (x + ox) * c + (y + oy) * s, v = -(x + ox) * s + (y + oy) * c;
+        if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+      }
+    }
+    const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+    const rx = Math.max(0.01, ((u1 - u0) / 2 / N) * 1.04), ry = Math.max(0.01, ((v1 - v0) / 2 / N) * 1.04);
+    const x = (uc * c - vc * s) / N, y = (uc * s + vc * c) / N;
+    const n = MASK_N, bits = new Uint8Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      // 2×2 samples per cell: thin bits (fingers) survive.
+      let hit = 0;
+      for (const [oi, oj] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+        const u = ((i + oi) / n) * 2 - 1, v = ((j + oj) / n) * 2 - 1;
+        const fx = x + u * rx * c - v * ry * s, fy = y + u * rx * s + v * ry * c;
+        const X = Math.floor(fx * N), Y = Math.floor(fy * N);
+        if (X >= 0 && Y >= 0 && X < N && Y < N && bin[Y * N + X]) hit++;
+      }
+      bits[j * n + i] = hit >= 2 ? 1 : 0;
+    }
+    if (!bits.some((b) => b)) return null;
+    return { x, y, rx, ry, a, mask: { n, d: encodeBits(bits) }, area: area / (N * N) };
+  }
+  // Where a shape joins the bigger shape it belongs to (a hand at the wrist, an arm at the shoulder, a head
+  // at the neck): the middle of the border they share. Null when it is not clearly attached at one place.
+  function jointOf(small, big, N) {
+    let border = 0, sx = 0, sy = 0, n = 0, inside = 0, sa = 0;
+    const tc = [];
+    for (let q = 0; q < N * N; q++) {
+      if (!small[q]) continue;
+      sa++; if (big[q]) inside++;
+      const x = q % N, y = (q - x) / N;
+      let edge = false, touch = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const X = x + dx, Y = y + dy;
+        if (X < 0 || Y < 0 || X >= N || Y >= N || small[Y * N + X]) continue;
+        edge = true;
+        // The neighbour (or the one beyond it) belongs to the bigger shape only.
+        for (const k of [1, 2, 3]) { const X2 = x + dx * k, Y2 = y + dy * k; if (X2 >= 0 && Y2 >= 0 && X2 < N && Y2 < N && big[Y2 * N + X2] && !small[Y2 * N + X2]) { touch = true; break; } }
+      }
+      if (!edge) continue;
+      border++;
+      if (touch) { sx += x + 0.5; sy += y + 0.5; n++; tc.push([x + 0.5, y + 0.5]); }
+    }
+    if (!sa || inside < 0.8 * sa || n < 2 || n > 0.45 * border) return null;
+    // The middle of the shared border, moved onto the nearest border cell (a curved border's middle is off it).
+    const cx = sx / n, cy = sy / n;
+    let best = tc[0], bd = 1e9;
+    for (const t of tc) { const dd = (t[0] - cx) ** 2 + (t[1] - cy) ** 2; if (dd < bd) { bd = dd; best = t; } }
+    return [best[0] / N, best[1] / N];
+  }
+  // The outline of a shape as line segments in its frame (-1..1), smoothed a little.
+  const lineCache = new Map();
+  function outline(m) {
+    const key = m.n + ":" + m.d;
+    if (lineCache.has(key)) return lineCache.get(key);
+    const n = m.n, b = maskBits(m) || new Uint8Array(n * n), M = n + 2;
+    const v = new Float32Array(M * M);
+    for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
+      let s = 0, w = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const x = i - 1 + di, y = j - 1 + dj, k = di || dj ? (di && dj ? 0.5 : 1) : 2;
+        if (x >= 0 && y >= 0 && x < n && y < n) s += b[y * n + x] * k;
+        w += k;
+      }
+      v[j * M + i] = s / w;
+    }
+    // Marching squares at 0.5 over cell centres (cell i of the padded grid sits at u = (i - 0.5) / n * 2 - 1).
+    const segs = [], P = (i, j) => [((i - 0.5) / n) * 2 - 1, ((j - 0.5) / n) * 2 - 1];
+    const lerp = (i0, j0, i1, j1) => {
+      const a = v[j0 * M + i0], c = v[j1 * M + i1], t = Math.abs(c - a) < 1e-6 ? 0.5 : (0.5 - a) / (c - a);
+      const p0 = P(i0, j0), p1 = P(i1, j1);
+      return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t];
+    };
+    for (let j = 0; j < M - 1; j++) for (let i = 0; i < M - 1; i++) {
+      const c = (v[j * M + i] > 0.5 ? 1 : 0) | (v[j * M + i + 1] > 0.5 ? 2 : 0) | (v[(j + 1) * M + i + 1] > 0.5 ? 4 : 0) | (v[(j + 1) * M + i] > 0.5 ? 8 : 0);
+      if (c === 0 || c === 15) continue;
+      const T = () => lerp(i, j, i + 1, j), R = () => lerp(i + 1, j, i + 1, j + 1), B = () => lerp(i, j + 1, i + 1, j + 1), L = () => lerp(i, j, i, j + 1);
+      const add = (a, b2) => segs.push([a(), b2()]);
+      switch (c) {
+        case 1: case 14: add(L, T); break;
+        case 2: case 13: add(T, R); break;
+        case 3: case 12: add(L, R); break;
+        case 4: case 11: add(R, B); break;
+        case 6: case 9: add(T, B); break;
+        case 7: case 8: add(L, B); break;
+        case 5: add(L, T); add(R, B); break;
+        case 10: add(T, R); add(L, B); break;
+      }
+    }
+    if (lineCache.size > 40) lineCache.delete(lineCache.keys().next().value);
+    lineCache.set(key, segs);
+    return segs;
+  }
+  // Is the point (x, y) of the part's space (fit or square units) on the shape (or in the oval)?
+  function covers(p, x, y, extra = 0) {
+    const c = Math.cos(-p.a), s = Math.sin(-p.a), dx = x - p.x, dy = y - p.y;
+    const u = (dx * c - dy * s) / (p.rx + extra), v = (dx * s + dy * c) / (p.ry + extra);
+    if (!p.mask) return u * u + v * v <= 1;
+    if (Math.abs(u) > 1 || Math.abs(v) > 1) return false;
+    const n = p.mask.n, b = maskBits(p.mask);
+    if (!b) return false;
+    // A little slack (a cell around) so thin bits are easy to hit.
+    const i = Math.floor(((u + 1) / 2) * n), j = Math.floor(((v + 1) / 2) * n);
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const I = i + di, J = j + dj;
+      if (I >= 0 && J >= 0 && I < n && J < n && b[J * n + I]) return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------ region (weight map)
@@ -107,13 +310,14 @@
   }
   const wCache = new Map();
   function weightMap(p) {
-    const key = [p.x, p.y, p.rx, p.ry, p.a, p.soft].map(r4).join() + "|" + p.strokes.map((s) => [r4(s.x), r4(s.y), r4(s.r), s.add ? 1 : 0].join()).join(";");
+    const key = [p.x, p.y, p.rx, p.ry, p.a, p.soft].map(r4).join() + "|" + p.strokes.map((s) => [r4(s.x), r4(s.y), r4(s.r), s.add ? 1 : 0].join()).join(";")
+      + (p.mask ? "|" + p.mask.n + ":" + p.mask.d : "");
     const hit = wCache.get(key);
     if (hit) return hit;
     const out = new Uint8Array(G * G);
+    const f = p.mask ? shapeWeight(p) : new Float32Array(G * G);
+    if (!p.mask) for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) f[j * G + i] = ovalWeight(p, (i + 0.5) / G, (j + 0.5) / G);
     // Strokes only matter near them: each is applied to its own box.
-    const f = new Float32Array(G * G);
-    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) f[j * G + i] = ovalWeight(p, (i + 0.5) / G, (j + 0.5) / G);
     for (const s of p.strokes) {
       const cx = p.x + s.x, cy = p.y + s.y, R = s.r * 1.2;
       const i0 = Math.max(0, Math.floor((cx - R) * G)), i1 = Math.min(G - 1, Math.ceil((cx + R) * G));
@@ -130,6 +334,37 @@
     if (wCache.size > 24) wCache.delete(wCache.keys().next().value);
     wCache.set(key, out);
     return out;
+  }
+  // A shape's weights: 1 on the shape, fading out around it over a distance set by the soft edge (so the
+  // picture next to it bends along instead of tearing).
+  function shapeWeight(p) {
+    const f = new Float32Array(G * G), b = maskBits(p.mask), n = p.mask.n;
+    if (!b) return f;
+    const c = Math.cos(-p.a), s = Math.sin(-p.a);
+    const INF = 1e9, d = new Float32Array(G * G).fill(INF);
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+      const dx = (i + 0.5) / G - p.x, dy = (j + 0.5) / G - p.y;
+      const u = (dx * c - dy * s) / p.rx, v = (dx * s + dy * c) / p.ry;
+      if (Math.abs(u) >= 1 || Math.abs(v) >= 1) continue;
+      if (b[Math.floor(((v + 1) / 2) * n) * n + Math.floor(((u + 1) / 2) * n)]) d[j * G + i] = 0;
+    }
+    // Distance to the shape, in cells (two-pass chamfer).
+    const D1 = 1, D2 = Math.SQRT2;
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+      const q = j * G + i; let v = d[q];
+      if (i > 0) v = Math.min(v, d[q - 1] + D1);
+      if (j > 0) { v = Math.min(v, d[q - G] + D1); if (i > 0) v = Math.min(v, d[q - G - 1] + D2); if (i < G - 1) v = Math.min(v, d[q - G + 1] + D2); }
+      d[q] = v;
+    }
+    for (let j = G - 1; j >= 0; j--) for (let i = G - 1; i >= 0; i--) {
+      const q = j * G + i; let v = d[q];
+      if (i < G - 1) v = Math.min(v, d[q + 1] + D1);
+      if (j < G - 1) { v = Math.min(v, d[q + G] + D1); if (i < G - 1) v = Math.min(v, d[q + G + 1] + D2); if (i > 0) v = Math.min(v, d[q + G - 1] + D2); }
+      d[q] = v;
+    }
+    const F = 0.5 * p.soft * Math.sqrt(p.rx * p.ry) * G + 1.5;
+    for (let q = 0; q < G * G; q++) f[q] = d[q] >= INF ? 0 : 1 - smooth((d[q] - 0.5) / F);
+    return f;
   }
   // Bilinear lookup with texel centres, like the GPU's.
   function sampleW(w, x, y) {
@@ -554,6 +789,7 @@ void main() {
   WAAS.parts = {
     MAX, MOTIONS, WHENS, SPEED_MIN, SPEED_MAX, PATH_FPS, CURVE_FPS, G,
     make, normalize, normalizePart, active, summary, motionOf, view, toSquare,
+    fromMask, jointOf, outline, covers, maskBits, MASK_N,
     weightMap, ovalWeight, onsets, plan, stateAt, sourceOf, renderer, render,
     _noGL: false,
   };

@@ -34,6 +34,21 @@ im.save(${JSON.stringify(path.join(MEDIA, "wide.png"))})`]);
 from PIL import Image, ImageDraw
 im = Image.new('RGB', (400, 400), (230, 20, 20)); ImageDraw.Draw(im).rectangle((200, 0, 399, 399), fill=(20, 20, 230))
 im.save(${JSON.stringify(path.join(MEDIA, "lr.png"))})`]);
+  // A figure for smart select: head, body, an arm with a hand, legs, on a sky and grass.
+  if (!fs.existsSync(path.join(MEDIA, "figure.png")))
+    execFileSync("python3", ["-c", `
+from PIL import Image, ImageDraw
+im = Image.new('RGB', (600, 600), (150, 200, 240)); d = ImageDraw.Draw(im)
+d.rectangle((0, 470, 599, 599), fill=(70, 150, 60))
+d.rectangle((250, 400, 285, 560), fill=(60, 60, 70)); d.rectangle((315, 400, 350, 560), fill=(60, 60, 70))
+d.rounded_rectangle((235, 215, 365, 420), 30, fill=(200, 40, 50))
+d.line((345, 240, 470, 330), fill=(200, 40, 50), width=34)
+d.ellipse((462, 315, 512, 365), fill=(235, 180, 140))
+d.line((255, 240, 190, 380), fill=(200, 40, 50), width=34)
+d.ellipse((168, 368, 214, 414), fill=(235, 180, 140))
+d.ellipse((245, 95, 355, 205), fill=(235, 180, 140))
+d.ellipse((275, 135, 290, 150), fill=(30, 30, 30)); d.ellipse((310, 135, 325, 150), fill=(30, 30, 30))
+im.save(${JSON.stringify(path.join(MEDIA, "figure.png"))})`]);
   if (!fs.existsSync(path.join(MEDIA, "face.png")))
     execFileSync("python3", ["-c", `
 from PIL import Image, ImageDraw
@@ -43,17 +58,32 @@ d.ellipse((460,200,520,260), fill=(0,0,0,255)); d.arc((260,280,540,460), 0, 180,
 im.save(${JSON.stringify(path.join(MEDIA, "face.png"))})`]);
 }
 
+// Smart select's model (EdgeTAM, ~20 MB) for the "smart" tests: tools/test/get-smart-model.sh puts it here.
+const SMART_DIR = path.resolve(process.env.SMART_DIR || path.join(ROOT, "tools/test/.cache/smart"));
+// WhatsApp Web's headers (roughly): the harness page with ?wa=1 gets them, to check smart select's worker works there.
+const WA_HEADERS = {
+  "Cross-Origin-Embedder-Policy": "require-corp",
+  "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
+};
 function serve() {
-  const types = { ".html": "text/html", ".js": "text/javascript", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".gif": "image/gif", ".png": "image/png", ".webm": "video/webm", ".ttf": "font/ttf" };
+  const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".gif": "image/gif", ".png": "image/png", ".jpg": "image/jpeg", ".webm": "video/webm", ".ttf": "font/ttf" };
   const srv = http.createServer((req, res) => {
-    const u = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    // Like the Android app: bundled assets are served under /__waas_shared__/asset/.
+    const url = new URL(req.url, "http://x"), u = decodeURIComponent(url.pathname);
+    // Like the Android app: bundled assets are served under /__waas_shared__/asset/, ONNX Runtime under
+    // /__waas_shared__/ort/ and the downloaded smart select model under /__waas_shared__/smart/.
+    const smartFile = u.startsWith("/__waas_shared__/smart/") ? path.join(SMART_DIR, path.basename(u)) : null;
     const file = u.startsWith("/media/") ? path.join(MEDIA, u.slice(7))
-      : u.startsWith("/__waas_shared__/asset/") ? path.join(ROOT, "android/app/src/main/assets/waas/fonts", u.slice(23)) : path.join(ROOT, u);
-    if (!file.startsWith(ROOT) && !file.startsWith(MEDIA)) { res.writeHead(403); return res.end(); }
+      : u.startsWith("/__waas_shared__/asset/") ? path.join(ROOT, "android/app/src/main/assets/waas/fonts", u.slice(23))
+        : u.startsWith("/__waas_shared__/ort/") ? path.join(ROOT, "android/app/src/main/assets/waas/ort", path.basename(u))
+          : smartFile || path.join(ROOT, u);
+    if (!file.startsWith(ROOT) && !file.startsWith(MEDIA) && !smartFile) { res.writeHead(403); return res.end(); }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); return res.end("not found"); }
-      res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream" });
+      const hd = { "Content-Type": types[path.extname(file)] || "application/octet-stream" };
+      if (u.startsWith("/__waas_shared__/")) Object.assign(hd, { "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" });
+      if (u.endsWith("/harness.html") && url.searchParams.get("wa")) Object.assign(hd, WA_HEADERS);
+      res.writeHead(200, hd);
       res.end(data);
     });
   });
@@ -1537,6 +1567,178 @@ async function partsTests(browser, base) {
   await ctx.close();
 }
 
+// Smart select (needs the model: tools/test/get-smart-model.sh). Runs under WhatsApp-like headers (COEP, CSP).
+async function smartTests(browser, base) {
+  if (!fs.existsSync(path.join(SMART_DIR, "vision_encoder_fp16.onnx_data"))) {
+    check("smart: model present (run tools/test/get-smart-model.sh)", false, SMART_DIR);
+    return;
+  }
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  page.on("console", (m) => { if (/smart|onnx|ort|worker/i.test(m.text())) console.log("console:", m.text().slice(0, 200)); });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1&wa=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.parts && WAAS.smart);
+  const iso = await page.evaluate(() => ({ coi: self.crossOriginIsolated, csp: !!document.querySelector("script") }));
+  const settled = () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 15000 });
+  const toast = () => page.evaluate(() => WAAS.ui._root.querySelector(".toast").textContent);
+  const parts = () => page.evaluate(() => JSON.parse(JSON.stringify(WAAS.ui._state.parts)));
+  const pane = () => page.locator("#waas-root .pane:visible").first();
+  const finger = (steps) => page.evaluate(async (steps) => {
+    const el = WAAS.ui._root.querySelector(".crop"), r = el.getBoundingClientRect(), k = r.width / el.clientWidth;
+    for (const [type, id, x, y, wait] of steps) {
+      el.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: r.left + x * k, clientY: r.top + y * k, bubbles: true, composed: true, pointerType: "touch", isPrimary: id === 1 }));
+      if (wait) await new Promise((res) => setTimeout(res, wait));
+    }
+  }, steps);
+  const tap = (x, y) => finger([["pointerdown", 1, x, y], ["pointerup", 1, x, y]]);
+  const sq = () => page.evaluate(() => WAAS.ui._root.querySelector(".crop").clientWidth);
+  const hint = () => page.evaluate(() => WAAS.ui._root.querySelector(".phint").textContent);
+  const shape = () => page.evaluate(() => { const s = WAAS.ui._parts.PT.shape; return s && { n: s.pts.length, pts: s.pts, idx: s.idx, shapes: s.res ? s.res.shapes.map((x) => x.area) : null, running: s.running }; });
+  const idle = () => page.waitForFunction(() => { const s = WAAS.ui._parts.PT.shape; return s && s.res && !s.running; }, null, { timeout: 60000 });
+  // Is the figure's point (in figure.png pixels, 600×600 = the fit square) on part i?
+  const on = (i, x, y) => page.evaluate(({ i, x, y }) => WAAS.parts.covers(WAAS.ui._state.parts[i], x / 600, y / 600), { i, x, y });
+
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "figure.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 2));
+  await settled();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Parts" }).click();
+  await page.waitForFunction(() => WAAS.ui._parts.SM.st === "absent", null, { timeout: 10000 });
+  await page.waitForTimeout(100);
+  const pane0 = await pane().innerText();
+  check("smart: the Parts tab offers smart select, with its size and what it does", /Smart select/.test(pane0) && /Download \(20 MB\)/.test(pane0) && /exact shape/.test(pane0) && /Not now/.test(pane0), pane0);
+  await page.screenshot({ path: path.join(OUT, "smart-1-offer.png") });
+  await page.getByRole("button", { name: "Not now", exact: true }).click();
+  const pane0b = await pane().innerText();
+  check("smart: «Not now» folds the offer into a small link", !/Download \(20 MB\)/.test(pane0b) && /Smart select: parts that take the exact shape/.test(pane0b), pane0b);
+  await page.getByRole("button", { name: /Smart select: parts that take/ }).click();
+  // A failed download says why and offers to try again.
+  await page.evaluate(() => { window.__smartFail = "No internet connection. Try again when you are online."; });
+  await page.getByRole("button", { name: "Download (20 MB)", exact: true }).click();
+  await page.waitForFunction(() => /No internet connection/.test(WAAS.ui._root.textContent), null, { timeout: 5000 });
+  const paneF = await pane().innerText();
+  check("smart: a failed download says why and offers to try again", /No internet connection/.test(paneF) && /Try again/.test(paneF), paneF);
+  await page.evaluate(() => { window.__smartFail = ""; });
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.waitForFunction(() => /Downloading… [1-9]/.test(WAAS.ui._root.textContent), null, { timeout: 5000 });
+  const paneD = await pane().innerText();
+  check("smart: the download shows its progress", /Downloading… \d+%/.test(paneD), paneD);
+  await page.waitForFunction(() => /Smart select is ready/.test(WAAS.ui._root.querySelector(".toast").textContent), null, { timeout: 10000 });
+  const paneR = await pane().innerText();
+  check("smart: once downloaded the offer goes away and the app says it is ready", !/Download \(/.test(paneR) && !/Smart select:/.test(paneR), paneR);
+  // It looks at the picture right away, so the first tap is quick.
+  const t0 = Date.now();
+  await page.waitForFunction(() => { const sm = WAAS.ui._parts.smart(); return sm.encodedKey; }, null, { timeout: 90000 });
+  const encMs = Date.now() - t0;
+  check("smart: the picture is looked at as soon as it is ready (in the background)", encMs < 90000, encMs + " ms, isolated=" + iso.coi);
+
+  const b = await sq();
+  const k = b / 600;
+  const crop = page.locator("#waas-root .crop");
+  const shot = async (name) => { await crop.scrollIntoViewIfNeeded(); await crop.screenshot({ path: path.join(OUT, name) }); };
+  const n0 = (await parts()).length;
+  // The hand at the end of the right arm.
+  await tap(487 * k, 340 * k);
+  await idle();
+  const s1 = await shape(), p1 = await parts();
+  await shot("smart-2-hand.png");
+  const hi = p1.length - 1, hand = p1[hi];
+  check("smart: tapping the hand makes a part in the hand's shape (not the arm or the body)",
+    p1.length === n0 + 1 && !!hand.mask && await on(hi, 487, 340) && !(await on(hi, 400, 285)) && !(await on(hi, 300, 300)),
+    JSON.stringify({ shapes: s1.shapes, idx: s1.idx, x: hand.x, y: hand.y, rx: hand.rx, ry: hand.ry }));
+  check("smart: it finds where the hand joins the arm (the wrist)", !!hand.joint && Math.hypot(hand.joint[0] * 600 - 465, hand.joint[1] * 600 - 330) < 30, JSON.stringify(hand.joint));
+  const bar = () => page.evaluate(() => {
+    const r = WAAS.ui._root, q = (s) => r.querySelector(s), vis = (e) => !!e && e.offsetParent !== null && getComputedStyle(e).display !== "none";
+    const bs = [...q(".crop .psize").querySelectorAll("button")];
+    return { bar: vis(q(".crop .psize")), undo: vis(bs[0]) && !bs[0].disabled, smaller: vis(bs[1]) && !bs[1].disabled, bigger: vis(bs[2]) && !bs[2].disabled, done: vis(q(".crop .pdone")), hint: q(".phint").textContent };
+  });
+  const z1 = await bar();
+  check("smart: the square offers Bigger (hand → arm → person), ✓ Done, and says how to fine-tune", z1.bar && z1.bigger && !z1.smaller && !z1.undo && z1.done && /Tap outside it to add more/.test(z1.hint), JSON.stringify(z1));
+  const lay = await page.evaluate(() => {
+    const r = WAAS.ui._root, a = r.querySelector(".crop .psize").getBoundingClientRect(), d = r.querySelector(".crop .pdone").getBoundingClientRect(), c = r.querySelector(".crop").getBoundingClientRect();
+    return { overlap: !(a.right <= d.left || d.right <= a.left || a.bottom <= d.top || d.bottom <= a.top), inside: a.left >= c.left - 1 && a.bottom <= c.bottom + 1 && d.right <= c.right + 1, a: [a.left, a.right, a.top, a.bottom], d: [d.left, d.right, d.top, d.bottom] };
+  });
+  check("smart: Smaller / Bigger and ✓ Done fit on the square without overlapping", !lay.overlap && lay.inside, JSON.stringify(lay));
+  await page.getByRole("button", { name: "Bigger shape" }).click();
+  const s2 = await shape();
+  check("smart: Bigger takes the next shape (the arm with its hand)", s2.idx === 1 && s2.shapes[1] > s2.shapes[0] && await on(hi, 487, 340) && await on(hi, 455, 319), JSON.stringify(s2));
+  await shot("smart-3-bigger.png");
+  await page.getByRole("button", { name: "Bigger shape" }).click().catch(() => {});
+  await shot("smart-3-biggest.png");
+  await page.evaluate(() => WAAS.ui._parts.shapeStep(-9));
+  check("smart: Smaller goes back to the hand", (await shape()).idx === 0 && !(await on(hi, 400, 285)) && JSON.stringify((await parts())[hi].mask) === JSON.stringify(hand.mask), "");
+  // Tap the arm (outside the hand): it joins the shape. Tap it again (now inside): it is taken away.
+  await tap(410 * k, 285 * k);
+  await idle();
+  const sPlus = await shape(), z2 = await bar();
+  check("smart: a tap outside the shape adds that bit (the arm)", sPlus.n === 2 && sPlus.pts[1][2] === 1 && await on(hi, 410, 285) && await on(hi, 487, 340), JSON.stringify(sPlus));
+  check("smart: after a second tap, ↶ can take it back", z2.undo, JSON.stringify(z2));
+  await tap(395 * k, 275 * k);
+  const sMinus = await shape();
+  check("smart: a tap inside the shape takes away (a minus tap)", sMinus.n === 3 && sMinus.pts[2][2] === 0, JSON.stringify(sMinus.pts));
+  await idle();
+  const sM2 = await shape();
+  check("smart: …and the arm is gone again (the hand stays)", (sM2.n === 2 || !(await on(hi, 395, 275))) && await on(hi, 487, 340), JSON.stringify(sM2));
+  await shot("smart-4-taps.png");
+  while ((await shape()).n > 1) { await page.getByRole("button", { name: "Take back the last tap" }).click(); await idle(); }
+  check("smart: ↶ takes taps back, down to the first one", (await shape()).n === 1 && !(await bar()).undo && !(await on(hi, 400, 285)) && await on(hi, 487, 340), JSON.stringify(await shape()));
+  // ✓ Done: back to the part's settings, playing.
+  await page.locator("#waas-root .crop .pdone").click();
+  await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 10000 }).catch(() => {});
+  const after = await page.evaluate(() => ({ mode: WAAS.ui._parts.PT.mode, shape: !!WAAS.ui._parts.PT.shape, playing: WAAS.ui._pv.playing }));
+  const paneDone = await pane().innerText();
+  check("smart: ✓ Done ends choosing, plays it and explains the shaped part", !after.shape && after.mode !== "shape" && after.playing && /Drag the shape/.test(paneDone) && /Back to the plain oval/.test(paneDone), JSON.stringify(after) + " " + paneDone.slice(0, 300));
+  await settled();
+  check("smart: the shape survives saving and loading the project", await page.evaluate(() => { const p = WAAS.ui._state.parts.at(-1), q = WAAS.parts.normalize([JSON.parse(JSON.stringify(p))])[0]; return !!q.mask && JSON.stringify(q.mask) === JSON.stringify(p.mask) && JSON.stringify(q.joint) === JSON.stringify(p.joint) && JSON.stringify(q.pts) === JSON.stringify(p.pts); }), "");
+  // Swing turns around the wrist, and moves the hand but not the body.
+  await pane().locator(".chipb", { hasText: "Swing" }).click();
+  const sw = (await parts()).at(-1);
+  check("smart: Swing turns the hand around the wrist", Math.hypot(sw.px - sw.joint[0], sw.py - sw.joint[1]) < 0.002 && /yellow dot/.test(await pane().innerText()), JSON.stringify({ px: sw.px, py: sw.py, joint: sw.joint }));
+  await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 10000 }).catch(() => {});
+  const watch = (x, y) => page.evaluate(async ({ x, y }) => {
+    const c = WAAS.ui._root.querySelector(".crop canvas.slc:not([style*='none'])");
+    if (!c) return null;
+    const seen = new Set(), t = new OffscreenCanvas(c.width, c.height), tx = t.getContext("2d", { willReadFrequently: true });
+    const k = c.width / WAAS.ui._root.querySelector(".crop").clientWidth, t0 = performance.now();
+    while (performance.now() - t0 < 2100) {
+      await new Promise((r) => setTimeout(r, 30));
+      tx.clearRect(0, 0, t.width, t.height); tx.drawImage(c, 0, 0);
+      const d = tx.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data;
+      seen.add(d[2] > d[0] + 40 ? "sky" : d[0] > d[1] + 100 ? "red" : d[0] > d[2] + 40 ? "skin" : "mix");
+    }
+    return [...seen].sort();
+  }, { x, y });
+  const tips = [];
+  for (const [x, y] of [[487, 369], [487, 311], [515, 340], [506, 352]]) tips.push(await watch(x * k, y * k));
+  const body = await watch(300 * k, 300 * k), swung = tips.some((t) => t && t.includes("skin") && t.includes("sky"));
+  check("smart: the preview swings the hand and leaves the body still", swung && body && body.join() === "red", JSON.stringify({ tips, body }));
+  await shot("smart-5-swing.png");
+  // Fine-tune later: «✨ Smart shape» goes on from the same taps.
+  await pane().locator(".chipb", { hasText: "Smart shape" }).click();
+  await idle();
+  const sAgain = await shape();
+  check("smart: «✨ Smart shape» reopens the shape from its taps", !!sAgain && sAgain.n === 1 && Math.abs(sAgain.pts[0][0] - 487 / 600) < 0.01 && !(await on(hi, 400, 285)), JSON.stringify(sAgain));
+  await page.locator("#waas-root .crop .pdone").click();
+  await settled();
+  // Back to the plain oval, then undo.
+  await pane().getByRole("button", { name: "↺ Back to the plain oval" }).click();
+  const pOval = (await parts()).at(-1);
+  check("smart: «Back to the plain oval» drops the shape", !pOval.mask && !pOval.joint && !pOval.pts, JSON.stringify(pOval).slice(0, 160));
+  await settled();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(200);
+  check("smart: undo brings the shape back", !!(await parts()).at(-1).mask, "");
+  // The sticker is made with the shaped part.
+  await page.locator("#waas-root .body").getByRole("button", { name: "Create sticker" }).click();
+  const made = await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 120000 }).then(() => true).catch(() => false);
+  check("smart: a sticker with a shaped part is made", made, await toast());
+  await ctx.close();
+}
+
 (async () => {
   makeMedia();
   const srv = await serve();
@@ -1568,6 +1770,7 @@ async function partsTests(browser, base) {
     if (want("remix")) await remixTests(browser, base);
     if (want("cutout")) await cutoutTests(browser, base);
     if (want("parts")) await partsTests(browser, base);
+    if (want("smart")) await smartTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

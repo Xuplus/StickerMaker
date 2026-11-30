@@ -93,7 +93,17 @@ class MainActivity : ComponentActivity() {
         // Behind the status bar: WhatsApp Web's background in each theme.
         const val BAR_LIGHT = 0xFFFFFFFF.toInt()
         const val BAR_DARK = 0xFF111B21.toInt()
-        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "parts.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
+        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
+        // Smart select for moving parts: EdgeTAM (Apache-2.0) as ONNX, fp16, from a pinned revision of
+        // onnx-community/EdgeTAM-ONNX on Hugging Face. Downloaded once on request, checked byte for byte.
+        const val SMART_URL = "https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/9c77c7bff7fd0f3079585fa17af7f730ddc531ed/onnx/"
+        data class SmartFile(val name: String, val size: Long, val sha256: String)
+        val SMART_FILES = listOf(
+            SmartFile("vision_encoder_fp16.onnx", 167617, "d8f560849085892866a5c652a600cafbbd301e11c15ff0d89c81e15fe91264ac"),
+            SmartFile("vision_encoder_fp16.onnx_data", 9739536, "6a6741eb00b3049939675569818b207953cb13113a80ca9580c9c714d8646b38"),
+            SmartFile("prompt_encoder_mask_decoder_fp16.onnx", 229799, "f6c0e539017b05ff12cd5be869f2a125d946dee10f6e79b64a7466dfceafafb9"),
+            SmartFile("prompt_encoder_mask_decoder_fp16.onnx_data", 10454016, "bda4d98aef24b7589313f9771c8d2d6380716a256bf5c926326eaf5054097d5b"),
+        )
     }
 
     private lateinit var web: WebView
@@ -106,6 +116,8 @@ class MainActivity : ComponentActivity() {
     private val net = Executors.newFixedThreadPool(3)
     // One cut-out at a time: the model is big and the phone has one GPU.
     private val cutter = Executors.newSingleThreadExecutor()
+    // One smart-select download at a time (a second request waits, then finds the files there).
+    private val smartNet = Executors.newSingleThreadExecutor()
     private val segmenter: SubjectSegmenter by lazy {
         SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundBitmap().build())
     }
@@ -540,6 +552,9 @@ class MainActivity : ComponentActivity() {
     private fun serveShared(url: Uri): WebResourceResponse? {
         val s = url.toString()
         if (!s.startsWith(SHARED_PREFIX)) return null
+        // Smart select: ONNX Runtime (bundled) and the model (downloaded), for the page's worker.
+        val path = (url.path ?: "").removePrefix("/__waas_shared__/")
+        if (path.startsWith("ort/") || path.startsWith("smart/")) return serveSmart(path)
         // Files bundled with the app (the meme caption font), served on WhatsApp's origin.
         val asset = s.removePrefix(SHARED_PREFIX).removePrefix("asset/")
         if (asset != s.removePrefix(SHARED_PREFIX)) {
@@ -556,6 +571,116 @@ class MainActivity : ComponentActivity() {
             WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), contentResolver.openInputStream(uri))
         } catch (e: Exception) {
             WebResourceResponse("text/plain", "utf-8", 500, "Error", mapOf(), null)
+        }
+    }
+
+    private fun serveSmart(path: String): WebResourceResponse {
+        val notFound = WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
+        // Same-origin, and fine for a page that requires CORP/COEP (WhatsApp's does).
+        val headers = mapOf("Cache-Control" to "no-store", "Cross-Origin-Resource-Policy" to "same-origin", "Cross-Origin-Embedder-Policy" to "require-corp")
+        return try {
+            if (path.startsWith("ort/")) {
+                val name = path.removePrefix("ort/")
+                if (!Regex("[a-z0-9._-]+\\.(js|mjs|wasm)").matches(name)) return notFound
+                val type = if (name.endsWith(".wasm")) "application/wasm" else "text/javascript"
+                WebResourceResponse(type, if (type == "text/javascript") "utf-8" else null, 200, "OK", headers, assets.open("waas/ort/$name"))
+            } else {
+                val f = SMART_FILES.find { it.name == path.removePrefix("smart/") } ?: return notFound
+                val file = File(smartDir(), f.name)
+                if (file.length() != f.size) return notFound
+                WebResourceResponse("application/octet-stream", null, 200, "OK", headers, file.inputStream())
+            }
+        } catch (e: Exception) {
+            notFound
+        }
+    }
+
+    // ------------------------------------------------------------------ smart select model
+
+    private fun smartDir() = File(filesDir, "smart")
+    private fun smartReady() = SMART_FILES.all { File(smartDir(), it.name).length() == it.size }
+
+    /**
+     * status → {ready, mb}; get → downloads what is missing (progress: percent as text), resuming a
+     * cut-off download, and checks every file's SHA-256; remove → deletes it.
+     */
+    private fun smartModel(id: String, action: String) {
+        when (action) {
+            "status" -> netReply(id, true, JSONObject().put("ready", smartReady()).put("mb", Math.round(SMART_FILES.sumOf { it.size } / 1e6)).toString())
+            "remove" -> smartNet.execute {
+                smartDir().deleteRecursively()
+                netReply(id, true, "{}")
+            }
+            "get" -> smartNet.execute {
+                try {
+                    val dir = smartDir().apply { mkdirs() }
+                    val total = SMART_FILES.sumOf { it.size }
+                    var before = SMART_FILES.filter { File(dir, it.name).length() == it.size }.sumOf { it.size }
+                    var lastPct = -1
+                    val report = { got: Long ->
+                        val pct = (100 * (before + got) / total).toInt()
+                        if (pct != lastPct) { lastPct = pct; netProgress(id, pct.toString()) }
+                    }
+                    report(0)
+                    for (f in SMART_FILES) {
+                        val out = File(dir, f.name)
+                        if (out.length() == f.size) continue
+                        smartFetch(f, File(dir, f.name + ".part"), report)
+                        val tmp = File(dir, f.name + ".part")
+                        if (!tmp.renameTo(out)) throw Exception("Could not save the smart select files")
+                        before += f.size
+                    }
+                    netReply(id, true, JSONObject().put("ready", true).toString())
+                } catch (e: Exception) {
+                    Log.w("AudioStickers", "smart download", e)
+                    val msg = when (e) {
+                        is java.net.UnknownHostException -> "No internet connection. Try again when you are online."
+                        is java.net.SocketTimeoutException -> "The download stalled. Try again: it goes on where it stopped."
+                        else -> e.message ?: e.toString()
+                    }
+                    netReply(id, false, msg)
+                }
+            }
+            else -> netReply(id, false, "Unknown request")
+        }
+    }
+
+    /** Downloads one file into tmp (going on from what tmp already has), checking its size and SHA-256. */
+    private fun smartFetch(f: SmartFile, tmp: File, report: (Long) -> Unit) {
+        var have = if (tmp.exists() && tmp.length() < f.size) tmp.length() else 0L
+        if (have == 0L) tmp.delete()
+        val c = URL(SMART_URL + f.name).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 30000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "AudioStickers/${appVersion()} (Android)")
+        if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
+        val code = c.responseCode
+        if (code == 200) have = 0L else if (code != 206) throw Exception("The download failed (HTTP $code). Try again later.")
+        val md = MessageDigest.getInstance("SHA-256")
+        if (have > 0) tmp.inputStream().use { input ->
+            val buf = ByteArray(256 * 1024)
+            while (true) { val n = input.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+        }
+        c.inputStream.use { input ->
+            java.io.FileOutputStream(tmp, have > 0).use { out ->
+                val buf = ByteArray(256 * 1024)
+                var got = have
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    got += n
+                    if (got > f.size) throw Exception("The download is not what was expected")
+                    md.update(buf, 0, n)
+                    out.write(buf, 0, n)
+                    report(got)
+                }
+            }
+        }
+        val sha = md.digest().joinToString("") { "%02x".format(it) }
+        if (tmp.length() != f.size || sha != f.sha256) {
+            tmp.delete()
+            throw Exception("The download was damaged. Try again.")
         }
     }
 
@@ -719,6 +844,10 @@ class MainActivity : ComponentActivity() {
         /** Async background removal of a picture (base64 JPEG/PNG); answers with {url, width, height}. */
         @JavascriptInterface
         fun cutout(id: String, base64: String) = this@MainActivity.cutout(id, base64)
+
+        /** Smart select model: action "status", "get" (download, with progress) or "remove". */
+        @JavascriptInterface
+        fun smartModel(id: String, action: String) = this@MainActivity.smartModel(id, action)
 
         @JavascriptInterface
         fun takeShared(): String = synchronized(pendingShared) {

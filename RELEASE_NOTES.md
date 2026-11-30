@@ -1,4 +1,4 @@
-- **Parts:** make part of a photo move: a wobbling belly, a talking jaw, a waving arm, bulging eyes, a head that bobs to the beat. Tap what should move, pick a motion (Jiggle, Bounce, Swing, Pulse, Stretch, Shake, Wave) and when it moves (steady, on the beat, with the sound or on your extra sounds).
-- **Act it out:** while the preview plays, move a part with your finger; it repeats your movement in time with the sound.
-- **Brush:** paint more of the picture into a part, or keep something still.
-- **Updates:** the update check now explains why it fails while the app's GitHub repository is private, and can work with an update token (see the README).
+- **✨ Smart select for moving parts:** tap a hand, a head or a person and the part takes its exact shape instead of an oval. *Bigger ＋* / *− Smaller* on the square step through hand → arm → whole person. Tap outside the shape to add a bit, inside to take it away, and *↶* to undo a tap.
+- Shaped parts know where they are attached (a wrist, a neck), so *Swing* turns them around that joint.
+- *✨ Smart shape* in a part's settings fine-tunes its shape later; *Back to the plain oval* returns to the oval.
+- Smart select needs a one-time 20 MB download, offered in the *Parts* tab. After that it works offline, and your photos never leave the phone.

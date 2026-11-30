@@ -163,6 +163,12 @@
   .crop .cap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
   .crop .phint { top: 10px; bottom: auto; }
   .crop .pdone { position: absolute; right: 10px; bottom: 10px; padding: 8px 16px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .crop .psize { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
+  .crop .psize button { padding: 8px 11px; border-radius: 18px; border: none; background: rgba(0,0,0,.62); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
+  .crop .psize button:disabled { opacity: .35; }
+  .smartcard { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .smartcard > b { display: block; margin-bottom: 4px; }
+  .smartcard .bar { margin-top: 8px; }
   .playfab { flex: none; width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-fg); font-size: 16px; padding: 0; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 12px -14px 0; padding: 2px 14px 4px; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
@@ -636,8 +642,8 @@
     // Moving parts (photos), see parts.js. PT: what the Parts tab is doing on the square.
     const PARTS = WAAS.parts;
     S.parts = [];
-    const PT = { sel: -1, mode: null /* place | paint | erase | act */, ptrs: new Map(), drag: null, rec: null, recRaf: 0, planKey: "", plan: null,
-      srcKey: "", src: null, rd: null, overKey: "", brushAt: null, lastBrush: null, fullWarned: false };
+    const PT = { sel: -1, mode: null /* place | shape | paint | erase | act */, ptrs: new Map(), drag: null, rec: null, recRaf: 0, planKey: "", plan: null,
+      srcKey: "", src: null, rd: null, overKey: "", brushAt: null, lastBrush: null, fullWarned: false, shape: null };
     const partsOn = () => !!(S.visual && S.visual.kind === "image");
     const editingParts = () => partsOn() && S.tab === "parts";
     const selPart = () => (partsOn() && PT.sel >= 0 ? S.parts[PT.sel] || null : null);
@@ -671,10 +677,15 @@
     const partHint = h("div", { class: "hint phint", style: "display:none" });
     // Ends «Add a part», «Act it out» or the brush, right on the square (their buttons may be scrolled away).
     const partDone = h("button", { class: "pdone", style: "display:none" }, "✓ Done");
+    // Smart select, on the square: step between the shapes found (hand → arm → person) and take back a tap.
+    const pUndoTap = h("button", { title: "Take back the last tap", "aria-label": "Take back the last tap" }, "↶");
+    const pSmaller = h("button", { title: "A smaller shape", "aria-label": "Smaller shape" }, "− Smaller");
+    const pBigger = h("button", { title: "A bigger shape", "aria-label": "Bigger shape" }, "Bigger ＋");
+    const partSize = h("div", { class: "psize", style: "display:none" }, pUndoTap, pSmaller, pBigger);
     const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
-    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partDone);
+    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, partDone);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
     const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
@@ -901,10 +912,20 @@
     }
     // What the square says while a Parts tool is in use, and its «Done».
     function partHints() {
-      partHint.textContent = PT.rec ? "● Recording: move your finger, lift to stop" : PT.mode === "act" && editingParts() ? (PV.playing ? "Press the part and move it" : PV.starting ? "Starting the preview…" : "Press the part to play it") : PT.mode === "place" && editingParts() ? "Tap what should move"
+      const sh = PT.mode === "shape" ? PT.shape : null;
+      partHint.textContent = PT.rec ? "● Recording: move your finger, lift to stop" : PT.mode === "act" && editingParts() ? (PV.playing ? "Press the part and move it" : PV.starting ? "Starting the preview…" : "Press the part to play it")
+        : PT.mode === "place" && editingParts() ? (smartOn() ? "Tap what should move: a hand, a head, a person…" : "Tap what should move")
+        : sh && editingParts() ? (sh.waiting ? "Looking at the picture… (a few seconds)" : sh.running ? "Finding the shape…" : "Tap outside it to add more · inside to take away")
         : PT.mode === "paint" && editingParts() ? "Paint over more that should move" : PT.mode === "erase" && editingParts() ? "Paint over what should stay still" : "";
       partHint.style.display = partHint.textContent ? "" : "none";
       partDone.style.display = PT.mode && editingParts() ? "" : "none";
+      const shapes = sh && sh.res ? sh.res.shapes.length : 0;
+      partSize.style.display = sh && editingParts() && (shapes > 1 || sh.pts.length > 1) ? "" : "none";
+      pSmaller.style.display = pBigger.style.display = shapes > 1 ? "" : "none";
+      pSmaller.disabled = !shapes || sh.idx <= 0 || sh.running;
+      pBigger.disabled = !shapes || sh.idx >= shapes - 1 || sh.running;
+      pUndoTap.style.display = sh && sh.pts.length > 1 ? "" : "none";
+      pUndoTap.disabled = !!(sh && sh.running);
     }
     const wantsLoop = () => visible && S.visual && (PV.playing || (S.visual.kind === "gif" && S.gif) || (S.visual.kind === "video" && !vTrim.media.paused));
     function loop() {
@@ -1452,7 +1473,9 @@
         const c = pt(p.x, p.y), v = pt(p.px, p.py);
         return { ...p, x: c.x, y: c.y, px: v.x, py: v.y, rx: p.rx * k, ry: p.ry * k,
           strokes: p.strokes.map((s) => ({ ...s, x: s.x * sx, y: s.y * sy, r: s.r * k })),
-          path: p.path ? p.path.map((q) => [q[0] * sx, q[1] * sy]) : null };
+          path: p.path ? p.path.map((q) => [q[0] * sx, q[1] * sy]) : null,
+          pts: p.pts ? p.pts.map((q) => { const t = pt(q[0], q[1]); return [t.x, t.y, q[2]]; }) : null,
+          joint: p.joint ? (({ x, y }) => [x, y])(pt(p.joint[0], p.joint[1])) : null };
       });
     }
     // Shows another version of the same photo, keeping effects, text and moving parts.
@@ -1582,13 +1605,10 @@
       const ends = [{ x: cx + sa * ry, y: cy - ca * ry }, { x: cx - sa * ry, y: cy + ca * ry }];
       const room = (q) => Math.min(...[tip, pivot].filter(Boolean).map((o) => dist(o, q)), 1e9);
       const hdot = room(ends[1]) > room(ends[0]) + 1 ? ends[1] : ends[0];
-      return { cx, cy, rx, ry, R, a: p.a, m, wdot: { x: cx + ca * rx, y: cy + sa * rx }, hdot, tip, pivot };
+      // A smart shape is sized and turned by pinching: no oval dots.
+      return { cx, cy, rx, ry, R, a: p.a, m, mask: p.mask, wdot: p.mask ? null : { x: cx + ca * rx, y: cy + sa * rx }, hdot: p.mask ? null : hdot, tip, pivot };
     }
-    const inOval = (g, pt, extra = 0) => {
-      const dx = pt.x - g.cx, dy = pt.y - g.cy, c = Math.cos(-g.a), s = Math.sin(-g.a);
-      const u = (dx * c - dy * s) / (g.rx + extra), v = (dx * s + dy * c) / (g.ry + extra);
-      return u * u + v * v <= 1;
-    };
+    const inOval = (g, pt, extra = 0) => PARTS.covers({ x: g.cx, y: g.cy, rx: g.rx, ry: g.ry, a: g.a, mask: g.mask }, pt.x, pt.y, extra);
     function hitPart(pt) {
       const B = cropBox.clientWidth, p = selPart();
       if (p) {
@@ -1603,7 +1623,9 @@
     function fixPivot(p) {
       if (p.pivotSet) return;
       const m = p.motion;
-      if (m === "swing") { p.px = p.x + Math.sin(p.a) * p.ry; p.py = p.y - Math.cos(p.a) * p.ry; }
+      // A smart shape knows where it is attached (wrist, shoulder, neck): that is the joint.
+      if (p.joint && (m === "swing" || m === "stretch" || m === "wave")) { p.px = p.joint[0]; p.py = p.joint[1]; }
+      else if (m === "swing") { p.px = p.x + Math.sin(p.a) * p.ry; p.py = p.y - Math.cos(p.a) * p.ry; }
       else if (m === "stretch" || m === "wave") {
         const c = Math.cos(p.dir - p.a), s = Math.sin(p.dir - p.a), half = Math.sqrt((p.rx * c) ** 2 + (p.ry * s) ** 2);
         p.px = p.x - Math.cos(p.dir) * half; p.py = p.y - Math.sin(p.dir) * half;
@@ -1648,7 +1670,9 @@
       const B = cropBox.clientWidth;
       const on = editingParts() && B > 0;
       const playing = PV.playing;
-      const key = on ? JSON.stringify(S.parts) + [PT.sel, PT.mode, playing, B, S.crop.z, S.crop.cx, S.crop.cy, PT.brushAt && PT.brushAt.x, PT.brushAt && PT.brushAt.y, !!PT.rec].join() : "off";
+      const sh = PT.mode === "shape" ? PT.shape : null;
+      const key = on ? JSON.stringify(S.parts) + [PT.sel, PT.mode, playing, B, S.crop.z, S.crop.cx, S.crop.cy, PT.brushAt && PT.brushAt.x, PT.brushAt && PT.brushAt.y, !!PT.rec].join()
+        + (sh ? JSON.stringify(sh.pts) + sh.running + sh.idx : "") : "off";
       if (key === PT.overKey) return;
       PT.overKey = key;
       partCanvas.style.display = on ? "" : "none";
@@ -1662,7 +1686,11 @@
       const sq = PARTS.toSquare(S.parts, S.crop, srcDims());
       const ring = (g, dash, wdt) => {
         ctx.beginPath();
-        ctx.ellipse(g.cx, g.cy, Math.max(1, g.rx), Math.max(1, g.ry), g.a, 0, 2 * Math.PI);
+        if (g.mask) {
+          // The smart shape's outline, carried by the part's frame.
+          const c = Math.cos(g.a), s2 = Math.sin(g.a), X = (q) => g.cx + q[0] * g.rx * c - q[1] * g.ry * s2, Y = (q) => g.cy + q[0] * g.rx * s2 + q[1] * g.ry * c;
+          for (const [a, b] of PARTS.outline(g.mask)) { ctx.moveTo(X(a), Y(a)); ctx.lineTo(X(b), Y(b)); }
+        } else ctx.ellipse(g.cx, g.cy, Math.max(1, g.rx), Math.max(1, g.ry), g.a, 0, 2 * Math.PI);
         ctx.setLineDash([]); ctx.lineWidth = wdt + 2; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.stroke();
         ctx.setLineDash(dash); ctx.lineWidth = wdt; ctx.strokeStyle = "#fff"; ctx.stroke();
         ctx.setLineDash([]);
@@ -1673,7 +1701,13 @@
       };
       S.parts.forEach((p, i) => {
         const g = partGeo(p, B), sel = i === PT.sel;
-        if (sel && !playing) {
+        if (sel && sh && p.mask) {
+          // Choosing the shape: show it plainly (the soft edge comes back with ✓ Done).
+          ctx.save(); ctx.translate(g.cx, g.cy); ctx.rotate(g.a);
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(maskTint(p.mask), -g.rx, -g.ry, 2 * g.rx, 2 * g.ry);
+          ctx.restore();
+        } else if (sel && !playing) {
           // How much each spot moves with the part: the soft edge and the brush strokes show here.
           const w = PARTS.weightMap(sq[i]);
           let c = wTint.get(w);
@@ -1695,7 +1729,7 @@
           ctx.fillStyle = "#fff"; ctx.fillText(String(i + 1), g.cx, g.cy + 0.5);
           return;
         }
-        if (PT.mode === "paint" || PT.mode === "erase") return;
+        if (PT.mode === "paint" || PT.mode === "erase" || sh) return;
         if (g.tip) {
           const ang = Math.atan2(g.tip.y - g.cy, g.tip.x - g.cx);
           for (const [wd, col] of [[5, "rgba(0,0,0,.45)"], [2.5, "#fff"]]) {
@@ -1708,15 +1742,44 @@
           ctx.lineTo(g.tip.x + Math.cos(ang - 2.5) * 13, g.tip.y + Math.sin(ang - 2.5) * 13);
           ctx.closePath(); ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.stroke();
         }
-        dot(g.wdot, 7, "#fff");
-        dot(g.hdot, 7, "#fff");
+        if (g.wdot) dot(g.wdot, 7, "#fff");
+        if (g.hdot) dot(g.hdot, 7, "#fff");
         if (g.pivot) { dot(g.pivot, 8, "#ffc233"); dot(g.pivot, 2.5, "#000"); }
       });
+      if (sh) {
+        // The taps: ＋ what is in, − what was taken out.
+        const V = pView();
+        ctx.font = "700 13px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        for (const q of sh.pts) {
+          const t = V.toSq(q[0], q[1]), at = { x: t.x * B, y: t.y * B };
+          dot(at, 9, q[2] ? "#25d366" : "#ff5c5c");
+          ctx.fillStyle = "#fff"; ctx.fillText(q[2] ? "+" : "−", at.x, at.y + 0.5);
+        }
+        if (sh.running) {
+          const q = sh.pts[sh.pts.length - 1], t = V.toSq(q[0], q[1]);
+          ctx.beginPath(); ctx.arc(t.x * B, t.y * B, 16, 0, 2 * Math.PI);
+          ctx.setLineDash([4, 5]); ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke(); ctx.setLineDash([]);
+        }
+      }
       if ((PT.mode === "paint" || PT.mode === "erase") && PT.brushAt) {
         const r = 0.05 * B;
         ctx.beginPath(); ctx.arc(PT.brushAt.x, PT.brushAt.y, r, 0, 2 * Math.PI);
         ctx.lineWidth = 2; ctx.strokeStyle = PT.mode === "paint" ? "#fff" : "#ff6b6b"; ctx.stroke();
       }
+    }
+    // A smart shape as a see-through tint (n×n, drawn stretched over the part's frame).
+    const tintCache = new Map();
+    function maskTint(m) {
+      const k = m.n + ":" + m.d;
+      let c = tintCache.get(k);
+      if (c) return c;
+      const n = m.n, b = PARTS.maskBits(m) || new Uint8Array(n * n), id = new ImageData(n, n);
+      for (let q = 0; q < n * n; q++) { id.data[q * 4] = 37; id.data[q * 4 + 1] = 211; id.data[q * 4 + 2] = 102; id.data[q * 4 + 3] = b[q] ? 115 : 0; }
+      c = new OffscreenCanvas(n, n);
+      c.getContext("2d").putImageData(id, 0, 0);
+      if (tintCache.size > 12) tintCache.delete(tintCache.keys().next().value);
+      tintCache.set(k, c);
+      return c;
     }
     function partsChanged() {
       PT.overKey = "";
@@ -1725,8 +1788,9 @@
       kick();
       softRefresh();
     }
-    function addPartAt(pt) {
+    function addPartAt(pt, plain) {
       if (S.parts.length >= PARTS.MAX) { ptoast(`Up to ${PARTS.MAX} moving parts.`); PT.mode = null; refresh(); return; }
+      if (!plain && smartOn()) { smartAdd(pt); return; }
       const B = cropBox.clientWidth, V = pView(), f = V.toFit(pt.x / B, pt.y / B);
       const p = PARTS.make(f.x, f.y, 0.12 / V.z);
       p.amt = 0.6;
@@ -1744,6 +1808,9 @@
       if ("motion" in patch && patch.motion !== p.motion && !p.dirSet) {
         // A natural first direction: hop up, stretch down (a jaw), the rest sideways.
         patch.dir = patch.motion === "bounce" ? -Math.PI / 2 : patch.motion === "stretch" ? Math.PI / 2 : 0;
+        // Away from the joint: a stretching neck goes up, a waving tail goes out.
+        if (p.joint && (patch.motion === "stretch" || patch.motion === "wave") && Math.hypot(p.x - p.joint[0], p.y - p.joint[1]) > 0.01)
+          patch.dir = Math.atan2(p.y - p.joint[1], p.x - p.joint[0]);
       }
       Object.assign(p, patch);
       fixPivot(p);
@@ -1759,6 +1826,7 @@
       ev.preventDefault();
       PT.ptrs.set(ev.pointerId, pt);
       const p = selPart();
+      if (PT.mode === "shape") { PT.drag = PT.ptrs.size === 1 ? { kind: "shape", start: pt } : null; return; }
       if (PT.ptrs.size === 2 && p && !PT.rec && (!PT.drag || PT.drag.kind === "move")) {
         const [a, b] = [...PT.ptrs.values()];
         PT.drag = { kind: "pinch", base: { ...p }, d0: Math.max(10, dist(a, b)), a0: Math.atan2(b.y - a.y, b.x - a.x), c0: centroid([a, b]) };
@@ -1822,6 +1890,7 @@
       PT.drag = null;
       PT.lastBrush = null;
       if (d && d.kind === "place" && ev.type === "pointerup") addPartAt(d.start);
+      if (d && d.kind === "shape" && ev.type === "pointerup" && dist(d.start, localPt(ev)) < 20) shapeTap(d.start);
       refresh();
     }
     function partsWheel(ev) {
@@ -1899,12 +1968,225 @@
       partsChanged();
       refresh();
     }
+    // ---- smart select: tap something and the part takes its shape (see smart.js)
+    // SM.st: unknown → none (not in the app) | absent | downloading | ready | error. The picture is looked at
+    // once when the Parts tab opens, so taps are answered quickly.
+    const SM = { st: "unknown", pct: 0, msg: "", broken: "", later: !!store.get("waas-smart-later", false), checking: false, failKey: "" };
+    let smartInst = null;
+    const smart = () => smartInst || (smartInst = WAAS.smart.create({ call: (...a) => netCall(...a), version: P.appVersion || "",
+      base: new URL(window.WAAS_SMART_BASE || "/__waas_shared__/", location.href).href }));
+    const smartOn = () => SM.st === "ready" && !SM.broken && !!WAAS.smart;
+    const smartKey = () => { const d = srcDims(); return picImg.src + "|" + (d ? d.w + "x" + d.h : ""); };
+    // The fit square of the picture: the space parts live in.
+    const drawFit = (ctx, side) => {
+      const d = srcDims(), u = Math.min(1 / d.w, 1 / d.h), W1 = d.w * u, H1 = d.h * u;
+      ctx.drawImage(picImg, side * (0.5 - W1 / 2), side * (0.5 - H1 / 2), side * W1, side * H1);
+    };
+    function smartCheck() {
+      if (SM.st !== "unknown" || SM.checking || !WAAS.smart) return;
+      if (!smart().supported()) { SM.st = "none"; return; }
+      SM.checking = true;
+      smart().check().then((st) => { SM.st = st; SM.mb = smart().mb || 20; }).catch(() => { SM.st = "absent"; })
+        .finally(() => { SM.checking = false; refresh(); smartWarm(); });
+    }
+    function smartWarm() {
+      if (!smartOn() || !editingParts() || !picImg.complete || !picImg.naturalWidth || !srcDims()) return;
+      const key = smartKey(), sm = smart();
+      if (sm.encodedKey === key || (sm.encoding && sm.encoding.key === key) || SM.failKey === key) return;
+      sm.prepare(key, drawFit).then(() => { partHints(); }).catch((e) => {
+        SM.failKey = key;
+        log("warn", "ui:smart-prepare", String(e.message || e));
+        if (!sm.encodedKey) { SM.broken = String(e.message || e); refresh(); }
+      });
+    }
+    async function smartDownload() {
+      if (SM.st === "downloading") return;
+      SM.st = "downloading"; SM.pct = 0; SM.msg = ""; SM.broken = ""; SM.failKey = "";
+      refresh();
+      try {
+        await smart().download((f) => { SM.pct = f; smartCardRefresh(); });
+        SM.st = "ready";
+        ptoast("✨ Smart select is ready: tap what should move.");
+        smartWarm();
+      } catch (e) {
+        SM.st = "error"; SM.msg = String(e.message || e);
+      }
+      refresh();
+    }
+    // First tap: find the shape there and make it a part.
+    function smartAdd(pt) {
+      const B = cropBox.clientWidth, f = pView().toFit(pt.x / B, pt.y / B);
+      if (f.x < 0 || f.y < 0 || f.x > 1 || f.y > 1) { ptoast("Tap on the picture."); return; }
+      startShape(-1, [[f.x, f.y, 1]], pt);
+    }
+    // Choosing a shape for part i (-1: a new part) from taps [x, y, 1 = in | 0 = out] (fit units).
+    function startShape(i, pts, at) {
+      if (PV.playing || PV.starting) stopPreview();
+      PT.mode = "shape";
+      PT.shape = { i, pts, res: null, idx: 0, running: false, waiting: false, dirty: false, tries: 0, at };
+      log("info", "ui:smart-start", { part: i, taps: pts.length });
+      refresh(); drawParts(); renderPreview();
+      runShape();
+    }
+    function endShape() {
+      const sh = PT.shape;
+      PT.shape = null;
+      if (PT.mode === "shape") PT.mode = null;
+      if (sh && sh.i >= 0 && S.parts[sh.i] && !PV.playing && !PV.starting) startPreview();
+    }
+    function shapeTap(pt) {
+      const sh = PT.shape;
+      if (!sh) return;
+      const B = cropBox.clientWidth, f = pView().toFit(pt.x / B, pt.y / B);
+      if (f.x < 0 || f.y < 0 || f.x > 1 || f.y > 1) { ptoast("Tap on the picture."); return; }
+      if (sh.pts.length >= 20) { ptoast("That's as many taps as one shape can take."); return; }
+      // Inside the shape: take that away. Outside: add it.
+      let inside = false;
+      const cur = sh.res && sh.res.shapes[sh.idx];
+      if (cur) { const N = sh.res.N; inside = !!cur.bits[Math.min(N - 1, Math.floor(f.y * N)) * N + Math.min(N - 1, Math.floor(f.x * N))]; }
+      sh.pts.push([f.x, f.y, inside ? 0 : 1]);
+      runShape();
+    }
+    async function runShape() {
+      const sh = PT.shape;
+      if (!sh) return;
+      if (sh.running) { sh.dirty = true; return; }
+      sh.running = true;
+      partHints(); drawParts();
+      try {
+        do {
+          sh.dirty = false;
+          const pts = sh.pts.slice(), key = smartKey(), sm = smart();
+          sh.waiting = sm.encodedKey !== key;
+          partHints(); drawParts();
+          let r;
+          try {
+            await sm.prepare(key, drawFit);
+            sh.waiting = false; partHints();
+            r = await sm.segment(key, pts.map((q) => [q[0], q[1]]), pts.map((q) => q[2]));
+          } catch (e) {
+            // The worker forgot the picture (restarted): look again, once.
+            if (/not-encoded/.test(e.message) && sh.tries++ < 1) { sh.dirty = true; continue; }
+            throw e;
+          }
+          if (PT.shape !== sh) return;
+          if (sh.dirty) continue; // more taps came meanwhile: ask again with all of them
+          sh.res = r;
+          if (!useShape(sh, r.best)) {
+            // The last tap took everything away (or found nothing): forget it.
+            if (sh.pts.length > 1) { sh.pts.pop(); ptoast("That would leave nothing, so that tap was ignored."); sh.dirty = true; }
+            else { ptoast("Nothing found there. Try another spot."); PT.shape = null; PT.mode = "place"; return; }
+          }
+        } while (sh.dirty && PT.shape === sh);
+      } catch (e) {
+        log("warn", "ui:smart", String(e.message || e));
+        if (PT.shape === sh) {
+          PT.shape = null; PT.mode = null;
+          if (sh.i < 0 && sh.at) { addPartAt(sh.at, true); ptoast("Smart select didn't work this time, so here is an oval to adjust."); }
+          else ptoast("Smart select didn't work: " + (e.message || e));
+        }
+      } finally {
+        sh.running = false; sh.waiting = false;
+        partHints(); drawParts(); refresh();
+      }
+    }
+    // Makes shape k of the last answer the part's shape. False when it leaves nothing.
+    function useShape(sh, k) {
+      const r = sh.res, N = r.N, sp = r.shapes[k];
+      if (!sp) return false;
+      const fm = PARTS.fromMask(sp.bits, N, sh.pts.filter((q) => q[2]).map((q) => [q[0], q[1]]));
+      if (!fm) return false;
+      let joint = null;
+      for (let j = k + 1; j < r.shapes.length && !joint; j++) joint = PARTS.jointOf(sp.bits, r.shapes[j].bits, N);
+      sh.idx = k;
+      const r4 = (x) => Math.round(x * 10000) / 10000;
+      const fields = { x: fm.x, y: fm.y, rx: fm.rx, ry: fm.ry, a: fm.a, mask: fm.mask, pts: sh.pts.map((q) => [r4(q[0]), r4(q[1]), q[2]]), joint: joint ? [r4(joint[0]), r4(joint[1])] : null };
+      let p = sh.i >= 0 ? S.parts[sh.i] : null;
+      if (!p) {
+        if (S.parts.length >= PARTS.MAX) { ptoast(`Up to ${PARTS.MAX} moving parts.`); return true; }
+        p = PARTS.make(fm.x, fm.y, 0.1);
+        Object.assign(p, fields, { amt: 0.6 });
+        S.parts.push(p);
+        sh.i = PT.sel = S.parts.length - 1;
+        log("info", "ui:part-add", { n: S.parts.length, smart: true, area: +fm.area.toFixed(3) });
+      } else {
+        const ox = p.x, oy = p.y;
+        Object.assign(p, fields);
+        p.strokes = p.strokes.map((st) => ({ ...st, x: st.x + ox - p.x, y: st.y + oy - p.y }));
+      }
+      fixPivot(p);
+      partsChanged();
+      noteSoon();
+      return true;
+    }
+    function shapeStep(d) {
+      const sh = PT.shape;
+      if (!sh || !sh.res || sh.running) return;
+      const k = clamp(sh.idx + d, 0, sh.res.shapes.length - 1);
+      if (k !== sh.idx) useShape(sh, k);
+      partHints(); drawParts(); refresh();
+    }
+    for (const b of [partSize, pUndoTap, pSmaller, pBigger]) b.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    pSmaller.addEventListener("click", (ev) => { ev.stopPropagation(); shapeStep(-1); });
+    pBigger.addEventListener("click", (ev) => { ev.stopPropagation(); shapeStep(1); });
+    pUndoTap.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const sh = PT.shape;
+      if (!sh || sh.running || sh.pts.length < 2) return;
+      sh.pts.pop();
+      runShape();
+    });
+    // Smart shape for the selected part: goes on from its taps (if it is still where they were).
+    function smartShapeFor() {
+      const p = selPart();
+      if (!p) return;
+      if (!smartOn()) {
+        SM.later = false; store.set("waas-smart-later", false);
+        refresh();
+        smartCard.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (SM.st !== "downloading") ptoast(SM.broken ? "Smart select isn't working on this phone." : "Smart select needs a one-time download first.");
+        return;
+      }
+      const first = p.mask && p.pts && p.pts.find((q) => q[2]);
+      const pts = first && PARTS.covers(p, first[0], first[1]) ? p.pts.map((q) => q.slice()) : [[p.x, p.y, 1]];
+      const r = cropBox.getBoundingClientRect(), vh = window.innerHeight || 0;
+      if (r.top < 40 || r.bottom > vh - 60) cropBox.scrollIntoView({ behavior: "smooth", block: "center" });
+      startShape(PT.sel, pts, null);
+    }
+    // The offer (and the download's progress) in the Parts tab.
+    const smartText = h("div", { class: "muted" });
+    const smartBarIn = h("div"), smartBar = h("div", { class: "bar", style: "display:none" }, smartBarIn);
+    const smartGet = h("button", { class: "btn", onclick: () => { if (SM.broken && SM.st === "ready") { SM.broken = ""; SM.failKey = ""; smart().stop(); refresh(); smartWarm(); } else smartDownload(); } });
+    const smartLater = h("button", { class: "link", onclick: () => { SM.later = true; store.set("waas-smart-later", true); refresh(); } }, "Not now");
+    const smartCard = h("div", { class: "smartcard", style: "display:none" }, h("b", null, "✨ Smart select"), smartText, smartBar,
+      h("div", { class: "row", style: "margin-top:8px" }, smartGet, h("span", { class: "grow" }), smartLater));
+    const smartLink = h("button", { class: "link", style: "display:none;margin-top:6px", onclick: () => { SM.later = false; store.set("waas-smart-later", false); refresh(); } },
+      "✨ Smart select: parts that take the exact shape");
+    function smartCardRefresh() {
+      const st = SM.st, mb = SM.mb || 20;
+      const offer = st === "absent" || st === "error" || st === "downloading" || (st === "ready" && !!SM.broken);
+      smartCard.style.display = offer && (!SM.later || st === "downloading" || !!SM.broken) ? "" : "none";
+      smartLink.style.display = offer && SM.later && st !== "downloading" && !SM.broken ? "" : "none";
+      smartBar.style.display = st === "downloading" ? "" : "none";
+      smartBarIn.style.width = Math.round(SM.pct * 100) + "%";
+      smartText.textContent = st === "downloading" ? `Downloading… ${Math.round(SM.pct * 100)}%. You can keep editing meanwhile.`
+        : SM.broken ? "Smart select couldn't start on this phone (" + SM.broken + "). Plain ovals still work."
+          : st === "error" ? SM.msg + " (Ovals still work meanwhile.)"
+            : `Tap a hand, a face or a whole person and the part takes its exact shape. It needs a one-time ${mb} MB download; then it works offline, and your photos stay on your phone.`;
+      smartText.classList.toggle("err", st === "error" || !!SM.broken);
+      smartGet.style.display = st === "downloading" ? "none" : "";
+      smartGet.textContent = SM.broken && st === "ready" ? "Try again" : st === "error" ? "Try again" : `Download (${mb} MB)`;
+      smartGet.disabled = G.busy;
+      smartLater.style.display = st === "downloading" || SM.broken ? "none" : "";
+    }
     // ---- the Parts tab
     const partChips = h("div", { class: "chips" });
     // Picks a tool for the square (or puts it away), and brings the square into view to use it.
     function partTool(mode) {
+      const was = PT.mode;
       PT.mode = PT.mode === mode ? null : mode;
       PT.brushAt = null;
+      if (was === "shape" && PT.mode !== "shape") endShape();
       if (PT.mode === "act" && !PV.playing && !PV.starting) startPreview();
       if (PT.mode) {
         const r = cropBox.getBoundingClientRect(), vh = window.innerHeight || 0;
@@ -1933,8 +2215,9 @@
     const pActBtn = chipBtn("✋", "Act it out", () => partTool("act"));
     const pPaintBtn = chipBtn("🖌", "Paint more", () => partTool("paint"));
     const pEraseBtn = chipBtn("⌫", "Paint less", () => partTool("erase"));
+    const pSmartBtn = chipBtn("✨", "Smart shape", () => (PT.mode === "shape" ? partTool("shape") : smartShapeFor()));
     const pToolNote = h("div", { class: "muted", style: "margin-top:6px" });
-    const pResetShape = h("button", { class: "link", onclick: () => setPart({ strokes: [] }) }, "↺ Back to the plain oval");
+    const pResetShape = h("button", { class: "link", onclick: () => { if (PT.mode === "shape") partTool("shape"); setPart({ strokes: [], mask: null, pts: null, joint: null }); } }, "↺ Back to the plain oval");
     const pRemove = h("button", { class: "btn", onclick: () => {
       if (PT.sel < 0) return;
       S.parts.splice(PT.sel, 1);
@@ -1952,13 +2235,16 @@
       h("label", { class: "f" }, "Soft edge: ", pSoftVal), pSoftIn,
       h("div", { class: "chips", style: "margin-top:10px" }, pOppBtn, pSquashBtn),
       h("label", { class: "f", style: "margin-top:14px" }, "Fine-tune"),
-      h("div", { class: "chips" }, pActBtn, pPaintBtn, pEraseBtn), pToolNote,
+      h("div", { class: "chips" }, pSmartBtn, pActBtn, pPaintBtn, pEraseBtn), pToolNote,
       h("div", { class: "row" }, pResetShape, h("span", { class: "grow" }), pRemove));
-    panes.parts.append(partChips, partIntro, partEdit);
+    panes.parts.append(partChips, partIntro, smartCard, smartLink, partEdit);
     let chipKey = "";
     refreshers.add(() => {
-      if (!partsOn()) { PT.mode = null; PT.sel = -1; drawParts(); partHints(); return; }
-      if (S.tab !== "parts" && PT.mode) PT.mode = null;
+      if (!partsOn()) { PT.mode = null; PT.shape = null; PT.sel = -1; drawParts(); partHints(); return; }
+      if (S.tab !== "parts" && PT.mode) { if (PT.mode === "shape") endShape(); PT.mode = null; }
+      if (PT.mode !== "shape" && PT.shape) PT.shape = null;
+      if (editingParts()) { smartCheck(); smartWarm(); }
+      smartCardRefresh();
       partHints();
       if (PT.sel >= S.parts.length) PT.sel = S.parts.length - 1;
       if (PT.sel < 0 && S.parts.length) PT.sel = 0;
@@ -1971,9 +2257,11 @@
       }
       addPartBtn.classList.toggle("on", PT.mode === "place");
       addPartBtn.disabled = busy || S.parts.length >= PARTS.MAX;
-      partIntro.textContent = PT.mode === "place" ? "Now tap what should move, in the square."
+      partIntro.textContent = PT.mode === "place" ? (smartOn() ? "Now tap what should move, in the square: a hand, a head, a whole person… It takes that shape." : "Now tap what should move, in the square.")
+        : PT.mode === "shape" ? "Not quite? Tap outside the shape to add to it, inside to take away, or use − Smaller / Bigger ＋ on the square (say hand → arm → whole person). Then ✓ Done."
         : !S.parts.length ? "Make part of the picture move: a wobbling belly, a talking mouth, a waving arm, a head that bobs to the beat. Tap what should move, in the square."
-          : "Drag the oval to move it, its white dots to size and turn it, and the arrow for the direction and how far. Pinch to resize.";
+          : selPart() && selPart().mask ? "Drag the shape to move it, and the arrow for the direction and how far. Pinch to resize and turn."
+            : "Drag the oval to move it, its white dots to size and turn it, and the arrow for the direction and how far. Pinch to resize.";
       partEdit.style.display = p ? "" : "none";
       if (!p) { drawParts(); return; }
       const m = PARTS.motionOf(p.motion), acted = p.motion === "acted";
@@ -2012,15 +2300,16 @@
       pOppBtn.classList.toggle("on", p.opp);
       pSquashBtn.style.display = p.motion === "stretch" ? "" : "none";
       pSquashBtn.classList.toggle("on", p.squash);
-      for (const [b, md] of [[pActBtn, "act"], [pPaintBtn, "paint"], [pEraseBtn, "erase"]]) { b.classList.toggle("on", PT.mode === md); b.disabled = busy; }
-      pToolNote.textContent = PT.mode === "act" ? (PT.rec ? "Recording… lift your finger to stop."
+      for (const [b, md] of [[pSmartBtn, "shape"], [pActBtn, "act"], [pPaintBtn, "paint"], [pEraseBtn, "erase"]]) { b.classList.toggle("on", PT.mode === md); b.disabled = busy; }
+      pSmartBtn.style.display = SM.st === "none" || SM.st === "unknown" ? "none" : "";
+      pToolNote.textContent = PT.mode === "shape" ? "" : PT.mode === "act" ? (PT.rec ? "Recording… lift your finger to stop."
         : acted ? "Done: it replays your movement. Press the part again to redo it, or tap ✓ Done."
           : "While it plays, press the part and move your finger: the part does what you do. Lift to stop; press again to redo it.")
         : PT.mode === "paint" ? "Paint over more of the picture that should move with this part."
           : PT.mode === "erase" ? "Paint over what should stay still."
             : acted ? "It replays your movement. Pick another motion to use that instead, or ✋ to act it again." : "";
       pToolNote.style.display = pToolNote.textContent ? "" : "none";
-      pResetShape.style.display = p.strokes.length ? "" : "none";
+      pResetShape.style.display = p.strokes.length || p.mask ? "" : "none";
       for (const el of [pAmtIn, pSpeedIn, pSoftIn, pRemove, pResetShape]) el.disabled = busy;
       drawParts();
     });
@@ -3514,7 +3803,7 @@
           if (snap.crop && S.visual.kind !== "slides") S.crop = { ...snap.crop };
           S.parts = S.visual.kind === "image" ? PARTS.normalize(snap.parts || []) : [];
           if (PT.sel >= S.parts.length) PT.sel = S.parts.length - 1;
-          PT.mode = null; PT.drag = null; PT.rec = null; PT.ptrs.clear(); PT.overKey = ""; PT.srcKey = "";
+          PT.mode = null; PT.shape = null; PT.drag = null; PT.rec = null; PT.ptrs.clear(); PT.overKey = ""; PT.srcKey = "";
         }
         const af = snap.audio ? FILES.get(snap.audio.file) : null;
         if (!af) { if (S.audioFile) await setAudioFile(null); }
@@ -3812,7 +4101,7 @@
       back: () => {
         if (!visible) return false;
         if (menu.style.display !== "none") closeMenu();
-        else if (PT.mode && editingParts() && !LIB.open) { PT.mode = null; refresh(); drawParts(); renderPreview(); }
+        else if (PT.mode && editingParts() && !LIB.open) { if (PT.mode === "shape") endShape(); PT.mode = null; refresh(); drawParts(); renderPreview(); }
         else if (LIB.detail) renderGrid();
         else if (LIB.open) closeLibrary();
         else hide();
@@ -3833,7 +4122,8 @@
       _lay: LAY,
       _snd: SND,
       _audio: AU,
-      _parts: { PT, plan: () => curPlan(), input: (L) => partsInput(L), set: (patch) => setPart(patch), addAt: (x, y) => addPartAt({ x, y }), draw: () => drawParts(), geo: (i) => partGeo(S.parts[i], cropBox.clientWidth) },
+      _parts: { PT, plan: () => curPlan(), input: (L) => partsInput(L), set: (patch) => setPart(patch), addAt: (x, y) => addPartAt({ x, y }), draw: () => drawParts(), geo: (i) => partGeo(S.parts[i], cropBox.clientWidth),
+        smart: () => smart(), SM, shapeStep: (d) => shapeStep(d) },
     };
     refresh();
     log("info", "ui:mounted", { scale: host.style.zoom });

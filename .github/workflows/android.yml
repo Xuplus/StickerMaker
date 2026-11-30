@@ -65,6 +65,12 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-pil > /dev/null
           npm install --no-save playwright@1.64.1
           npx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: tools/test/.cache/smart
+          key: smart-model-9c77c7bff7fd0f3079585fa17af7f730ddc531ed
+      - name: Get smart select's model
+        run: sh tools/test/get-smart-model.sh
       - name: Run converter and panel tests
         run: node tools/test/run-tests.js tools/test/out
       - uses: actions/upload-artifact@v4

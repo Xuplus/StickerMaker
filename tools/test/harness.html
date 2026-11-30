@@ -47,6 +47,21 @@
           later(() => WAAS.net._done(id, true, JSON.stringify({ url, width: w, height: h })));
         })();
       },
+      // Smart select's model: window.__smartReady (downloaded?), window.__smartFail (the download fails with
+      // that message). The files themselves are served by the test server.
+      smartModel(id, action) {
+        __bridgeCalls.push(["smartModel", action]);
+        if (action === "status") return later(() => WAAS.net._done(id, true, JSON.stringify({ ready: !!window.__smartReady, mb: 20 })));
+        if (action === "remove") { window.__smartReady = false; return later(() => WAAS.net._done(id, true, "{}")); }
+        let pct = 0;
+        const step = () => {
+          if (window.__smartFail && pct >= 40) return WAAS.net._done(id, false, window.__smartFail);
+          WAAS.net._progress(id, String(pct));
+          if (pct >= 100) { window.__smartReady = true; return WAAS.net._done(id, true, JSON.stringify({ ready: true })); }
+          pct += 20; setTimeout(step, 120);
+        };
+        later(step);
+      },
       takeShared() { return "[]"; },
       panelVisible() {},
       toast() {},
@@ -57,6 +72,7 @@
 <script src="/android/app/src/main/assets/waas/logger.js"></script>
 <script src="/android/app/src/main/assets/waas/effects.js"></script>
 <script src="/android/app/src/main/assets/waas/parts.js"></script>
+<script src="/android/app/src/main/assets/waas/smart.js"></script>
 <script src="/android/app/src/main/assets/waas/audiofx.js"></script>
 <script src="/android/app/src/main/assets/waas/slides.js"></script>
 <script src="/android/app/src/main/assets/waas/convert.js"></script>
