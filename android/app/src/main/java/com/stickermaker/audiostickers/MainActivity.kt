@@ -602,11 +602,21 @@ class MainActivity : ComponentActivity() {
 
     /**
      * status → {ready, mb}; get → downloads what is missing (progress: percent as text), resuming a
-     * cut-off download, and checks every file's SHA-256; remove → deletes it.
+     * cut-off download, and checks every file's SHA-256; remove → deletes it; engine → runs ort-page.js on the page (no worker).
      */
     private fun smartModel(id: String, action: String) {
         when (action) {
             "status" -> netReply(id, true, JSONObject().put("ready", smartReady()).put("mb", Math.round(SMART_FILES.sumOf { it.size } / 1e6)).toString())
+            // Runs ONNX Runtime and smart select's code on the page itself, for WebViews that will not start
+            // its worker. Only this file from the app's assets; it runs like the panel's own scripts.
+            "engine" -> runOnUiThread {
+                try {
+                    val js = assets.open("waas/ort/ort-page.js").bufferedReader().use { it.readText() }
+                    web.evaluateJavascript(js) { netReply(id, true, "{}") }
+                } catch (e: Exception) {
+                    netReply(id, false, "Could not start smart select on the page: ${e.message}")
+                }
+            }
             "remove" -> smartNet.execute {
                 smartDir().deleteRecursively()
                 netReply(id, true, "{}")

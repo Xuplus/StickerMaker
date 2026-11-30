@@ -53,6 +53,16 @@
         __bridgeCalls.push(["smartModel", action]);
         if (action === "status") return later(() => WAAS.net._done(id, true, JSON.stringify({ ready: !!window.__smartReady, mb: 20 })));
         if (action === "remove") { window.__smartReady = false; return later(() => WAAS.net._done(id, true, "{}")); }
+        // Like the app's evaluateJavascript (which the page's script rules do not apply to): an inline script.
+        if (action === "engine") {
+          return fetch("/android/app/src/main/assets/waas/ort/ort-page.js").then((r) => r.text()).then((js) => {
+            const el = document.createElement("script");
+            el.textContent = js;
+            document.head.appendChild(el);
+            el.remove();
+            WAAS.net._done(id, true, "{}");
+          }, (e) => WAAS.net._done(id, false, String(e)));
+        }
         let pct = 0;
         const step = () => {
           if (window.__smartFail && pct >= 40) return WAAS.net._done(id, false, window.__smartFail);

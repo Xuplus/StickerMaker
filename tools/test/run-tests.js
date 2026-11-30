@@ -67,6 +67,8 @@ const WA_HEADERS = {
   // script-src as WhatsApp's (blob: and wasm, no eval), plus 'unsafe-inline' for the harness's own scripts.
   "Content-Security-Policy": "default-src 'self' blob:; script-src blob: 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; child-src 'self' blob: data:; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' data: blob:; font-src 'self' data:",
 };
+// ?noworker=1: like the phones whose WebView will not start smart select's worker (nor run blob: scripts).
+const NO_WORKER_CSP = WA_HEADERS["Content-Security-Policy"].replace("script-src blob: ", "script-src ").replace("worker-src 'self' blob: data:", "worker-src 'none'");
 const WORKER_REQUESTS = [];
 function serve() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".gif": "image/gif", ".png": "image/png", ".jpg": "image/jpeg", ".webm": "video/webm", ".ttf": "font/ttf" };
@@ -91,6 +93,7 @@ function serve() {
       const hd = { "Content-Type": types[path.extname(file)] || "application/octet-stream" };
       if (u.startsWith("/__waas_shared__/")) Object.assign(hd, { "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" });
       if (u.endsWith("/harness.html") && url.searchParams.get("wa")) Object.assign(hd, WA_HEADERS);
+      if (u.endsWith("/harness.html") && url.searchParams.get("noworker")) hd["Content-Security-Policy"] = NO_WORKER_CSP;
       res.writeHead(200, hd);
       res.end(data);
     });
@@ -1745,6 +1748,44 @@ async function smartTests(browser, base) {
   await page.locator("#waas-root .body").getByRole("button", { name: "Create sticker" }).click();
   const made = await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 120000 }).then(() => true).catch(() => false);
   check("smart: a sticker with a shaped part is made", made, await toast());
+  await ctx.close();
+  await smartPageTests(browser, base);
+}
+
+// Where the worker will not start, smart select runs on the page itself (ort-page.js, run by the app).
+async function smartPageTests(browser, base) {
+  const { build, file } = require("../make-ort-page.js");
+  check("smart: ort-page.js is up to date (node tools/make-ort-page.js)", fs.readFileSync(file, "utf8") === build(), "");
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(() => { window.__smartReady = true; });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1&wa=1&noworker=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.parts && WAAS.smart);
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "figure.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Parts" }).click();
+  const started = await page.waitForFunction(() => WAAS.ui._parts.smart().engine, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => null);
+  const logs = await page.evaluate(() => WAAS.entries.filter((e) => /^smart:/.test(e.event)).map((e) => e.event + " " + JSON.stringify(e.data)));
+  check("smart (no worker): it falls back to the page and logs why the worker failed", started === "page" && logs.some((l) => /smart:worker .*could not start.*blocked by worker-src/.test(l)) && logs.some((l) => /smart:engine/.test(l)), started + " " + logs.join(" | "));
+  await page.waitForTimeout(1500);
+  check("smart (no worker): nothing is looked at in the background (that would pause the page)", await page.evaluate(() => !WAAS.ui._parts.smart().encodedKey && !WAAS.ui._parts.SM.broken), "");
+  const B = await page.evaluate(() => WAAS.ui._root.querySelector(".crop").clientWidth), k = B / 600;
+  await page.evaluate(async ({ x, y }) => {
+    const el = WAAS.ui._root.querySelector(".crop"), r = el.getBoundingClientRect(), s = r.width / el.clientWidth;
+    for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX: r.left + x * s, clientY: r.top + y * s, bubbles: true, composed: true, pointerType: "touch", isPrimary: true }));
+  }, { x: 487 * k, y: 340 * k });
+  const said = await page.waitForFunction(() => /Looking at the picture/.test(WAAS.ui._root.querySelector(".phint").textContent), null, { timeout: 5000 }).then(() => true).catch(() => false);
+  check("smart (no worker): the first tap says it is looking at the picture", said, await page.evaluate(() => WAAS.ui._root.querySelector(".phint").textContent));
+  await page.waitForFunction(() => { const s = WAAS.ui._parts.PT.shape; return s && s.res && !s.running; }, null, { timeout: 120000 }).catch(() => {});
+  const res = await page.evaluate(() => {
+    const p = WAAS.ui._state.parts.at(-1);
+    return { mask: !!(p && p.mask), hand: !!p && WAAS.parts.covers(p, 487 / 600, 340 / 600), arm: !!p && WAAS.parts.covers(p, 400 / 600, 285 / 600),
+      calls: window.__bridgeCalls.filter((c) => c[0] === "smartModel").map((c) => c[1]) };
+  });
+  check("smart (no worker): the hand still becomes a part in the hand's shape", res.mask && res.hand && !res.arm, JSON.stringify(res));
+  check("smart (no worker): the app was asked to start the model on the page", res.calls.includes("engine"), JSON.stringify(res.calls));
   await ctx.close();
 }
 

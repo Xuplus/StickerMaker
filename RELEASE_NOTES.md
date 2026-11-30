@@ -1,4 +1,4 @@
-- **Fixed: smart select could not start after the download** ("Smart select stopped"). The model you already downloaded is kept, so there is nothing to download again.
+- **Fixed: smart select still would not start on some phones** ("the worker could not start"). Where the phone won't run it in the background, it now runs on the page itself: the first tap on a picture pauses for a few seconds while it looks, then each tap is quick. If it still fails, *Share log* now says exactly why.
 - **✨ Smart select for moving parts:** tap a hand, a head or a person and the part takes its exact shape instead of an oval. *Bigger ＋* / *− Smaller* on the square step through hand → arm → whole person. Tap outside the shape to add a bit, inside to take it away, and *↶* to undo a tap.
 - Shaped parts know where they are attached (a wrist, a neck), so *Swing* turns them around that joint.
 - *✨ Smart shape* in a part's settings fine-tunes its shape later; *Back to the plain oval* returns to the oval.

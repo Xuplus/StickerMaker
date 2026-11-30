@@ -1,18 +1,23 @@
 // Smart select for moving parts: tap a hand, a head or a person and get its exact shape.
 // The model (EdgeTAM, ~20 MB) is downloaded once by the Android app and served on WhatsApp's origin under
 // /__waas_shared__/smart/; ONNX Runtime ships with the app under /__waas_shared__/ort/. The model runs in
-// a worker (ort/smart-worker.js), so the panel stays responsive while it thinks.
+// a worker (ort/smart-worker.js), so the panel stays responsive while it thinks, or on the page itself
+// where the WebView will not start the worker (ort/ort-page.js); ort/smart-core.js is the model code.
 //
 //   const sm = WAAS.smart.create({ call, version })   call = the app bridge (netCall)
 //   sm.supported()           the app can download the model
 //   await sm.check()         "ready" | "absent" (also sm.state; "downloading", "error" while/after getting it)
 //   await sm.download(f)     f(fraction 0..1) while it downloads
-//   await sm.prepare(key, draw)   looks at a picture once: draw(ctx, side) paints it (the fit square)
+//   await sm.prepare(key, draw, background)   looks at a picture once: draw(ctx, side) paints it (the fit
+//                            square); → false when left for the first tap (background, on the page)
+//   sm.engine                "worker" | "page" once started
 //   await sm.segment(key, points, labels)   → { N, shapes: [{ bits, area, score }] small → big, best }
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
   if (WAAS.smart) return;
   const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
+  // Captured as the page starts, before WhatsApp's own scripts run.
+  const Native = { Worker: window.Worker, Blob: window.Blob, url: URL.createObjectURL.bind(URL) };
   const FILES = { enc: "vision_encoder_fp16.onnx", dec: "prompt_encoder_mask_decoder_fp16.onnx" };
   const SIDE = 1024;
   // SAM-style models pad with the mean colour: transparent parts of the picture look like "nothing".
@@ -102,8 +107,20 @@
       return sm.dl;
     };
 
+    // Two ways to run the model: a worker (the panel stays smooth while it thinks), or, where the phone's
+    // WebView will not start one, the page itself (ort-page.js, run by the app): then the picture is only
+    // looked at when the user taps (the page pauses for a few seconds), never in the background.
+    let engine = null, core = null, pageInit = null, pageMsg = null;
+    const paint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
     function ask(msg, transfer) {
+      if (engine === "page") return (async () => {
+        if (msg.type !== "decode") await paint(); // let "Looking at the picture…" show first
+        const r = await core[msg.type](msg);
+        delete r.transfer;
+        return r;
+      })();
       return new Promise((resolve, reject) => {
+        if (!worker) return reject(new Error("Smart select stopped"));
         const id = ++seq;
         pending.set(id, { resolve, reject });
         worker.postMessage({ ...msg, id }, transfer || []);
@@ -111,7 +128,8 @@
     }
     function reset(why) {
       if (worker) try { worker.terminate(); } catch (e) { /* ignore */ }
-      worker = null; ready = null; sm.encodedKey = null; sm.encoding = null;
+      worker = null; ready = null; engine = null; core = null; pageInit = null; pageMsg = null;
+      sm.engine = null; sm.encodedKey = null; sm.encoding = null;
       for (const p of pending.values()) p.reject(new Error(why));
       pending.clear();
     }
@@ -122,60 +140,132 @@
       if (!r.ok) throw new Error("Could not read " + what + " (HTTP " + r.status + ")");
       return r;
     }
+    const q = version ? "?v=" + encodeURIComponent(version) : "";
+    const ortBase = base + "ort/", modelBase = base + "smart/";
+    const text = (f) => get(ortBase + f + q, f).then((r) => r.text());
+    const bytes = (url, f) => get(url, f).then((r) => r.arrayBuffer());
+    async function model() {
+      const t0 = performance.now();
+      const [wasm, enc, encData, dec, decData] = await Promise.all([
+        bytes(ortBase + "ort-wasm-simd-threaded.wasm" + q, "ort-wasm-simd-threaded.wasm"),
+        bytes(modelBase + FILES.enc, FILES.enc), bytes(modelBase + FILES.enc + "_data", FILES.enc + "_data"),
+        bytes(modelBase + FILES.dec, FILES.dec), bytes(modelBase + FILES.dec + "_data", FILES.dec + "_data"),
+      ]);
+      const m = { wasm, enc, encData, dec, decData, files: FILES };
+      log("info", "smart:files", { ms: Math.round(performance.now() - t0), mb: +([wasm, enc, encData, dec, decData].reduce((a, b) => a + b.byteLength, 0) / 1e6).toFixed(1) });
+      return m;
+    }
+    // The worker starts from a blob and loads nothing by URL: it gets every file from here.
+    async function startWorker(m) {
+      const blocked = [];
+      const onBlocked = (e) => blocked.push(e.violatedDirective + " " + String(e.blockedURI || "").slice(0, 30));
+      document.addEventListener("securitypolicyviolation", onBlocked);
+      let w = null;
+      try {
+        if (typeof Native.Worker !== "function") throw new Error("this WebView has no workers");
+        const [src, ortJs, ortMjs, coreJs] = await Promise.all(["smart-worker.js", "ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "smart-core.js"].map(text));
+        const url = Native.url(new Native.Blob([src], { type: "text/javascript" }));
+        try { w = new Native.Worker(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
+        // It says hello as soon as it runs: no hello means it never started.
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(() => reject(new Error("it did not start within 10 s")), 10000);
+          w.onmessage = (ev) => { if (ev.data && ev.data.hello) { clearTimeout(t); resolve(); } };
+          w.onerror = (ev) => {
+            clearTimeout(t);
+            if (ev.preventDefault) ev.preventDefault();
+            reject(new Error(ev.message ? ev.message + (ev.lineno ? " (line " + ev.lineno + ")" : "") : "it could not start (" + (ev.type || "error") + ")"));
+          };
+        });
+        worker = w;
+        w.onmessage = (ev) => {
+          const r = ev.data || {}, p = pending.get(r.id);
+          if (!p) return;
+          pending.delete(r.id);
+          if (r.ok) p.resolve(r); else p.reject(new Error(r.error || "Smart select failed"));
+        };
+        const why = (ev) => ev.message ? ev.message + (ev.lineno ? " (line " + ev.lineno + ")" : "") : "the worker stopped";
+        w.onerror = (ev) => { for (const p of pending.values()) p.reject(new Error(why(ev))); pending.clear(); };
+        await ask({ type: "init", ortJs, ortMjs, coreJs, ...m }, [m.wasm, m.enc, m.encData, m.dec, m.decData]);
+        w.onerror = (ev) => {
+          log("warn", "smart:worker", why(ev));
+          reset("Smart select stopped: " + why(ev));
+        };
+      } catch (e) {
+        if (w) try { w.terminate(); } catch (e2) { /* ignore */ }
+        worker = null;
+        await new Promise((r) => setTimeout(r, 0)); // CSP reports arrive a moment later
+        throw new Error(String(e.message || e) + (blocked.length ? " · blocked by " + blocked.join(", ") : ""));
+      } finally {
+        setTimeout(() => document.removeEventListener("securitypolicyviolation", onBlocked), 50);
+      }
+    }
+    // On the page: the app runs ort-page.js here (outside the page's script rules), then the model is
+    // loaded when first needed (the page pauses for a moment).
+    async function startPage(m) {
+      if (!window.WAAS_ORT || !window.WAAS_SMART_CORE) await call("smartModel", "engine", 30000);
+      if (!window.WAAS_ORT || !window.WAAS_SMART_CORE) throw new Error("ONNX Runtime did not load on the page");
+      core = window.WAAS_SMART_CORE(window.WAAS_ORT);
+      // ort-page.js has the glue built in: this name only has to be there.
+      pageMsg = { mjs: "waas:built-in", ...m };
+    }
+    function pageReady() {
+      if (!pageInit) {
+        pageInit = (async () => {
+          const t0 = performance.now();
+          await ask({ type: "init", ...pageMsg });
+          pageMsg = null;
+          log("info", "smart:loaded", { engine: "page", ms: Math.round(performance.now() - t0) });
+        })();
+        pageInit.catch((e) => { log("warn", "smart:boot", String(e.message || e)); reset(String(e.message || e)); });
+      }
+      return pageInit;
+    }
     async function boot() {
       if (ready) return ready;
       ready = (async () => {
-        const t0 = performance.now(), q = version ? "?v=" + encodeURIComponent(version) : "";
-        const ort = base + "ort/", model = base + "smart/";
-        // Everything is read here and handed to the worker: the worker itself starts from a blob and
-        // loads nothing by URL (WhatsApp's page allows blob: workers and scripts).
-        const [src, ortJs, ortMjs, wasm, enc, encData, dec, decData] = await Promise.all([
-          get(ort + "smart-worker.js" + q, "smart-worker.js").then((r) => r.text()),
-          get(ort + "ort.wasm.min.js" + q, "ort.wasm.min.js").then((r) => r.text()),
-          get(ort + "ort-wasm-simd-threaded.mjs" + q, "ort-wasm-simd-threaded.mjs").then((r) => r.text()),
-          get(ort + "ort-wasm-simd-threaded.wasm" + q, "ort-wasm-simd-threaded.wasm").then((r) => r.arrayBuffer()),
-          get(model + FILES.enc, FILES.enc).then((r) => r.arrayBuffer()),
-          get(model + FILES.enc + "_data", FILES.enc + "_data").then((r) => r.arrayBuffer()),
-          get(model + FILES.dec, FILES.dec).then((r) => r.arrayBuffer()),
-          get(model + FILES.dec + "_data", FILES.dec + "_data").then((r) => r.arrayBuffer()),
-        ]);
-        log("info", "smart:files", { ms: Math.round(performance.now() - t0), mb: +((wasm.byteLength + enc.byteLength + encData.byteLength + dec.byteLength + decData.byteLength) / 1e6).toFixed(1) });
-        const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-        try { worker = new Worker(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
-        worker.onmessage = (ev) => {
-          const m = ev.data || {}, p = pending.get(m.id);
-          if (!p) return;
-          pending.delete(m.id);
-          if (m.ok) p.resolve(m); else p.reject(new Error(m.error || "Smart select failed"));
-        };
-        worker.onerror = (ev) => {
-          const why = ev.message ? ev.message + (ev.lineno ? " (line " + ev.lineno + ")" : "") : "the worker could not start";
-          log("warn", "smart:worker", why);
-          reset("Smart select stopped: " + why);
-        };
-        await ask({ type: "init", ortJs, ortMjs, wasm, files: FILES, enc, encData, dec, decData }, [wasm, enc, encData, dec, decData]);
-        log("info", "smart:loaded", { ms: Math.round(performance.now() - t0) });
+        const t0 = performance.now();
+        let m = await model();
+        try {
+          await startWorker(m);
+          engine = "worker";
+          log("info", "smart:loaded", { engine, ms: Math.round(performance.now() - t0) });
+        } catch (e) {
+          log("warn", "smart:worker", String(e.message || e));
+          // The worker took the files with it: read them again.
+          if (!m.wasm.byteLength || !m.enc.byteLength) m = await model();
+          await startPage(m);
+          engine = "page";
+          log("info", "smart:engine", { engine, why: String(e.message || e).slice(0, 200) });
+        }
+        sm.engine = engine;
       })();
       try { await ready; } catch (e) { log("warn", "smart:boot", String(e.message || e)); reset(String(e.message || e)); throw e; }
       return ready;
     }
 
-    // Looks at the picture (once per key). draw(ctx, side) paints the fit square.
-    sm.prepare = (key, draw) => {
-      if (sm.encodedKey === key) return Promise.resolve();
+    // Looks at the picture (once per key). draw(ctx, side) paints the fit square. background: only if
+    // that does not pause the page (with a worker); resolves false when it was left for later.
+    sm.prepare = (key, draw, background) => {
+      if (sm.encodedKey === key) return Promise.resolve(true);
       if (sm.encoding && sm.encoding.key === key) return sm.encoding.p;
       const p = (async () => {
         await boot();
+        if (engine === "page") {
+          if (background) return false;
+          await pageReady();
+        }
         const c = new OffscreenCanvas(SIDE, SIDE), x = c.getContext("2d");
         x.fillStyle = PAD; x.fillRect(0, 0, SIDE, SIDE);
         draw(x, SIDE);
         const bmp = await createImageBitmap(c);
         const r = await ask({ type: "encode", key, bitmap: bmp }, [bmp]);
-        log("info", "smart:encoded", { ms: r.ms });
+        log("info", "smart:encoded", { ms: r.ms, engine });
         if (sm.encoding && sm.encoding.key === key) { sm.encodedKey = key; sm.encoding = null; }
+        return true;
       })();
       sm.encoding = { key, p };
-      p.catch(() => { if (sm.encoding && sm.encoding.key === key) sm.encoding = null; });
+      p.then((done) => { if (!done && sm.encoding && sm.encoding.key === key) sm.encoding = null; },
+        () => { if (sm.encoding && sm.encoding.key === key) sm.encoding = null; });
       return p;
     };
 

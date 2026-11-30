@@ -1993,7 +1993,7 @@
       if (!smartOn() || !editingParts() || !picImg.complete || !picImg.naturalWidth || !srcDims()) return;
       const key = smartKey(), sm = smart();
       if (sm.encodedKey === key || (sm.encoding && sm.encoding.key === key) || SM.failKey === key) return;
-      sm.prepare(key, drawFit).then(() => { partHints(); }).catch((e) => {
+      sm.prepare(key, drawFit, true).then(() => { partHints(); }).catch((e) => {
         SM.failKey = key;
         log("warn", "ui:smart-prepare", String(e.message || e));
         if (!sm.encodedKey) { SM.broken = String(e.message || e); refresh(); }

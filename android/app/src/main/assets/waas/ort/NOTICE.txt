@@ -25,3 +25,6 @@ SOFTWARE.
 
 The smart select model (EdgeTAM, ONNX export from onnx-community/EdgeTAM-ONNX) is not bundled: the app
 downloads it once on request. It is licensed under the Apache License 2.0.
+
+ort-page.js combines ort.wasm.min.js and ort-wasm-simd-threaded.mjs into one plain script, with small changes
+(see tools/make-ort-page.js); the licence above applies to it too.
