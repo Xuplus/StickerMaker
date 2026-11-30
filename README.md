@@ -1,6 +1,6 @@
 # Audio Stickers (Android)
 
-An Android app for making **WhatsApp stickers with sound** on your phone. Pick a photo, GIF or video, add a sound (the video's own, an audio file, or a recording) and send it as a sound sticker. You don't need WhatsApp's built-in sound-sticker creator.
+An Android app for making **WhatsApp stickers with sound** on your phone. Pick a photo, GIF or video, add a sound (the video's own, an audio file, or a recording) and send it as a sound sticker. Sound is optional: without one you get a regular (silent) sticker, which can still move. You don't need WhatsApp's built-in sound-sticker creator.
 
 > Unofficial. It works by running WhatsApp Web inside the app, so it can break when WhatsApp changes WhatsApp Web.
 
@@ -44,12 +44,13 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    **Effects** (tabs under the square; the square previews them live, ▶ plays the preview, *Reset effects* undoes everything):
    - **Crop:** *Mirror* and *Upside down*, as well as Fit / Fill.
    - **Cut out** (photos): **✂ Remove the background** keeps the person, pet or thing in front and makes the rest see-through, like a real sticker. It runs on the phone (Google's ML Kit through Google Play services); the photo is not uploaded. The first time, Play services downloads the tool (a few MB), and the tab shows the progress. Then choose a **White outline** (None, Thin or Thick) and a **Shadow**; both follow the shape. *Back to the original photo* undoes the cut-out. A picture that is already see-through (a PNG, a sticker) gets the outline and shadow straight away.
-   - **Parts** (photos): make *part* of a still picture move: a wobbling belly or bum, a talking jaw, a waving arm or tail, bulging eyes, a head that bobs to the beat. Up to 6 parts, each with its own motion. The rest of the picture bends smoothly around them, so nothing tears or leaves holes.
-     - **Tap what should move** in the square: an oval appears there. Drag it to move it, its white dots to size and turn it (or pinch). *＋ Add a part* adds another; the chips at the top pick which one you are editing.
+   - **Parts** (photos, including each photo of a slideshow): make *part* of a still picture move: a wobbling belly or bum, a talking jaw, a waving arm or tail, bulging eyes, a head that bobs to the beat. Up to 6 parts, each with its own motion. The rest of the picture bends smoothly around them, so nothing tears or leaves holes.
+     - **Tap what should move** in the square: an oval appears there. Drag it to move it, its white dots to size and turn it (or pinch on it). *＋ Add a part* adds another; the chips at the top pick which one you are editing.
      - **✨ Smart select** (optional, a one-time 20 MB download offered in the tab): the part takes the exact shape of what you tap instead of an oval. Tap a hand and you get the hand; **Bigger ＋** / **− Smaller** on the square step through the shapes around it (hand → arm → whole person). Not quite right? Tap outside the shape to add that bit, or inside it to take it away; **↶** takes back the last tap. *✓ Done* when it looks right. The part also knows where it is attached (a wrist, a neck), so *Swing* turns it around that joint. *✨ Smart shape* in the part's settings fine-tunes it later. The picture is looked at once when you open the tab (a few seconds); after that each tap takes a moment. It all runs on the phone and works offline; the photo is not uploaded.
      - **Motion:** *Jiggle* (wobbles like jelly), *Bounce* (hops and squashes as it lands), *Swing* (turns around the yellow dot: put it on the shoulder, neck or base of the tail), *Pulse* (grows and shrinks), *Stretch* (gets longer from the yellow dot; *Shorter instead* squashes it: a jaw, a blink), *Shake* (trembles) and *Wave* (a wave runs along it: hair, a flag, noodle arms). Drag the **arrow** to set the direction and how far it moves.
      - **When:** *Steady* (with a speed, rounded so the loop has no jump), *On the beat* (kicks on the hits of your sound), *With the sound* (follows its loudness: Stretch on a jaw makes it talk) or *On extra sounds* (kicks each time one of your extra sounds starts). *Opposite timing* makes a part move against another one: two cheeks, two eyes.
-     - **Amount** and **Soft edge**: how far it moves, and how gently the movement fades into the rest of the picture. If a part is asked to move so far that the picture would tear, it is held back, and the tab says so.
+     - **Pinch to zoom** for precision: pinch the picture away from the part to zoom in (up to 8×) and drag to look around. Only the view changes, never the sticker's framing. *🔍 Zoom out* on the square goes back, and leaving the tab does too.
+     - **Amount** (up to 500%) and **Soft edge**: how far it moves, and how gently the movement fades into the rest of the picture. If a part is asked to move so far that the picture would tear, it is held back, and the tab says so.
      - **✋ Act it out:** while the preview plays, press the part and move your finger. The part copies your movement, in time with the sound, and repeats it in every loop. Press again to redo it.
      - **🖌 Paint more / ⌫ Paint less:** brush to add more of the picture to the part (an arm sticking out of the oval) or to keep something still (a hand holding the belly). *Back to the plain oval* drops the painting.
      - Parts stay on the same spot of the picture when you reframe it, cut it out or add an outline. *✓ Done* on the square (or Android's back) puts away *Add a part*, *Act it out* or the brush.
@@ -65,11 +66,13 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
 
    **Slideshow:** pick several photos at once (up to 20), or tap *＋ Add more photos for a slideshow* under a photo. The photos share the sticker's length, which is the length of the sound.
    - The strip under the square shows them in order. Tap one to frame it in the square (each photo keeps its own framing); ◀ ▶ move it, *Remove* takes it out, **+** adds more.
+   - Each photo can have its own **moving parts**: select it in the strip, then use the *Parts* tab (there, ▶ plays just that photo). Photos with parts show 〰 in the strip.
    - The **Slides** tab chooses the **Transition** (Cut, Fade, Slide or Pop) and when the photo changes: *Even* (the same time each) or *On the beat* (on the strongest hits of the sound, near the even times).
 3. **Sound:**
    - *Video* uses the clip's own sound.
    - *File* lets you pick any audio, or a video to take its sound from.
    - *Record* uses the microphone.
+   - *None* (or no sound at all) makes a regular, silent sticker. *How long it lasts* sets its length (*Auto* picks one). A photo without moving parts or an *Animate* effect becomes a still sticker; a video plays without its sound.
    - *Search* finds meme sounds on [myinstants.com](https://www.myinstants.com) without downloading anything yourself: ▶ to listen, **Use** to pick one.
 
    **Sound effects** (tabs under the sound; ▶ next to them plays the processed sound, *Reset sound effects* undoes everything):
@@ -96,7 +99,7 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - **Send to open chat:** first open the chat in WhatsApp (close the panel with ×), then come back.
    - **Send to «You», then choose chats…:** opens WhatsApp's Forward window so you can pick several chats.
    - **Only save to «You» chat**
-   - **Save files to Downloads** saves the `.webp` sticker and `.ogg` sound to `Downloads/AudioStickers`.
+   - **Save files to Downloads** saves the `.webp` sticker and `.ogg` sound (if it has one) to `Downloads/AudioStickers`.
 
 **Undo / Redo** (the arrows at the top of the panel) go back and forward through your changes: picture, framing, effects, sound, trims, extra sounds, cut-out, moving parts. A short message says what was undone.
 

@@ -246,7 +246,7 @@
     const opaque = await Opaque.createFromData(webpBlob, "image/webp");
     const data = {
       type: "sticker", mediaBlob: opaque, mimetype: "image/webp", size: webpBlob.size,
-      fullWidth: info.lado || 512, fullHeight: info.lado || 512, isAnimated: !!info.isAnimated, emojis: ["🔊"],
+      fullWidth: info.lado || 512, fullHeight: info.lado || 512, isAnimated: !!info.isAnimated, emojis: stickerAudio ? ["🔊"] : ["🙂"],
     };
     const prep = new MediaPrep("sticker", Promise.resolve(data));
     log("info", "envio:preparado", { chat: describeChat(chat), webpBytes: webpBlob.size, conAudio: !!stickerAudio });
@@ -426,8 +426,12 @@
     const chat = destino === "abierto" ? W.getActiveChat() : await W.getSelfChat();
     if (!chat) throw new Error(destino === "abierto" ? "Open a chat first" : "Could not find your self chat");
     if (chat.isReadOnly || chat.canSend === false) throw new Error("You cannot send messages in this chat");
-    prog("Uploading audio…");
-    const stickerAudio = await W.uploadAudio(ogg, info.segundosAudio, chat);
+    // A sticker without sound is sent as a regular sticker.
+    let stickerAudio = null;
+    if (ogg) {
+      prog("Uploading audio…");
+      stickerAudio = await W.uploadAudio(ogg, info.segundosAudio, chat);
+    }
     prog("Sending sticker…");
     const msg = await W.sendSticker(chat, webp, info, stickerAudio);
     if (abrirReenviar) {

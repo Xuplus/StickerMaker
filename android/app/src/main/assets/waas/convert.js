@@ -444,7 +444,30 @@
   // A frame is either a captured picture { bmp, fp } or an effect frame { src, st, key, fx } that is
   // drawn on demand from its source picture (so effects never multiply the memory used).
   // A moving-parts frame { wsrc, plan, ws, key } is the picture { bmp, fp } bent by the parts at one moment.
-  const pictureOf = (x, side) => (x.wsrc ? WAAS.parts.render(x.wsrc.bmp, x.plan, x.ws, side) : x.bmp);
+  // A slideshow frame with moving parts { sl: { t, cuts, trans, dur, st, bmps, plans, wss }, key }: the photos
+  // on screen are bent, then laid out with the transition.
+  const pictureOf = (x, side) => (x.sl ? slidePicture(x.sl, side) : x.wsrc ? WAAS.parts.render(x.wsrc.bmp, x.plan, x.ws, side) : x.bmp);
+  const slTmp = [];
+  let slComp = null;
+  function slidePicture(S, side) {
+    const srcs = S.bmps.slice();
+    let slot = 0;
+    for (const k of [S.st.a, S.st.b]) {
+      if (k < 0 || !S.wss[k]) continue;
+      const n = S.bmps[k].width;
+      const c = WAAS.parts.render(S.bmps[k], S.plans[k], S.wss[k], n);
+      let tmp = slTmp[slot];
+      if (!tmp || tmp.width !== n) tmp = slTmp[slot] = new OffscreenCanvas(n, n);
+      slot++;
+      const tx = tmp.getContext("2d");
+      tx.clearRect(0, 0, n, n);
+      tx.drawImage(c, 0, 0);
+      srcs[k] = tmp;
+    }
+    if (!slComp || slComp.width !== side) slComp = new OffscreenCanvas(side, side);
+    WAAS.slides.draw(slComp.getContext("2d"), srcs, S.t, S.cuts, S.trans, S.dur, side);
+    return slComp;
+  }
   function drawSticker(ctx, f, side) {
     if (f.src) { WAAS.fx.draw(ctx, pictureOf(f.src, side), f.st, side, f.fx); return; }
     ctx.clearRect(0, 0, side, side);
@@ -456,8 +479,8 @@
     if (a.key || b.key) return !!a.key && a.key === b.key;
     return sameBytes(a.fp, b.fp);
   }
-  const baseOf = (x) => (x.wsrc ? x.wsrc.bmp : x.bmp);
-  const bitmapOf = (f) => baseOf(f.src || f);
+  const basesOf = (x) => (x.sl ? x.sl.bmps : [x.wsrc ? x.wsrc.bmp : x.bmp]);
+  const bitmapsOf = (f) => basesOf(f.src || f);
 
   // Codifica un cuadro como WebP estático y devuelve los sub-chunks de imagen (ALPH + VP8 / VP8L).
   async function encodeStaticFrame(frame, quality, canvas, ctx) {
@@ -857,8 +880,8 @@
     const meta = { "sticker-pack-id": await packIdFor(packName, publisher) };
     if (packName) meta["sticker-pack-name"] = packName;
     if (publisher) meta["sticker-pack-publisher"] = publisher;
-    meta.emojis = ["🔊"];
-    meta["sound-sha256"] = soundSha;
+    meta.emojis = soundSha ? ["🔊"] : ["🙂"];
+    if (soundSha) meta["sound-sha256"] = soundSha;
     return meta;
   }
   // Cambia los metadatos (EXIF) de un sticker ya creado sin volver a codificarlo.
@@ -903,7 +926,7 @@
   async function applyEffects(frames, fx, dur, fps, audio, signal) {
     await WAAS.fx.ready(fx);
     let env = null;
-    if (WAAS.fx.needsEnvelope(fx)) {
+    if (WAAS.fx.needsEnvelope(fx) && !audio.silent) {
       try {
         const pcm = await renderSound(audio);
         env = envelope(pcm, frames.length, fps);
@@ -952,6 +975,7 @@
   // Si la animación es más larga que el audio, con "repetir"/"congelar" se corta al largo del audio.
   // Una imagen fija siempre dura lo que el audio.
   // parts (photos only): { list: moving parts in sticker-square units (WAAS.parts.toSquare), curve, hits }.
+  // A sticker without sound: audio = { silent: true, dur } (dur: how long a photo or slideshow lasts).
   async function analyze({ file, start = 0, duration, mode = "ajustar", visual, audio, fit = "repetir", effects = null, parts = null, captureMethod = "saltos", onProgress, signal }) {
     if (!visual) visual = { kind: "video", file, start, dur: duration };
     if (!audio) audio = { file: visual.file, start: visual.start, dur: visual.dur };
@@ -983,7 +1007,7 @@
     }
 
     const captureFps = captureFpsFor(dur);
-    let captureSide, display, dispDur;
+    let captureSide, display, dispDur, slidePartsLog = [];
     if (isSlides) {
       captureSide = SIDE;
       const list = visual.slides || [];
@@ -997,6 +1021,13 @@
         prog(`Reading photo ${i + 1} of ${list.length}…`, (0.6 * i) / list.length);
         squares.push(await captureImage(list[i].file, SIDE, list[i].crop || "ajustar"));
       }
+      // Moving parts, per photo (in sticker-square units).
+      const plans = list.map((x, i) => {
+        const pl = parts && parts.slides && parts.slides[i];
+        return pl && WAAS.parts.active(pl) ? WAAS.parts.plan(pl, dur, { curve: parts.curve, hits: parts.hits }) : null;
+      });
+      const anyParts = plans.some(Boolean);
+      if (anyParts) { slidePartsLog = WAAS.parts.summary((parts.slides || []).flatMap((x) => x || [])); fxLog.push(...slidePartsLog); }
       const n = Math.max(1, Math.round(dur * captureFps));
       const canvas = new OffscreenCanvas(SIDE, SIDE), ctx = canvas.getContext("2d");
       const fpCanvas = new OffscreenCanvas(32, 32), fpCtx = fpCanvas.getContext("2d", { willReadFrequently: true });
@@ -1006,6 +1037,16 @@
         for (let i = 0; i < n; i++) {
           const t = (i + 0.5) / captureFps;
           const st = WAAS.slides.at(t, cutList, trans, dur);
+          const moving = [st.a, st.b].filter((k) => k >= 0 && plans[k]);
+          if (moving.length) {
+            const wss = {};
+            let key = "p" + WAAS.slides.keyAt(t, cutList, trans, dur, captureFps);
+            for (const k of moving) { wss[k] = WAAS.parts.stateAt(plans[k], t); key += "|" + k + ":" + wss[k].key; }
+            let f = byKey.get(key);
+            if (!f) { f = { sl: { t, cuts: cutList, trans, dur, st, bmps: squares.map((q) => q.bmp), plans, wss }, key }; byKey.set(key, f); }
+            display[i] = f;
+            continue;
+          }
           if (st.b < 0) { display[i] = squares[Math.min(st.a, squares.length - 1)]; continue; }
           const key = WAAS.slides.keyAt(t, cutList, trans, dur, captureFps);
           let f = byKey.get(key);
@@ -1022,11 +1063,12 @@
         }
       } catch (e) {
         for (const q of squares) q.bmp.close();
-        for (const f of byKey.values()) f.bmp.close();
+        for (const f of byKey.values()) if (f.bmp) f.bmp.close();
         throw e;
       }
+      // Photos bent by their parts are drawn when encoding: keep them all (closed with the frames).
       const used = new Set(display);
-      for (const q of squares) if (!used.has(q)) q.bmp.close();
+      if (!anyParts) for (const q of squares) if (!used.has(q)) q.bmp.close();
       dispDur = dur;
     } else if (isImage) {
       // A photo with moving effects becomes an animation of the same picture.
@@ -1116,7 +1158,7 @@
       const pick = (st) => cells.filter((c) => c.estado === st).sort((x, y) => y.score - x.score)[0];
       const auto = pick("ok") || pick("baja") || null;
       const an = { ...base, frames, captureFps, captureSide, sampleBytes, distinct, cells, auto, animated: true, ms: Math.round(performance.now() - t0),
-        partsLog: withParts ? WAAS.parts.summary(parts.list) : [] };
+        partsLog: withParts ? WAAS.parts.summary(parts.list) : slidePartsLog };
       log("info", "analizar:resultado", {
         ms: an.ms, captureFps, captureSide, distintos: distinct, muestra: M,
         auto: auto && { side: auto.side, fps: auto.fps, est: auto.est, estado: auto.estado },
@@ -1132,7 +1174,7 @@
 
   function release(an) {
     if (!an || !an.frames) return;
-    for (const b of new Set(an.frames.map(bitmapOf))) { try { b.close(); } catch (e) { /* ya cerrado */ } }
+    for (const b of new Set(an.frames.flatMap(bitmapsOf))) { try { b.close(); } catch (e) { /* ya cerrado */ } }
     an.frames = null;
   }
 
@@ -1152,6 +1194,22 @@
     const cell = an.cells.find((c) => c.side === side && c.fps === fps);
     log("info", "crear:parametros", { side, fps, compensacionMs: syncMs, estatico: still, estimado: cell && cell.est, estado: cell && cell.estado });
 
+    if (A.silent) {
+      const exifMeta = await stickerMeta({ packName, publisher, soundSha: null });
+      const w = await encodeWebp(an, side, fps, exifMeta, { onProgress: prog, signal, syncMs: 0, still });
+      const info = {
+        tipo: an.visual.kind, ajuste: an.fit, sinSonido: true,
+        duracion: dur, duracionAudio: 0, segundosAudio: 0,
+        fps: an.animated ? w.fps : null, efectos: [...(an.partsLog || []), ...(an.fx ? WAAS.fx.summary(an.fx, an.visual.kind) : [])],
+        efectosSonido: [], calidad: w.q, lado: w.side, cuadros: w.frames, isAnimated: !still,
+        compensacionMs: 0, webpBytes: w.bytes.length, estimado: cell && cell.est,
+        oggBytes: 0, paquete: exifMeta["sticker-pack-name"] || "", autor: exifMeta["sticker-pack-publisher"] || "",
+        msTotal: Math.round(performance.now() - t0),
+      };
+      log("info", "crear:resultado", info);
+      prog("Ready", 1);
+      return { webp: new Blob([w.bytes], { type: "image/webp" }), ogg: null, info };
+    }
     // Audio: la tasa de bits baja en clips largos para no pasar de 1 MB (límite de WhatsApp).
     const bitrate = Math.max(12000, Math.min(32000, Math.floor((0.9 * MAX_AUDIO_BYTES * 8) / A.dur)));
     if ((bitrate / 8) * A.dur > 0.97 * MAX_AUDIO_BYTES) throw new Error(`At ${Math.round(A.dur)} s the audio exceeds 1 MB (WhatsApp limit). Max is about ${Math.floor((0.9 * MAX_AUDIO_BYTES * 8) / 12000 / 60)} minutes.`);

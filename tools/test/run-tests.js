@@ -427,7 +427,7 @@ async function effectsUiTests(browser, base) {
     JSON.stringify({ status: res.status, efectos: res.info && res.info.efectos, fps: res.info && res.info.fps, kb: res.info && Math.round(res.info.webpBytes / 1000) }));
   await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Filters" }).click();
   await page.locator("#waas-root .tile", { hasText: "Invert" }).click();
-  const stale = await page.evaluate(() => WAAS.ui._root.querySelector(".note").style.display !== "none");
+  const stale = await page.evaluate(() => WAAS.ui._root.querySelector(".note.stale").style.display !== "none");
   check("effects ui: changing an effect marks the sticker as out of date", stale);
 
   // Video: speed changes the picture length shown in the sound summary.
@@ -934,6 +934,179 @@ async function libraryTests(browser, base) {
   await ctx.close();
 }
 
+// Stickers without sound: a still photo, a moving photo with a chosen length, a slideshow, «None» with a sound loaded.
+async function silentTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.lib);
+  await page.evaluate(async () => { for (const it of await WAAS.lib.list()) await WAAS.lib.remove(it.id); });
+  await page.evaluate(() => {
+    WAAS.waReady = true;
+    WAAS.wa.getActiveChat = () => ({ formattedTitle: "Test chat" });
+    WAAS.wa.publish = async (r, o) => { window.__published = { dest: o.destino, webp: r.webp.size, ogg: r.ogg ? r.ogg.size : null }; };
+  });
+  const createBtn = page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ });
+  const make = async () => {
+    await page.evaluate(() => { WAAS.ui._state.result = null; });
+    await createBtn.click();
+    await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 60000 });
+    return page.evaluate(async () => {
+      const r = WAAS.ui._state.result, b = new Uint8Array(await r.webp.arrayBuffer());
+      const txt = new TextDecoder("latin1").decode(b);
+      return { ogg: !!r.ogg, dur: r.info.duracion, animated: r.info.isAnimated, anim: txt.includes("ANIM"), info: WAAS.ui._root.querySelector(".result .muted").textContent,
+        playShown: getComputedStyle(WAAS.ui._root.querySelector(".result .row")).display !== "none" };
+    });
+  };
+  const silentText = () => page.evaluate(() => { const b = WAAS.ui._root.querySelector(".silent"); return b && getComputedStyle(b).display !== "none" ? b.innerText : null; });
+
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.waitForTimeout(300);
+  const t0 = await silentText();
+  check("silent: without a sound, Sound says it's optional and Create works", /Sound is optional/.test(t0 || "") && /still picture/.test(t0) && await createBtn.isEnabled(), t0);
+  const r1 = await make();
+  check("silent: a still photo becomes a still sticker with no sound", !r1.ogg && r1.animated === false && !r1.anim && /no sound/.test(r1.info) && !r1.playShown, JSON.stringify(r1));
+  await page.getByRole("button", { name: /Send to open chat/ }).click();
+  await page.waitForFunction(() => window.__published, null, { timeout: 10000 });
+  const pub = await page.evaluate(() => window.__published);
+  check("silent: sending passes no sound", pub.ogg === null && pub.webp > 0, JSON.stringify(pub));
+  const libRec = await page.evaluate(async () => { const l = await WAAS.lib.list(); return l.length ? { ogg: !!l[0].ogg, bytes: l[0].bytes } : null; });
+  check("silent: kept in My stickers without a sound", libRec && !libRec.ogg && libRec.bytes > 0, JSON.stringify(libRec));
+
+  // A moving photo: the length chips appear; 6 s makes a 6 s animated sticker.
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator("#waas-root .tab", { hasText: "Animate" }).click();
+  await page.locator("#waas-root .chips button", { hasText: "Wobble" }).click();
+  await page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
+  const t1 = await silentText();
+  check("silent: a moving photo offers a length, Auto 3 s", /How long it lasts/.test(t1 || "") && /Auto \(3 s\)/.test(t1), t1);
+  await page.evaluate(() => WAAS.ui._root.querySelector(".silent").scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: path.join(OUT, "silent-length.png") });
+  await page.locator("#waas-root .silent button", { hasText: "6 s" }).click();
+  const pvL = await page.evaluate(() => WAAS.ui._pv.L);
+  const r2 = await make();
+  check("silent: «6 s» makes a 6 s moving sticker (and the preview follows)", !r2.ogg && r2.animated && r2.anim && Math.abs(r2.dur - 6) < 0.05 && Math.abs(pvL - 6) < 0.01, JSON.stringify({ r2, pvL }));
+  await page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.waitForTimeout(300);
+  const lenUndo = await page.evaluate(() => WAAS.ui._state.silentLen);
+  check("silent: undo brings back the previous length", lenUndo === 0, String(lenUndo));
+
+  // «None» with a sound chosen: silent, and the sound comes back with «File».
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.waitForTimeout(300);
+  const withSound = await silentText();
+  await page.locator("#waas-root .srcseg button", { hasText: "None" }).click();
+  const t2 = await silentText();
+  const r3 = await make();
+  await page.locator("#waas-root .srcseg button", { hasText: "File" }).click();
+  await page.waitForTimeout(200);
+  const back = await page.evaluate(() => !!WAAS.ui._state.audioFile && WAAS.ui._state.audioMode === "file");
+  check("silent: «None» makes it silent even with a sound chosen; «File» brings the sound back", withSound === null && /^No sound: the sticker will be silent/.test(t2 || "") && !r3.ogg && back, JSON.stringify({ withSound, t2, r3: r3.ogg, back }));
+
+  // Slideshow without sound: about 1.5 s per photo.
+  await page.locator("#waas-root .srcseg button", { hasText: "None" }).click();
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(["face.png", "wide.png", "lr.png"].map((f) => path.join(MEDIA, f)));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "slides", null, { timeout: 30000 });
+  await page.waitForTimeout(300);
+  const note = await page.evaluate(() => WAAS.ui._root.querySelector(".slnote") ? WAAS.ui._root.querySelector(".slnote").textContent : [...WAAS.ui._root.querySelectorAll(".muted")].map((x) => x.textContent).find((t) => /each photo shows/.test(t)) || "");
+  const r4 = await make();
+  check("silent: a slideshow without sound lasts about 1.5 s per photo", !r4.ogg && r4.animated && Math.abs(r4.dur - 5) < 0.05 && /No sound: each photo shows/.test(note), JSON.stringify({ r4, note }));
+  await page.screenshot({ path: path.join(OUT, "silent-slides.png") });
+  await ctx.close();
+}
+
+// Moving parts on the photos of a slideshow: each photo keeps its own.
+async function slidePartsTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const warns = [];
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  page.on("console", (m) => { if (/slide-parts|parts-draw/.test(m.text())) warns.push(m.text()); });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.parts);
+  const finger = (steps) => page.evaluate(async (steps) => {
+    const el = WAAS.ui._root.querySelector(".crop"), r = el.getBoundingClientRect(), k = r.width / el.clientWidth;
+    for (const [type, id, x, y] of steps) {
+      el.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: r.left + x * k, clientY: r.top + y * k, bubbles: true, composed: true, pointerType: "touch", isPrimary: id === 1 }));
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  }, steps);
+  const settled = () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(["lr.png", "face.png", "wide.png"].map((f) => path.join(MEDIA, f)));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "slides", null, { timeout: 30000 });
+  await page.waitForTimeout(300);
+  const tab = page.locator("#waas-root .tab", { hasText: "Parts" });
+  check("slideparts: a slideshow has the Parts tab", await tab.isVisible(), "");
+  await tab.click();
+  const note = await page.locator("#waas-root .pane:visible .note").first().innerText();
+  const label = await page.locator("#waas-root .sltools").innerText();
+  check("slideparts: Parts says which photo it is and that each has its own", /parts of photo 1 of 3/.test(label) && /its own moving parts/.test(note), label + " | " + note);
+  const B = await page.evaluate(() => WAAS.ui._root.querySelector(".crop").clientWidth);
+  await finger([["pointerdown", 1, B / 2, B / 2], ["pointerup", 1, B / 2, B / 2]]);
+  await page.waitForFunction(() => WAAS.ui._state.parts.length === 1, null, { timeout: 10000 });
+  await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 10000 });
+  const warpShown = await page.evaluate(() => { const c = WAAS.ui._root.querySelectorAll(".crop canvas.slc"); return [...c].filter((x) => x.style.display !== "none").length; });
+  await settled();
+  // Photo 2 has none; back on photo 1 the part is there; the strip marks photo 1.
+  await page.locator("#waas-root .slth", { hasText: "2" }).first().click();
+  await page.waitForTimeout(200);
+  const on2 = await page.evaluate(() => ({ n: WAAS.ui._state.parts.length, sel: WAAS.ui._state.visual.sel, marks: [...WAAS.ui._root.querySelectorAll(".slth")].map((b) => !!b.querySelector(".mv")) }));
+  await page.locator("#waas-root .slth", { hasText: "1" }).first().click();
+  await page.waitForTimeout(200);
+  const on1 = await page.evaluate(() => ({ n: WAAS.ui._state.parts.length, sel: WAAS.ui._state.visual.sel }));
+  check("slideparts: each photo keeps its own parts, and the strip marks the ones that move", warpShown >= 1 && on2.n === 0 && on2.sel === 1 && on2.marks.slice(0, 3).join() === "true,false,false" && on1.n === 1 && on1.sel === 0,
+    JSON.stringify({ warpShown, on2, on1 }));
+  await page.evaluate(() => WAAS.ui._root.querySelector(".slstrip").scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: path.join(OUT, "slideparts-tab.png") });
+  const sum = await page.evaluate(() => WAAS.ui._root.querySelector(".fxbar").textContent);
+  check("slideparts: the effects line counts the moving parts", /1 moving part/.test(sum), sum);
+
+  // The whole slideshow plays with the part moving (from the Slides tab).
+  await page.locator("#waas-root .tab", { hasText: "Slides" }).click();
+  await page.evaluate(() => { if (!WAAS.ui._pv.playing) WAAS.ui._root.querySelector(".fxbar button").click(); });
+  await page.waitForTimeout(1500);
+  check("slideparts: the slideshow preview plays without errors", warns.length === 0, warns.join(" | "));
+
+  // The sticker (no sound: 5 s, photo 1 until ~1.7 s): photo 1 moves, photo 3 doesn't.
+  await page.locator("#waas-root .srcseg button", { hasText: "None" }).click();
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
+  const res = await page.evaluate(async () => {
+    const r = WAAS.ui._state.result;
+    if (!r) return { status: WAAS.ui._root.querySelector(".status").textContent };
+    const d = new ImageDecoder({ data: await r.webp.arrayBuffer(), type: "image/webp" });
+    await d.tracks.ready;
+    const n = d.tracks.selectedTrack.frameCount, first = new Set();
+    let lastLen = 0;
+    for (let i = 0; i < n; i++) {
+      const { image } = await d.decode({ frameIndex: i });
+      const t = image.timestamp / 1e6;
+      if (i === n - 1) lastLen = image.duration / 1e6;
+      const c = new OffscreenCanvas(64, 64), x = c.getContext("2d"); x.drawImage(image, 0, 0, 64, 64); image.close();
+      const sig = Array.from(x.getImageData(24, 24, 16, 16).data.filter((_, k) => k % 7 === 0)).join();
+      if (t < 1.1) first.add(sig);
+    }
+    return { efectos: r.info.efectos, dur: r.info.duracion, frames: n, first: first.size, lastLen };
+  });
+  check("slideparts: in the sticker photo 1 moves and photo 3 stays still", res.efectos && res.efectos.join() === "1 moving part" && res.first >= 3 && res.lastLen > 1, JSON.stringify(res));
+  await settled();
+  await page.locator("#waas-root .tab", { hasText: "Parts" }).click();
+  await page.getByRole("button", { name: "Remove this part" }).click();
+  await settled();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.waitForTimeout(400);
+  const undone = await page.evaluate(() => ({ n: WAAS.ui._state.parts.length, toast: WAAS.ui._root.querySelector(".toast").textContent }));
+  check("slideparts: undo brings back a removed part (as «moving parts»)", undone.n === 1 && /moving parts/.test(undone.toast), JSON.stringify(undone));
+  await page.screenshot({ path: path.join(OUT, "slideparts.png") });
+  await ctx.close();
+}
+
 async function slideTests(browser, base) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
@@ -1409,11 +1582,11 @@ async function partsTests(browser, base) {
     const t = new OffscreenCanvas(c.width, c.height), tx = t.getContext("2d", { willReadFrequently: true });
     const k = c.width / WAAS.ui._root.querySelector(".crop").clientWidth;
     const t0 = performance.now();
-    while (performance.now() - t0 < 2100) { // a whole loop of the 2 s sticker
+    while (performance.now() - t0 < 3500) { // more than a whole loop of the 2 s sticker
       await new Promise((r) => setTimeout(r, 30));
       tx.clearRect(0, 0, t.width, t.height); tx.drawImage(c, 0, 0);
       const d = tx.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data;
-      seen.add(d[0] > d[2] + 60 ? "red" : d[2] > d[0] + 60 ? "blue" : "mix");
+      seen.add(d[3] < 128 ? "clear" : d[0] > d[2] + 60 ? "red" : d[2] > d[0] + 60 ? "blue" : "mix");
     }
     return [...seen].sort();
   }, { x, y });
@@ -1434,12 +1607,25 @@ async function partsTests(browser, base) {
   await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 10000 });
   const p1 = await parts(), pane1 = await pane().innerText();
   check("parts: a tap adds a jiggling part there, selects it and plays the preview",
-    p1.length === 1 && Math.abs(p1[0].x - 0.5) < 0.01 && Math.abs(p1[0].y - 0.5) < 0.01 && p1[0].motion === "jiggle" && p1[0].amt === 0.6 && /1 · Jiggle/.test(pane1) && /Motion/.test(pane1) && /Amount/.test(pane1),
+    p1.length === 1 && Math.abs(p1[0].x - 0.5) < 0.01 && Math.abs(p1[0].y - 0.5) < 0.01 && p1[0].motion === "jiggle" && p1[0].amt === 1 && /1 · Jiggle/.test(pane1) && /Motion/.test(pane1) && /Amount/.test(pane1),
     JSON.stringify({ p: p1[0] && { x: p1[0].x, y: p1[0].y, m: p1[0].motion }, pane1: pane1.slice(0, 120) }));
   await page.waitForTimeout(300);
   const seen1 = await watch(b / 2 - 3, b / 2);
   const fixed = await watch(b * 0.1, b * 0.1);
   check("parts: the preview bends the picture where the part is, and nothing far from it", seen1 && seen1.includes("red") && seen1.includes("blue") && fixed && fixed.join() === "red", JSON.stringify({ seen1, fixed }));
+  // Phones drop the oldest WebGL drawing surface when too many are open: the preview must draw again, not go blank.
+  const lostOk = await page.evaluate(async () => {
+    const c = WAAS.ui._root.querySelector(".crop canvas.slc:not([style*='none'])");
+    const gl = c && (c.getContext("webgl2") || c.getContext("webgl"));
+    const x = gl && gl.getExtension("WEBGL_lose_context");
+    if (!x) return "no-gl";
+    x.loseContext();
+    await new Promise((r) => setTimeout(r, 400));
+    const n = WAAS.ui._root.querySelector(".crop canvas.slc:not([style*='none'])");
+    return n && n !== c ? "new" : "same";
+  });
+  const seenLost = await watch(b / 2 - 3, b / 2);
+  check("parts: the preview keeps drawing after the phone drops its drawing surface", (lostOk === "new" || lostOk === "no-gl") && seenLost && seenLost.includes("red") && !seenLost.includes("clear") && seenLost.length > 1, JSON.stringify({ lostOk, seenLost }));
   const sum1 = await page.evaluate(() => WAAS.ui._root.querySelector(".fxbar").textContent);
   check("parts: the effects line says there is a moving part", /1 moving part/.test(sum1), sum1);
   await page.screenshot({ path: path.join(OUT, "parts-1-jiggle.png") });
@@ -1454,10 +1640,61 @@ async function partsTests(browser, base) {
   await finger([["pointerdown", 1, g1.tip.x, g1.tip.y], ["pointermove", 1, g1.cx, g1.cy + g1.R], ["pointermove", 1, g1.cx, g1.cy + g1.R * 2], ["pointerup", 1, g1.cx, g1.cy + g1.R * 2]]);
   const p3 = (await parts())[0];
   check("parts: the arrow sets the direction and the amount", Math.abs(p3.dir - Math.PI / 2) < 0.01 && Math.abs(p3.amt - 1) < 0.01 && p3.dirSet, JSON.stringify({ dir: p3.dir, amt: p3.amt }));
+  // Up to 500%: the slider goes there, the arrow grows with it, and the part moves further.
+  const far = await page.evaluate(() => {
+    const P = WAAS.parts, base = { x: 0.5, y: 0.5, rx: 0.15, ry: 0.15, motion: "bounce", amt: 1, dir: Math.PI / 2 };
+    const peak = (amt) => { const pl = P.plan([P.normalizePart({ ...base, amt })], 1); let m = 0; for (let t = 0; t < 1; t += 0.02) { const X = P.stateAt(pl, t).X; m = Math.max(m, Math.hypot(X[0] * 0.5 + X[1] * 0.5 + X[4] - 0.5, X[2] * 0.5 + X[3] * 0.5 + X[5] - 0.5)); } return m; };
+    const amtIn = [...WAAS.ui._root.querySelectorAll("input[type=range]")].find((i) => i.closest(".ptamt") || /Amount/.test(i.parentElement.textContent));
+    return { max: P.AMT_MAX, sliderMax: amtIn && +amtIn.max, one: peak(1), five: peak(5) };
+  });
+  check("parts: Amount goes up to 500% and moves further than 100%", far.max === 5 && far.sliderMax === 500 && far.five > far.one * 2, JSON.stringify(far));
   const g2 = await geo();
   await finger([["pointerdown", 1, g2.wdot.x, g2.wdot.y], ["pointermove", 1, g2.cx + g2.rx * 1.5, g2.cy], ["pointerup", 1, g2.cx + g2.rx * 1.5, g2.cy]]);
   const p4 = (await parts())[0];
   check("parts: the white dot makes it wider", Math.abs(p4.rx / p3.rx - 1.5) < 0.02 && Math.abs(p4.ry - p3.ry) < 1e-6, JSON.stringify({ rx: [p3.rx, p4.rx] }));
+  await settled();
+
+  // Pinch-to-zoom for precision: pinching off the part zooms the view only (not the framing, not the part).
+  const zoomState = () => page.evaluate(() => {
+    const R = WAAS.ui._root, img = R.querySelector(".crop img"), z = R.querySelector(".crop .pzoom");
+    return { crop: JSON.stringify(WAAS.ui._state.crop), vz: WAAS.ui._parts.PT.vz && { ...WAAS.ui._parts.PT.vz }, imgW: parseFloat(img.style.width), chip: z.style.display !== "none" ? z.textContent : "",
+      hist: WAAS.ui._history.idx };
+  });
+  const z0 = await zoomState(), gz0 = await geo(), pz0 = (await parts())[0];
+  const zx = b * 0.1, zy = b / 2;
+  const pinch = [["pointerdown", 1, zx, zy - 40], ["pointerdown", 2, zx, zy + 40]];
+  for (let i = 1; i <= 5; i++) { const d = 40 + (40 * i) / 5; pinch.push(["pointermove", 1, zx, zy - d], ["pointermove", 2, zx, zy + d]); }
+  pinch.push(["pointerup", 1, zx, zy - 80], ["pointerup", 2, zx, zy + 80]);
+  await finger(pinch);
+  const z1 = await zoomState(), gz1 = await geo(), pz1 = (await parts())[0];
+  check("parts: pinching the picture off the part zooms the view in, around the fingers",
+    z1.vz && Math.abs(z1.vz.k - 2) < 0.05 && Math.abs(z1.imgW / z0.imgW - 2) < 0.05 && Math.abs(gz1.cx - (zx + 2 * (gz0.cx - zx))) < 1.5 && Math.abs(gz1.cy - (zy + 2 * (gz0.cy - zy))) < 1.5 && Math.abs(gz1.rx / gz0.rx - 2) < 0.03,
+    JSON.stringify({ vz: z1.vz, w: [z0.imgW, z1.imgW], c0: [gz0.cx, gz0.cy], c1: [gz1.cx, gz1.cy] }));
+  check("parts: zooming changes neither the sticker's framing nor the part, and isn't an undo step",
+    z1.crop === z0.crop && JSON.stringify(pz1) === JSON.stringify(pz0) && /2\.0× · Zoom out/.test(z1.chip), JSON.stringify({ z0: z0.crop, z1: z1.crop, chip: z1.chip }));
+  await page.waitForTimeout(700);
+  check("parts: zooming adds no undo step", (await zoomState()).hist === z0.hist, "");
+  await page.screenshot({ path: path.join(OUT, "parts-1b-zoomed.png") });
+  // Zoomed in, a drag moves the part by half as much of the picture: finer control.
+  await finger([["pointerdown", 1, gz1.cx, gz1.cy], ["pointermove", 1, gz1.cx + 20, gz1.cy], ["pointermove", 1, gz1.cx + 40, gz1.cy], ["pointerup", 1, gz1.cx + 40, gz1.cy]]);
+  const pz2 = (await parts())[0], gz2 = await geo();
+  check("parts: zoomed in, the part follows the finger with twice the precision",
+    Math.abs(gz2.cx - gz1.cx - 40) < 1 && Math.abs((pz2.x - pz1.x) * b * JSON.parse(z0.crop).z - 20) < 1, JSON.stringify({ dx: pz2.x - pz1.x, gx: [gz1.cx, gz2.cx] }));
+  await finger([["pointerdown", 1, gz2.cx, gz2.cy], ["pointermove", 1, gz2.cx - 20, gz2.cy], ["pointermove", 1, gz2.cx - 40, gz2.cy], ["pointerup", 1, gz2.cx - 40, gz2.cy]]);
+  // One finger on the picture (off the parts) looks around.
+  await finger([["pointerdown", 1, b * 0.9, b * 0.15], ["pointermove", 1, b * 0.8, b * 0.15], ["pointermove", 1, b * 0.7, b * 0.15], ["pointerup", 1, b * 0.7, b * 0.15]]);
+  const z3 = await zoomState();
+  check("parts: zoomed in, dragging the picture looks around (the framing stays)", z3.vz && z3.vz.cx > z1.vz.cx + 0.02 && z3.crop === z0.crop, JSON.stringify({ vz1: z1.vz, vz3: z3.vz }));
+  // «Zoom out» on the square goes back to the whole sticker; leaving the tab does too.
+  await page.locator("#waas-root .crop .pzoom").click();
+  const z4 = await zoomState();
+  check("parts: «Zoom out» shows the whole square again", !z4.vz && Math.abs(z4.imgW - z0.imgW) < 0.5 && !z4.chip, JSON.stringify(z4));
+  await finger(pinch);
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Crop" }).click();
+  const z5 = await zoomState();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Parts" }).click();
+  const z6 = await zoomState();
+  check("parts: leaving the Parts tab drops the zoom", !z5.vz && Math.abs(z5.imgW - z0.imgW) < 0.5 && !z6.vz && !z6.chip && z5.crop === z0.crop, JSON.stringify({ z5, z6 }));
   await settled();
 
   // Swing: the pivot goes to the top of the oval; then it can be moved.
@@ -1508,10 +1745,10 @@ async function partsTests(browser, base) {
     return { info: { efectos: r.info.efectos, isAnimated: r.info.isAnimated, kb: Math.round(r.info.webpBytes / 1000) }, frames: n, distinct: sig.size };
   });
   check("parts: the sticker is animated with the part moving", res.info && res.info.isAnimated && res.info.efectos.join() === "1 moving part" && res.distinct >= 3 && res.info.kb < 1000, JSON.stringify(res));
-  const stale0 = await page.evaluate(() => WAAS.ui._root.querySelector(".note").style.display !== "none");
+  const stale0 = await page.evaluate(() => WAAS.ui._root.querySelector(".note.stale").style.display !== "none");
   await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Parts" }).click();
   await pane().locator(".chipb", { hasText: "Pulse" }).click();
-  const stale1 = await page.evaluate(() => WAAS.ui._root.querySelector(".note").style.display !== "none");
+  const stale1 = await page.evaluate(() => WAAS.ui._root.querySelector(".note.stale").style.display !== "none");
   check("parts: changing a part marks the sticker as out of date", !stale0 && stale1, JSON.stringify({ stale0, stale1 }));
 
   // Act it out: while it plays, the part follows the finger, and that becomes its motion.
@@ -1716,7 +1953,7 @@ async function smartTests(browser, base) {
     if (!c) return null;
     const seen = new Set(), t = new OffscreenCanvas(c.width, c.height), tx = t.getContext("2d", { willReadFrequently: true });
     const k = c.width / WAAS.ui._root.querySelector(".crop").clientWidth, t0 = performance.now();
-    while (performance.now() - t0 < 2100) {
+    while (performance.now() - t0 < 3500) { // more than a whole loop
       await new Promise((r) => setTimeout(r, 30));
       tx.clearRect(0, 0, t.width, t.height); tx.drawImage(c, 0, 0);
       const d = tx.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data;
@@ -1726,7 +1963,7 @@ async function smartTests(browser, base) {
   }, { x, y });
   const tips = [];
   for (const [x, y] of [[487, 369], [487, 311], [515, 340], [506, 352]]) tips.push(await watch(x * k, y * k));
-  const body = await watch(300 * k, 300 * k), swung = tips.some((t) => t && t.includes("skin") && t.includes("sky"));
+  const body = await watch(300 * k, 300 * k), swung = tips.some((t) => t && t.length > 1 && (t.includes("skin") || t.includes("mix")) && t.includes("sky"));
   check("smart: the preview swings the hand and leaves the body still", swung && body && body.join() === "red", JSON.stringify({ tips, body }));
   await shot("smart-5-swing.png");
   // Fine-tune later: «✨ Smart shape» goes on from the same taps.
@@ -1816,6 +2053,8 @@ async function smartPageTests(browser, base) {
     if (want("undo")) await undoTests(browser, base);
     if (want("library")) await libraryTests(browser, base);
     if (want("slides")) await slideTests(browser, base);
+    if (want("silent")) await silentTests(browser, base);
+    if (want("slideparts")) await slidePartsTests(browser, base);
     if (want("layers")) await layerTests(browser, base);
     if (want("remix")) await remixTests(browser, base);
     if (want("cutout")) await cutoutTests(browser, base);

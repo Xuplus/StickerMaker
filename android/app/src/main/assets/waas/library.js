@@ -101,7 +101,7 @@
       const rec = {
         id, created: old ? old.created : now, used: now, sent: old ? old.sent || 0 : 0, name: name || (old && old.name) || "",
         webp, ogg, thumb, info, project: editable ? project : null, editable, fileIds: editable ? Object.keys(keep) : [],
-        bytes: webp.size + ogg.size + (thumb ? thumb.size : 0),
+        bytes: webp.size + (ogg ? ogg.size : 0) + (thumb ? thumb.size : 0),
       };
       const { tx, s } = await store(["stickers", "files"], "readwrite");
       const fs = s("files");

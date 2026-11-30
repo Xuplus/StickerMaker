@@ -13,6 +13,8 @@
   const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
 
   const MAX = 6;
+  // Amount goes up to 500%: 100% is the old full strength.
+  const AMT_MAX = 5;
   // arrow: the direction (and size) is set with an arrow; pivot: it moves around a dot you place.
   const MOTIONS = [
     { id: "jiggle", label: "Jiggle", icon: "〰", arrow: true, desc: "Wobbles back and forth like jelly, along the arrow." },
@@ -58,7 +60,7 @@
     if (o.motion === "acted" && !(Array.isArray(p.path) && p.path.length)) o.motion = "jiggle";
     o.when = WHENS.some((w) => w.id === p.when) ? p.when : "steady";
     o.speed = num(p.speed, 1, SPEED_MIN, SPEED_MAX);
-    o.amt = num(p.amt, 0.5, 0, 1);
+    o.amt = num(p.amt, 0.5, 0, AMT_MAX);
     o.dir = num(p.dir, 0, -20, 20);
     o.px = num(p.px, o.x, -1, 2); o.py = num(p.py, o.y, -1, 2);
     o.pivotSet = !!p.pivotSet; o.dirSet = !!p.dirSet; o.opp = !!p.opp; o.squash = !!p.squash;
@@ -300,17 +302,20 @@
 
   // ------------------------------------------------------------------ region (weight map)
   // How much each point of the square belongs to the part: 1 inside, fading to 0 across the soft edge.
+  // Above 100% the picture around a part bends over a wider area (in step with the amount), so the
+  // part can move further without tearing it.
+  const spreadOf = (p) => Math.max(1, Math.min(AMT_MAX, p.amt || 0));
   function ovalWeight(p, x, y) {
     const c = Math.cos(-p.a), s = Math.sin(-p.a);
     const dx = x - p.x, dy = y - p.y;
     const u = (dx * c - dy * s) / p.rx, v = (dx * s + dy * c) / p.ry;
     const r = Math.sqrt(u * u + v * v);
     const k = 0.6 * p.soft;
-    return 1 - smooth((r - (1 - k)) / (2 * k));
+    return 1 - smooth((r - (1 - k)) / (2 * k * spreadOf(p)));
   }
   const wCache = new Map();
   function weightMap(p) {
-    const key = [p.x, p.y, p.rx, p.ry, p.a, p.soft].map(r4).join() + "|" + p.strokes.map((s) => [r4(s.x), r4(s.y), r4(s.r), s.add ? 1 : 0].join()).join(";")
+    const key = [p.x, p.y, p.rx, p.ry, p.a, p.soft, spreadOf(p)].map(r4).join() + "|" + p.strokes.map((s) => [r4(s.x), r4(s.y), r4(s.r), s.add ? 1 : 0].join()).join(";")
       + (p.mask ? "|" + p.mask.n + ":" + p.mask.d : "");
     const hit = wCache.get(key);
     if (hit) return hit;
@@ -362,7 +367,7 @@
       if (j < G - 1) { v = Math.min(v, d[q + G] + D1); if (i < G - 1) v = Math.min(v, d[q + G + 1] + D2); if (i > 0) v = Math.min(v, d[q + G - 1] + D2); }
       d[q] = v;
     }
-    const F = 0.5 * p.soft * Math.sqrt(p.rx * p.ry) * G + 1.5;
+    const F = (0.5 * p.soft * Math.sqrt(p.rx * p.ry) * G + 1.5) * spreadOf(p);
     for (let q = 0; q < G * G; q++) f[q] = d[q] >= INF ? 0 : 1 - smooth((d[q] - 0.5) / F);
     return f;
   }
@@ -484,7 +489,7 @@
       case "bounce":
         tx = ex * d.y * amt * 0.6 * R; ty = ey * d.y * amt * 0.6 * R;
         sa = 1 - 0.3 * amt * d.q; sp = 1 + 0.2 * amt * d.q; break;
-      case "swing": ox = pp.px; oy = pp.py; th = d.y * amt * 0.7; break;
+      case "swing": ox = pp.px; oy = pp.py; th = d.y * Math.min(amt * 0.7, 1.75); break; // at most ~100° each way
       case "pulse": ox = pp.px; oy = pp.py; us = 1 + d.y * amt * 0.5; break;
       case "stretch": {
         ox = pp.px; oy = pp.py;
@@ -757,37 +762,59 @@ void main() {
 
   // ------------------------------------------------------------------ renderers
   // A renderer draws the bent picture on its own canvas (a page canvas for the preview, or offscreen).
+  // A phone keeps only a few GPU contexts: when it drops one (the oldest, often the preview's), lost() says so
+  // and the caller makes a new renderer. release() frees the context at once.
   function renderer(canvas) {
-    let R, cpuCtx = null;
+    let R, cpuCtx = null, lost = false;
+    if (canvas.addEventListener) canvas.addEventListener("webglcontextlost", () => { lost = true; log("warn", "parts:gl-lost", { side: canvas.width }); });
     const self = {
       canvas,
       gpu: () => (R === undefined ? (R = glSetup(canvas)) : R) !== null,
-      // img: the square picture (any drawable); imgKey: changes when its content does.
+      lost: () => lost || !!(R && R.gl.isContextLost()),
+      // img: the square picture (any drawable); imgKey: changes when its content does. null: the context is lost.
       draw(img, imgKey, P, S) {
         if (R === undefined) R = glSetup(canvas);
-        if (R) { glDraw(R, img, imgKey, P, S); return canvas; }
+        if (R) {
+          if (self.lost()) return null;
+          glDraw(R, img, imgKey, P, S);
+          return canvas;
+        }
         if (!cpuCtx) cpuCtx = canvas.getContext("2d");
         cpuDraw(cpuCtx, img, P, S, canvas.width);
         return canvas;
       },
+      release() {
+        if (R && !self.lost()) { const x = R.gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }
+        lost = true;
+      },
     };
     return self;
   }
-  // For the converter: one offscreen renderer per size, reused.
+  // For the converter: one offscreen renderer per size, reused (and released, not left to pile up).
   const offs = new Map();
   function render(img, P, S, side) {
     let r = offs.get(side);
+    if (r && r.rd.lost()) { offs.delete(side); r = null; }
     if (!r) {
-      if (offs.size > 3) offs.clear();
+      if (offs.size > 2) { for (const o of offs.values()) o.rd.release(); offs.clear(); }
       r = { rd: renderer(new OffscreenCanvas(side, side)), key: null };
       offs.set(side, r);
     }
-    if (r.key !== S.key || r.img !== img) { r.rd.draw(img, null, P, S); r.key = S.key; r.img = img; }
+    if (r.key !== S.key || r.img !== img) {
+      if (!r.rd.draw(img, null, P, S)) {
+        // Lost meanwhile: once more on a new one.
+        offs.delete(side);
+        r = { rd: renderer(new OffscreenCanvas(side, side)), key: null };
+        offs.set(side, r);
+        r.rd.draw(img, null, P, S);
+      }
+      r.key = S.key; r.img = img;
+    }
     return r.rd.canvas;
   }
 
   WAAS.parts = {
-    MAX, MOTIONS, WHENS, SPEED_MIN, SPEED_MAX, PATH_FPS, CURVE_FPS, G,
+    MAX, AMT_MAX, MOTIONS, WHENS, SPEED_MIN, SPEED_MAX, PATH_FPS, CURVE_FPS, G,
     make, normalize, normalizePart, active, summary, motionOf, view, toSquare,
     fromMask, jointOf, outline, covers, maskBits, MASK_N,
     weightMap, ovalWeight, onsets, plan, stateAt, sourceOf, renderer, render,

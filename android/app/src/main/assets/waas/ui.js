@@ -128,6 +128,7 @@
   .slth { position: relative; flex: none; width: 56px; height: 56px; padding: 0; border-radius: 10px; border: 2px solid transparent; overflow: hidden; background: var(--card); }
   .slth.on { border-color: var(--accent); }
   .slth img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .slth .mv { position: absolute; right: 3px; bottom: 3px; font-size: 11px; line-height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); }
   .slth .no { position: absolute; left: 3px; top: 3px; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
   .slth.add { border: 1.5px dashed var(--line); color: var(--muted); font-size: 26px; background: none; }
   .sltools { margin: 6px 0 2px; flex-wrap: nowrap; }
@@ -166,6 +167,7 @@
   .crop .psize { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
   .crop .psize button { padding: 8px 11px; border-radius: 18px; border: none; background: rgba(0,0,0,.62); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
   .crop .psize button:disabled { opacity: .35; }
+  .crop .pzoom { position: absolute; left: 10px; bottom: 10px; padding: 8px 12px; border-radius: 18px; border: none; background: rgba(0,0,0,.62); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
   .smartcard { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
   .smartcard > b { display: block; margin-bottom: 4px; }
   .smartcard .bar { margin-top: 8px; }
@@ -342,7 +344,8 @@
     const S = {
       visual: null,        // { kind: "video"|"gif"|"image", file, info }
       videoAudio: null,    // probeAudio() of the video, or null if it has no sound
-      audioMode: null,     // "own" | "file" | "mic"
+      audioMode: null,     // "own" | "file" | "mic" | "search" | "none" (no sound)
+      silentLen: 0,        // without sound: how long an animated photo or slideshow lasts (0 = automatic)
       audioFile: null,     // File for "file" and "mic"
       fit: "auto",
       result: null,
@@ -643,8 +646,8 @@
     const PARTS = WAAS.parts;
     S.parts = [];
     const PT = { sel: -1, mode: null /* place | shape | paint | erase | act */, ptrs: new Map(), drag: null, rec: null, recRaf: 0, planKey: "", plan: null,
-      srcKey: "", src: null, rd: null, overKey: "", brushAt: null, lastBrush: null, fullWarned: false, shape: null };
-    const partsOn = () => !!(S.visual && S.visual.kind === "image");
+      srcKey: "", src: null, rd: null, overKey: "", brushAt: null, lastBrush: null, fullWarned: false, shape: null, vz: null, vcKey: "" };
+    const partsOn = () => !!(S.visual && (S.visual.kind === "image" || S.visual.kind === "slides"));
     const editingParts = () => partsOn() && S.tab === "parts";
     const selPart = () => (partsOn() && PT.sel >= 0 ? S.parts[PT.sel] || null : null);
     const picInput = h("input", { type: "file", accept: "image/*,video/*", multiple: true, style: "display:none" });
@@ -655,7 +658,7 @@
     // Slideshow: the photos in order. Tap one to frame it; the square shows the one you are framing.
     const slideCanvas = h("canvas", { class: "slc", style: "display:none" });
     // The photo with its moving parts, while the preview plays.
-    const warpCanvas = h("canvas", { class: "slc", style: "display:none" });
+    let warpCanvas = h("canvas", { class: "slc", style: "display:none" });
     const slideStrip = h("div", { class: "slstrip" });
     const slideLabel = h("span", { class: "muted grow" });
     const slideLeft = h("button", { class: "btn", title: "Move earlier", "aria-label": "Move earlier" }, "◀");
@@ -682,10 +685,12 @@
     const pSmaller = h("button", { title: "A smaller shape", "aria-label": "Smaller shape" }, "− Smaller");
     const pBigger = h("button", { title: "A bigger shape", "aria-label": "Bigger shape" }, "Bigger ＋");
     const partSize = h("div", { class: "psize", style: "display:none" }, pUndoTap, pSmaller, pBigger);
+    // Zoomed in while editing parts: how close, and the way back to the whole square.
+    const pZoom = h("button", { class: "pzoom", style: "display:none", title: "Zoom out", "aria-label": "Zoom out" });
     const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
-    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, partDone);
+    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, pZoom, partDone);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
     const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
@@ -782,7 +787,7 @@
     const isStill = (kind) => kind === "image" || kind === "slides";
     // «Cut out» is for photos: to remove the background (in the app) or to outline a see-through picture.
     const cutOk = () => !!(S.visual && S.visual.kind === "image" && (canCut() || S.visual.alpha || S.visual.edge));
-    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides") && (id !== "cut" || cutOk()) && (id !== "parts" || kind === "image"));
+    const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides") && (id !== "cut" || cutOk()) && (id !== "parts" || isStill(kind)));
     // Preview: «▶» plays the sticker as it will be: picture with its effects, looping, with the exact sound.
     // A GIF also plays on its own (silently) while the preview is off, at the chosen speed and direction.
     const PV = { raf: 0, playing: false, starting: false, tok: 0, t0: 0, L: 3, amb0: performance.now(), key: null, canPlay: false };
@@ -802,6 +807,7 @@
     fxReset.addEventListener("click", () => {
       S.fx = FX.normalize({});
       if (S.parts.length) { S.parts = []; PT.sel = -1; PT.mode = null; PT.overKey = ""; }
+      if (S.visual && S.visual.kind === "slides") for (const x of S.visual.slides) x.parts = [];
       topInput.value = botInput.value = "";
       drawCap(); renderPreview(); refresh();
     });
@@ -890,7 +896,8 @@
       const t = previewT();
       const st = FX.at(fxNow(), t == null ? 0 : t, PV.L, t == null ? null : envAt(t), t == null);
       // A playing slideshow is drawn whole on its canvas; paused, the square shows the photo being framed.
-      const showSlides = S.visual.kind === "slides" && t != null && drawSlides(t);
+      // In Parts, a slideshow plays just the photo being edited, with its parts.
+      const showSlides = S.visual.kind === "slides" && t != null && !editingParts() && drawSlides(t);
       slideCanvas.style.display = showSlides ? "" : "none";
       // A photo with moving parts plays bent by them (paused, the square shows the photo to frame and edit).
       const showWarp = !showSlides && t != null && partsOn() && PARTS.active(S.parts) && drawWarp(t);
@@ -926,6 +933,12 @@
       pBigger.disabled = !shapes || sh.idx >= shapes - 1 || sh.running;
       pUndoTap.style.display = sh && sh.pts.length > 1 ? "" : "none";
       pUndoTap.disabled = !!(sh && sh.running);
+      const zoomed = !!PT.vz && editingParts();
+      pZoom.style.display = zoomed ? "" : "none";
+      if (zoomed) {
+        pZoom.textContent = `🔍 ${PT.vz.k < 9.95 ? PT.vz.k.toFixed(1) : Math.round(PT.vz.k)}× · Zoom out`;
+        pZoom.style.bottom = partSize.style.display === "none" ? "" : "56px";
+      }
     }
     const wantsLoop = () => visible && S.visual && (PV.playing || (S.visual.kind === "gif" && S.gif) || (S.visual.kind === "video" && !vTrim.media.paused));
     function loop() {
@@ -942,7 +955,7 @@
     // with Web Audio: alone («▶» in Sound) or with the picture («▶» under the square).
     const SND = { key: null, pcm: null, env: null, job: null, jobKey: null, timer: 0 };
     const layKey = (a) => (a.layers ? [a.layers.map((x) => [fileId(x.file), x.at, x.start, x.len, x.vol]), a.bgVol] : null);
-    const sndKeyOf = (p) => (!p || p.missing ? null : JSON.stringify([fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), p.audio.tfx, p.audio.afx, +p.audio.plan.rate.toFixed(5), +p.audio.plan.total.toFixed(4), layKey(p.audio)]));
+    const sndKeyOf = (p) => (!p || p.missing || p.silent ? null : JSON.stringify([fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), p.audio.tfx, p.audio.afx, +p.audio.plan.rate.toFixed(5), +p.audio.plan.total.toFixed(4), layKey(p.audio)]));
     function sound() {
       const p = params(), key = sndKeyOf(p);
       if (!key) return Promise.resolve(null);
@@ -1071,13 +1084,16 @@
       const d = srcDims();
       const B = cropBox.clientWidth;
       if (!d || !B) return;
-      const base = Math.min(B / d.w, B / d.h) * S.crop.z;
+      // While editing parts the square may be zoomed in (the view only: the framing stays as it is).
+      const c = vCrop(), base = Math.min(B / d.w, B / d.h) * c.z;
       const w = d.w * base, hh = d.h * base;
       const el = picEl();
       el.style.width = w + "px";
       el.style.height = hh + "px";
-      el.style.left = B / 2 - S.crop.cx * w + "px";
-      el.style.top = B / 2 - S.crop.cy * hh + "px";
+      el.style.left = B / 2 - c.cx * w + "px";
+      el.style.top = B / 2 - c.cy * hh + "px";
+      capCanvas.style.visibility = c === S.crop ? "" : "hidden";
+      PT.vcKey = JSON.stringify(c);
       cropZoom.textContent = Math.round(S.crop.z * 100) + "%";
       renderPreview();
     }
@@ -1185,17 +1201,24 @@
       return { file, info, crop: crop ? { ...crop } : fillFor(info), url, bmp: null, bmpP: null, sq: null, sqKey: "" };
     };
     // The slides with the framing of the one being edited (it lives in S.crop while you edit it).
-    const slideList = () => S.visual.slides.map((x, i) => ({ file: x.file, info: x.info, crop: i === S.visual.sel ? { ...S.crop } : x.crop }));
+    // Same for the moving parts: the photo being edited keeps them in S.parts.
+    const slideList = () => S.visual.slides.map((x, i) => ({ file: x.file, info: x.info, crop: i === S.visual.sel ? { ...S.crop } : x.crop, parts: i === S.visual.sel ? S.parts : x.parts || [] }));
+    // Every moving part of the sticker (all photos of a slideshow).
+    const allParts = () => (!S.visual ? [] : S.visual.kind === "slides" ? slideList().flatMap((x) => x.parts) : S.visual.kind === "image" ? S.parts : []);
+    const resetPartTools = () => { Object.assign(PT, { sel: -1, mode: null, shape: null, drag: null, rec: null, srcKey: "", planKey: "", plan: null, overKey: "", vz: null }); PT.ptrs.clear(); };
     // Shows slide i in the square for framing (the current framing is kept with its slide first).
     function showSlide(i, keep = true) {
       const v = S.visual;
       if (!v || v.kind !== "slides") return;
-      if (keep && v.slides[v.sel]) v.slides[v.sel].crop = { ...S.crop };
+      if (keep && v.slides[v.sel]) { v.slides[v.sel].crop = { ...S.crop }; v.slides[v.sel].parts = S.parts; }
+      const changed = v.sel !== Math.max(0, Math.min(v.slides.length - 1, i)) || !keep;
       v.sel = Math.max(0, Math.min(v.slides.length - 1, i));
       const x = v.slides[v.sel];
       v.file = x.file;
       v.info = x.info;
       S.crop = { ...x.crop };
+      S.parts = x.parts || [];
+      if (changed) resetPartTools();
       picImg.src = x.url;
       picImg.style.display = "";
       requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
@@ -1205,6 +1228,7 @@
       const v = S.visual, j = v.sel + d;
       if (j < 0 || j >= v.slides.length) return;
       v.slides[v.sel].crop = { ...S.crop };
+      v.slides[v.sel].parts = S.parts;
       [v.slides[v.sel], v.slides[j]] = [v.slides[j], v.slides[v.sel]];
       v.sel = j;
       refresh();
@@ -1219,6 +1243,8 @@
         const x = v.slides[0];
         S.visual = { kind: "image", file: x.file, info: x.info };
         S.crop = { ...x.crop };
+        S.parts = x.parts || [];
+        resetPartTools();
         picImg.src = x.url;
         S.tab = "crop";
         requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
@@ -1279,11 +1305,14 @@
         try { more = await readSlides(files.slice(0, room), {}); } catch (e) { ptoast("Could not add them: " + friendly(e)); return; }
         stopAll();
         if (v.kind === "image") {
-          S.visual = { kind: "slides", slides: [newSlide(v.file, v.info, S.crop), ...more], sel: 0, file: v.file, info: v.info };
+          const first = newSlide(v.file, v.info, S.crop);
+          first.parts = S.parts;
+          S.visual = { kind: "slides", slides: [first, ...more], sel: 0, file: v.file, info: v.info };
           showSlide(1, false);
           S.tab = "slides";
         } else {
           v.slides[v.sel].crop = { ...S.crop };
+          v.slides[v.sel].parts = S.parts;
           v.slides.splice(v.sel + 1, 0, ...more);
           showSlide(v.sel + 1, false);
         }
@@ -1312,6 +1341,7 @@
       }
       return x.sq;
     }
+    const slideWarpTmp = [];
     function drawSlides(t) {
       const v = S.visual;
       const sq = v.slides.map((x, i) => slideSquare(x, i === v.sel ? S.crop : x.crop));
@@ -1321,6 +1351,24 @@
       if (!px) return false;
       if (slideCanvas.width !== px) { slideCanvas.width = px; slideCanvas.height = px; }
       const cuts = PV.cuts && PV.cuts.length === v.slides.length - 1 ? PV.cuts : WAAS.slides.cuts(v.slides.length, PV.L);
+      // Photos with moving parts are bent first (only the one or two on screen).
+      const st = WAAS.slides.at(t, cuts, S.slideOpts.trans, PV.L), lst = slideList();
+      let slot = 0;
+      for (const k of [st.a, st.b]) {
+        if (k < 0 || !sq[k] || !PARTS.active(lst[k].parts)) continue;
+        try {
+          const x = v.slides[k], inp = partsInput(PV.L, lst[k].parts, lst[k].crop, { w: x.info.width, h: x.info.height });
+          const pk = JSON.stringify(inp.list) + "|" + PV.L.toFixed(3) + "|" + inp.ck + "|" + inp.hits.join();
+          if (x.planKey !== pk) { x.plan = PARTS.plan(inp.list, PV.L, inp); x.planKey = pk; }
+          const c = PARTS.render(sq[k], x.plan, PARTS.stateAt(x.plan, t), PSQ);
+          const tmp = slideWarpTmp[slot] || (slideWarpTmp[slot] = new OffscreenCanvas(PSQ, PSQ));
+          slot++;
+          const tx = tmp.getContext("2d");
+          tx.clearRect(0, 0, PSQ, PSQ);
+          tx.drawImage(c, 0, 0);
+          sq[k] = tmp;
+        } catch (e) { log("warn", "ui:slide-parts", e); }
+      }
       WAAS.slides.draw(slideCanvas.getContext("2d"), sq, t, cuts, S.slideOpts.trans, PV.L, px);
       return true;
     }
@@ -1342,18 +1390,19 @@
     function renderStrip() {
       const v = S.visual;
       if (!v || v.kind !== "slides") { stripKey = ""; return; }
-      const key = v.slides.map((x) => x.url).join() + "|" + v.sel + "|" + G.busy;
+      const moving = slideList().map((x) => PARTS.active(x.parts));
+      const key = v.slides.map((x) => x.url).join() + "|" + v.sel + "|" + G.busy + "|" + moving.join() + "|" + S.tab;
       if (key === stripKey) return;
       stripKey = key;
       const items = v.slides.map((x, i) => {
-        const b = h("button", { class: "slth" + (i === v.sel ? " on" : ""), "aria-label": `Photo ${i + 1}`, disabled: G.busy }, h("img", { src: x.url, alt: "" }), h("span", { class: "no" }, String(i + 1)));
+        const b = h("button", { class: "slth" + (i === v.sel ? " on" : ""), "aria-label": `Photo ${i + 1}`, disabled: G.busy }, h("img", { src: x.url, alt: "" }), h("span", { class: "no" }, String(i + 1)), moving[i] ? h("span", { class: "mv", title: "Has moving parts" }, "〰") : null);
         b.addEventListener("click", () => selectSlide(i));
         return b;
       });
       const add = h("button", { class: "slth add", title: "Add photos", "aria-label": "Add photos", disabled: G.busy || v.slides.length >= WAAS.slides.MAX }, "+");
       add.addEventListener("click", () => addInput.click());
       slideStrip.replaceChildren(...items, add);
-      slideLabel.textContent = `Framing photo ${v.sel + 1} of ${v.slides.length}`;
+      slideLabel.textContent = `${S.tab === "parts" ? "Moving parts of" : "Framing"} photo ${v.sel + 1} of ${v.slides.length}`;
       slideLeft.disabled = G.busy || v.sel === 0;
       slideRight.disabled = G.busy || v.sel === v.slides.length - 1;
       slideDel.disabled = G.busy;
@@ -1590,15 +1639,38 @@
     // ---------------------------------------------------------------- moving parts (photos)
     // S.parts: moving parts in fit units (see parts.js). While the Parts tab is open the square edits them:
     // drag an oval to move it, its two white dots to size and turn it, the arrow for direction and amount,
-    // the yellow dot for the pivot; pinch to resize and turn. The preview plays the picture bent by the parts.
-    const pView = () => PARTS.view(S.crop, srcDims());
+    // the yellow dot for the pivot; pinch on a part to resize and turn it, elsewhere to zoom the view. The preview plays the picture bent by the parts.
+    // Zoom while editing parts, for precision: it changes only what the square shows, never the sticker's
+    // framing (S.crop). PT.vz = { k, cx, cy }: k times closer, with picture point (cx, cy) in the middle,
+    // kept inside the framed square.
+    function vCrop() {
+      const d = srcDims(), v = PT.vz;
+      if (!v || !d || !editingParts()) return S.crop;
+      const u = Math.min(1 / d.w, 1 / d.h), z = S.crop.z, m = 1 - 1 / v.k;
+      const hx = (0.5 / (d.w * u * z)) * m, hy = (0.5 / (d.h * u * z)) * m;
+      return { z: z * v.k, cx: clamp(v.cx, S.crop.cx - hx, S.crop.cx + hx), cy: clamp(v.cy, S.crop.cy - hy, S.crop.cy + hy) };
+    }
+    const VZ_MAX = 8;
+    // Zooms the view to crop c (as from transformTo); near 1× it snaps back to the whole square.
+    function setViewCrop(c) {
+      const k = clamp(c.z / S.crop.z, 1, VZ_MAX);
+      if (k < 1.04) PT.vz = null;
+      else { PT.vz = { k, cx: c.cx, cy: c.cy }; const v = vCrop(); PT.vz.cx = v.cx; PT.vz.cy = v.cy; }
+      applyCrop();
+      partHints();
+    }
+    function zoomOut() { if (!PT.vz) return; PT.vz = null; applyCrop(); partHints(); }
+    const pView = () => PARTS.view(vCrop(), srcDims());
     const HIT = 24; // px: how close a finger must be to a handle
+    // The arrow's length (in part radii) for an amount, and back: up to 100% as before, then slower to 500%.
+    const arrowLen = (a) => 0.5 + 1.5 * Math.min(1, a) + 0.6 * Math.max(0, a - 1);
+    const amtOfArrow = (L) => clamp(L <= 2 ? (L - 0.5) / 1.5 : 1 + (L - 2) / 0.6, 0, PARTS.AMT_MAX);
     // A part in square pixels, plus its handles.
     function partGeo(p, B) {
       const V = pView(), z = V.z, c = V.toSq(p.x, p.y), pv = V.toSq(p.px, p.py);
       const cx = c.x * B, cy = c.y * B, rx = p.rx * z * B, ry = p.ry * z * B, R = Math.sqrt(rx * ry);
       const ca = Math.cos(p.a), sa = Math.sin(p.a), m = PARTS.motionOf(p.motion);
-      const len = R * (0.5 + 1.5 * p.amt);
+      const len = R * arrowLen(p.amt);
       const tip = m.arrow ? { x: cx + Math.cos(p.dir) * len, y: cy + Math.sin(p.dir) * len } : null;
       const pivot = m.pivot ? { x: pv.x * B, y: pv.y * B } : null;
       // The height dot goes on whichever end (top or bottom) is further from the pivot and the arrow.
@@ -1632,13 +1704,13 @@
       } else { p.px = p.x; p.py = p.y; }
     }
     // Sound input for the parts: the sticker's own rendered sound once ready (exact), else the raw waveform.
-    function partsInput(L) {
+    function partsInput(L, list = S.parts, crop = S.crop, dims = srcDims()) {
       const exact = !!(SND.pcm && SND.env && SND.key === S.sndKey);
-      return { list: PARTS.toSquare(S.parts, S.crop, srcDims()), curve: exact ? SND.env : beatCurve(L), hits: S.layers.map((x) => x.at),
+      return { list: PARTS.toSquare(list, crop, dims), curve: exact ? SND.env : beatCurve(L), hits: S.layers.map((x) => x.at),
         ck: exact ? "s" + SND.key : "p" + (soundPeaks() ? peakCache.key : "") };
     }
     function curPlan() {
-      const L = PV.L, inp = partsInput(L);
+      const L = PV.L, inp = partsInput(L, S.parts, vCrop());
       const key = JSON.stringify(inp.list) + "|" + L.toFixed(3) + "|" + inp.ck + "|" + inp.hits.join();
       if (key !== PT.planKey) { PT.plan = PARTS.plan(inp.list, L, inp); PT.planKey = key; }
       return PT.plan;
@@ -1648,19 +1720,27 @@
       const B = cropBox.clientWidth, d = srcDims();
       if (!B || !d || !picImg.complete || !picImg.naturalWidth) return false;
       const px = Math.min(720, Math.round(B * Math.min(2, window.devicePixelRatio || 1)));
-      const key = picImg.src + "|" + px + "|" + S.crop.z.toFixed(4) + "," + S.crop.cx.toFixed(4) + "," + S.crop.cy.toFixed(4);
+      const c = vCrop(), key = picImg.src + "|" + px + "|" + c.z.toFixed(4) + "," + c.cx.toFixed(4) + "," + c.cy.toFixed(4);
       if (PT.srcKey !== key) {
         if (!PT.src || PT.src.width !== px) PT.src = new OffscreenCanvas(px, px);
-        const ctx = PT.src.getContext("2d"), k = Math.min(px / d.w, px / d.h) * S.crop.z, w = d.w * k, hh = d.h * k;
+        const ctx = PT.src.getContext("2d"), k = Math.min(px / d.w, px / d.h) * c.z, w = d.w * k, hh = d.h * k;
         ctx.clearRect(0, 0, px, px);
-        ctx.drawImage(picImg, px / 2 - S.crop.cx * w, px / 2 - S.crop.cy * hh, w, hh);
+        ctx.drawImage(picImg, px / 2 - c.cx * w, px / 2 - c.cy * hh, w, hh);
         PT.srcKey = key;
+      }
+      // The phone dropped the preview's GPU context (it keeps only a few): draw on a new canvas.
+      if (PT.rd && PT.rd.lost()) {
+        const c = h("canvas", { class: "slc", style: warpCanvas.getAttribute("style") || "" });
+        warpCanvas.replaceWith(c);
+        warpCanvas = c;
+        PT.rd = null;
+        log("info", "ui:parts-new-canvas", {});
       }
       if (warpCanvas.width !== px) { warpCanvas.width = px; warpCanvas.height = px; }
       if (!PT.rd) PT.rd = PARTS.renderer(warpCanvas);
       try {
         const P = curPlan();
-        PT.rd.draw(PT.src, PT.srcKey, P, PARTS.stateAt(P, t));
+        if (!PT.rd.draw(PT.src, PT.srcKey, P, PARTS.stateAt(P, t))) return false;
       } catch (e) { log("warn", "ui:parts-draw", e); return false; }
       return true;
     }
@@ -1671,7 +1751,8 @@
       const on = editingParts() && B > 0;
       const playing = PV.playing;
       const sh = PT.mode === "shape" ? PT.shape : null;
-      const key = on ? JSON.stringify(S.parts) + [PT.sel, PT.mode, playing, B, S.crop.z, S.crop.cx, S.crop.cy, PT.brushAt && PT.brushAt.x, PT.brushAt && PT.brushAt.y, !!PT.rec].join()
+      const vc = vCrop();
+      const key = on ? JSON.stringify(S.parts) + [PT.sel, PT.mode, playing, B, vc.z, vc.cx, vc.cy, PT.brushAt && PT.brushAt.x, PT.brushAt && PT.brushAt.y, !!PT.rec].join()
         + (sh ? JSON.stringify(sh.pts) + sh.running + sh.idx : "") : "off";
       if (key === PT.overKey) return;
       PT.overKey = key;
@@ -1683,7 +1764,7 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, px, px);
       ctx.setTransform(k, 0, 0, k, 0, 0);
-      const sq = PARTS.toSquare(S.parts, S.crop, srcDims());
+      const sq = PARTS.toSquare(S.parts, vc, srcDims());
       const ring = (g, dash, wdt) => {
         ctx.beginPath();
         if (g.mask) {
@@ -1793,7 +1874,7 @@
       if (!plain && smartOn()) { smartAdd(pt); return; }
       const B = cropBox.clientWidth, V = pView(), f = V.toFit(pt.x / B, pt.y / B);
       const p = PARTS.make(f.x, f.y, 0.12 / V.z);
-      p.amt = 0.6;
+      p.amt = 1;
       S.parts.push(p);
       PT.sel = S.parts.length - 1;
       PT.mode = null;
@@ -1826,18 +1907,28 @@
       ev.preventDefault();
       PT.ptrs.set(ev.pointerId, pt);
       const p = selPart();
-      if (PT.mode === "shape") { PT.drag = PT.ptrs.size === 1 ? { kind: "shape", start: pt } : null; return; }
-      if (PT.ptrs.size === 2 && p && !PT.rec && (!PT.drag || PT.drag.kind === "move")) {
+      if (PT.ptrs.size === 2 && !PT.rec) {
         const [a, b] = [...PT.ptrs.values()];
-        PT.drag = { kind: "pinch", base: { ...p }, d0: Math.max(10, dist(a, b)), a0: Math.atan2(b.y - a.y, b.x - a.x), c0: centroid([a, b]) };
-        return;
+        // Pinching a part (the first finger on it) resizes and turns it; pinching anywhere else zooms the view.
+        if (p && PT.mode !== "shape" && PT.drag && PT.drag.kind === "move") {
+          PT.drag = { kind: "pinch", base: { ...p }, d0: Math.max(10, dist(a, b)), a0: Math.atan2(b.y - a.y, b.x - a.x), c0: centroid([a, b]) };
+          return;
+        }
+        if (!PT.drag || ["place", "shape", "pan", "brush"].includes(PT.drag.kind)) {
+          // A brush dab from the first finger isn't wanted: take it back.
+          if (PT.drag && PT.drag.kind === "brush" && p && PT.drag.n0 != null) { p.strokes.length = PT.drag.n0; PT.lastBrush = null; partsChanged(); }
+          PT.drag = { kind: "view", vc: vCrop(), d0: Math.max(10, dist(a, b)), c0: centroid([a, b]) };
+          return;
+        }
       }
       if (PT.ptrs.size > 1) return;
+      if (PT.mode === "shape") { PT.drag = { kind: "shape", start: pt }; return; }
       if (PT.mode === "place" || !S.parts.length) { PT.drag = { kind: "place", start: pt }; return; }
-      if (PT.mode === "paint" || PT.mode === "erase") { if (p) { PT.drag = { kind: "brush" }; brushAt(pt); } return; }
+      if (PT.mode === "paint" || PT.mode === "erase") { if (p) { PT.drag = { kind: "brush", n0: p.strokes.length }; brushAt(pt); } return; }
       if (PT.mode === "act") { startAct(pt); return; }
       const hit = hitPart(pt);
-      if (!hit) { PT.drag = null; return; }
+      // Zoomed in, dragging the picture (off the parts) looks around.
+      if (!hit) { PT.drag = PT.vz ? { kind: "pan", vc: vCrop(), start: pt } : null; return; }
       if (hit.i !== PT.sel) { PT.sel = hit.i; refresh(); }
       PT.drag = { kind: hit.kind, start: pt, base: { ...S.parts[hit.i] } };
       partsChanged();
@@ -1847,6 +1938,16 @@
       if (PT.ptrs.has(ev.pointerId)) PT.ptrs.set(ev.pointerId, pt);
       const d = PT.ptrs.has(ev.pointerId) ? PT.drag : null, p = selPart();
       if (PT.mode === "paint" || PT.mode === "erase") { PT.brushAt = pt; if (!d) drawParts(); }
+      // Zoomed in, a drag that was going to be a tap (add a part, smart taps) looks around instead.
+      if (d && (d.kind === "place" || d.kind === "shape") && PT.vz && dist(pt, d.start) > 12) PT.drag = { kind: "pan", vc: vCrop(), start: d.start };
+      const v = PT.drag;
+      if (v && (v.kind === "view" || v.kind === "pan") && PT.ptrs.has(ev.pointerId)) {
+        const pts = [...PT.ptrs.values()];
+        if (v.kind === "view" && pts.length < 2) return;
+        const c = v.kind === "view" ? centroid(pts) : pt;
+        setViewCrop(transformTo(v.vc, v.kind === "view" ? v.c0 : v.start, c, v.vc.z * (v.kind === "view" ? dist(pts[0], pts[1]) / v.d0 : 1)));
+        return;
+      }
       if (!d || !p) return;
       const B = cropBox.clientWidth, V = pView(), z = V.z;
       if (d.kind === "brush") { brushAt(pt); return; }
@@ -1874,7 +1975,7 @@
         p.ry = Math.max(0.02 * B, Math.hypot(pt.x - g.cx, pt.y - g.cy)) / B / z;
       } else if (d.kind === "tip") {
         const vx = pt.x - g.cx, vy = pt.y - g.cy, len = Math.hypot(vx, vy);
-        Object.assign(p, { dir: Math.atan2(vy, vx), amt: Math.round(clamp((len / g.R - 0.5) / 1.5, 0, 1) * 100) / 100, dirSet: true });
+        Object.assign(p, { dir: Math.atan2(vy, vx), amt: Math.round(amtOfArrow(len / g.R) * 20) / 20, dirSet: true });
       } else if (d.kind === "pivot") {
         const f = V.toFit(pt.x / B, pt.y / B);
         Object.assign(p, { px: f.x, py: f.y, pivotSet: true });
@@ -1886,7 +1987,7 @@
       PT.ptrs.delete(ev.pointerId);
       const d = PT.drag;
       if (d && d.kind === "act") { stopAct(); PT.drag = null; return; }
-      if (PT.ptrs.size) { if (d && d.kind === "pinch") PT.drag = null; return; }
+      if (PT.ptrs.size) { if (d && (d.kind === "pinch" || d.kind === "view")) PT.drag = null; return; }
       PT.drag = null;
       PT.lastBrush = null;
       if (d && d.kind === "place" && ev.type === "pointerup") addPartAt(d.start);
@@ -1894,9 +1995,10 @@
       refresh();
     }
     function partsWheel(ev) {
-      const p = selPart();
-      if (!p) return;
-      const r = Math.exp(-ev.deltaY * 0.0015), z = pView().z;
+      const p = selPart(), pt = localPt(ev), r = Math.exp(-ev.deltaY * 0.0015);
+      // Over the chosen part the wheel sizes it; elsewhere it zooms the view.
+      if (!p || !inOval(partGeo(p, cropBox.clientWidth), pt, 8)) { const c = vCrop(); setViewCrop(transformTo(c, pt, pt, c.z * r)); return; }
+      const z = pView().z;
       Object.assign(p, { rx: clamp(p.rx * r, 0.02 / z, 1.5), ry: clamp(p.ry * r, 0.02 / z, 1.5) });
       fixPivot(p);
       partsChanged();
@@ -2105,7 +2207,7 @@
       if (!p) {
         if (S.parts.length >= PARTS.MAX) { ptoast(`Up to ${PARTS.MAX} moving parts.`); return true; }
         p = PARTS.make(fm.x, fm.y, 0.1);
-        Object.assign(p, fields, { amt: 0.6 });
+        Object.assign(p, fields, { amt: 1 });
         S.parts.push(p);
         sh.i = PT.sel = S.parts.length - 1;
         log("info", "ui:part-add", { n: S.parts.length, smart: true, area: +fm.area.toFixed(3) });
@@ -2195,6 +2297,8 @@
       refresh(); drawParts(); renderPreview();
     }
     partDone.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    pZoom.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    pZoom.addEventListener("click", (ev) => { ev.stopPropagation(); zoomOut(); });
     partDone.addEventListener("click", (ev) => { ev.stopPropagation(); partTool(PT.mode); });
     const addPartBtn = chipBtn("＋", "Add a part", () => partTool("place"));
     const partIntro = h("div", { class: "muted", style: "margin-top:8px" });
@@ -2205,7 +2309,7 @@
     const pWhenBox = h("div", null, h("label", { class: "f", style: "margin-top:12px" }, "When"), h("div", { class: "chips" }, pWhenBtns.map((x) => x.b)), pWhenNote);
     const slider = (min, max, step) => h("input", { type: "range", class: "range", min: String(min), max: String(max), step: String(step) });
     const setSlider = (el, v) => { if (+el.value !== v) el.value = String(v); el.style.setProperty("--p", ((+el.value - +el.min) / (+el.max - +el.min)) * 100 + "%"); };
-    const pAmtIn = slider(0, 100, 5), pAmtVal = h("span", { class: "val" }), pCapNote = h("div", { class: "muted" });
+    const pAmtIn = slider(0, PARTS.AMT_MAX * 100, 5), pAmtVal = h("span", { class: "val" }), pCapNote = h("div", { class: "muted" });
     const pAmtBox = h("div", null, h("label", { class: "f" }, "Amount: ", pAmtVal), pAmtIn, pCapNote);
     const pSpeedIn = slider(PARTS.SPEED_MIN * 2, PARTS.SPEED_MAX * 2, 1), pSpeedVal = h("span", { class: "val" });
     const pSpeedBox = h("div", null, h("label", { class: "f" }, "Speed: ", pSpeedVal), pSpeedIn);
@@ -2237,9 +2341,13 @@
       h("label", { class: "f", style: "margin-top:14px" }, "Fine-tune"),
       h("div", { class: "chips" }, pSmartBtn, pActBtn, pPaintBtn, pEraseBtn), pToolNote,
       h("div", { class: "row" }, pResetShape, h("span", { class: "grow" }), pRemove));
-    panes.parts.append(partChips, partIntro, smartCard, smartLink, partEdit);
+    const partSlideNote = h("div", { class: "note", style: "display:none;margin:0 0 10px" });
+    panes.parts.append(partSlideNote, partChips, partIntro, smartCard, smartLink, partEdit);
     let chipKey = "";
     refreshers.add(() => {
+      // The zoom is only for editing parts: leaving the tab shows the whole square again.
+      if (PT.vz && !editingParts()) PT.vz = null;
+      if (PT.vcKey !== JSON.stringify(vCrop())) applyCrop();
       if (!partsOn()) { PT.mode = null; PT.shape = null; PT.sel = -1; drawParts(); partHints(); return; }
       if (S.tab !== "parts" && PT.mode) { if (PT.mode === "shape") endShape(); PT.mode = null; }
       if (PT.mode !== "shape" && PT.shape) PT.shape = null;
@@ -2257,11 +2365,14 @@
       }
       addPartBtn.classList.toggle("on", PT.mode === "place");
       addPartBtn.disabled = busy || S.parts.length >= PARTS.MAX;
+      const sv = S.visual.kind === "slides" ? S.visual : null;
+      partSlideNote.style.display = sv ? "" : "none";
+      if (sv) partSlideNote.textContent = "Each photo has its own moving parts: tap another photo above to give it some. Here ▶ plays just this photo.";
       partIntro.textContent = PT.mode === "place" ? (smartOn() ? "Now tap what should move, in the square: a hand, a head, a whole person… It takes that shape." : "Now tap what should move, in the square.")
         : PT.mode === "shape" ? "Not quite? Tap outside the shape to add to it, inside to take away, or use − Smaller / Bigger ＋ on the square (say hand → arm → whole person). Then ✓ Done."
-        : !S.parts.length ? "Make part of the picture move: a wobbling belly, a talking mouth, a waving arm, a head that bobs to the beat. Tap what should move, in the square."
-          : selPart() && selPart().mask ? "Drag the shape to move it, and the arrow for the direction and how far. Pinch to resize and turn."
-            : "Drag the oval to move it, its white dots to size and turn it, and the arrow for the direction and how far. Pinch to resize.";
+        : !S.parts.length ? "Make part of the picture move: a wobbling belly, a talking mouth, a waving arm, a head that bobs to the beat. Tap what should move, in the square (pinch it to zoom in for precision)."
+          : selPart() && selPart().mask ? "Drag the shape to move it, and the arrow for the direction and how far. Pinch on it to resize and turn; pinch elsewhere to zoom in."
+            : "Drag the oval to move it, its white dots to size and turn it, and the arrow for the direction and how far. Pinch on it to resize; pinch elsewhere to zoom in.";
       partEdit.style.display = p ? "" : "none";
       if (!p) { drawParts(); return; }
       const m = PARTS.motionOf(p.motion), acted = p.motion === "acted";
@@ -2287,7 +2398,8 @@
       pAmtVal.textContent = Math.round(p.amt * 100) + "%";
       let cap = 1;
       try { const P = curPlan(); cap = P.parts[PT.sel] ? P.parts[PT.sel].cap : 1; } catch (e) { /* ignore */ }
-      pCapNote.textContent = p.amt > 0 && cap < 0.97 ? "Held back so the picture doesn't tear. A softer edge or a bigger part lets it move further." : "";
+      pCapNote.textContent = p.amt > 0 && cap < 0.97 ? "Held back so the picture doesn't tear. A softer edge or a bigger part lets it move further."
+        : p.amt > 1.001 ? "Over 100%, more of the picture around it stretches along." : "";
       pCapNote.style.display = pCapNote.textContent ? "" : "none";
       const speedUsed = !acted && (p.when === "steady" || p.motion === "shake" || p.motion === "wave");
       pSpeedBox.style.display = speedUsed ? "" : "none";
@@ -2319,6 +2431,13 @@
     const fileBtn = h("button", { textContent: "File" });
     const micBtn = h("button", { textContent: "Record" });
     const webBtn = h("button", { textContent: "Search" });
+    const noneBtn = h("button", { textContent: "None" });
+    // Without a sound: a plain sticker. Photos that move and slideshows need a length.
+    const SILENT_LENS = [0, 2, 3, 4, 6, 8, 10];
+    const silentNote = h("div", { class: "muted" });
+    const silentLenBtns = SILENT_LENS.map((v) => ({ v, b: h("button", { class: "chipb", textContent: v ? v + " s" : "Auto", onclick: () => { S.silentLen = v; refresh(); } }) }));
+    const silentLenBox = h("div", null, h("label", { class: "f", style: "margin-top:10px" }, "How long it lasts"), h("div", { class: "chips" }, silentLenBtns.map((x) => x.b)));
+    const silentBox = h("div", { class: "silent", style: "display:none;margin-top:12px" }, silentNote, silentLenBox);
     const audInput = h("input", { type: "file", accept: "audio/*,video/*", style: "display:none" });
     const audPick = h("button", { class: "big alt", textContent: "Choose audio or video file" });
     const audInfo = h("div", { class: "muted", style: "margin-top:8px" });
@@ -2707,7 +2826,7 @@
       bgVolVal.textContent = Math.round(S.bgVol * 100) + "%";
     }
     function refreshLayers(p) {
-      const ok = !p.missing;
+      const ok = !p.missing && !p.silent;
       layBox.style.display = ok ? "" : "none";
       if (!ok) { if (LAY.adding) { LAY.adding = null; placeAddBoxes(); } return; }
       LAY.L = p.audio.dur;
@@ -2719,9 +2838,9 @@
     }
 
     const soundSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "2"), "Sound"),
-      h("div", { class: "seg" }, ownBtn, fileBtn, micBtn, webBtn),
+      h("div", { class: "seg srcseg" }, ownBtn, fileBtn, micBtn, webBtn, noneBtn),
       h("div", { style: "margin-top:12px" }, ownNote, searchBox, recBox),
-      h("div", { class: "fileui0" }), sfxBox, layBox, soundSummary, audInput);
+      h("div", { class: "fileui0" }), silentBox, sfxBox, layBox, soundSummary, audInput);
     // Without a sound yet, the file picker shows right under the buttons; once there is one, it lives in «Trim».
     const fileTop = soundSection.querySelector(".fileui0");
     const fileUi = sPanes.trim.querySelector(".fileui");
@@ -2762,6 +2881,7 @@
     fileBtn.addEventListener("click", () => setMode("file"));
     micBtn.addEventListener("click", () => setMode("mic"));
     webBtn.addEventListener("click", () => { setMode("search"); if (!SR.loaded && !SR.loading) runSearch(""); });
+    noneBtn.addEventListener("click", () => setMode("none"));
     audPick.addEventListener("click", () => audInput.click());
     audInput.addEventListener("change", () => {
       const f = audInput.files && audInput.files[0];
@@ -2985,7 +3105,7 @@
     // Sound effects block: tabs, buttons and the notes that explain what each setting does to this sound.
     const pct = (x) => Math.abs(Math.round((x - 1) * 100));
     function refreshSoundFx(p, showTrim, busy) {
-      const ok = !p.missing, own = S.audioMode === "own", kind = S.visual ? S.visual.kind : "image";
+      const ok = !p.missing && !p.silent, own = S.audioMode === "own", kind = S.visual ? S.visual.kind : "image";
       placeFileUi(ok && !own);
       sfxBox.style.display = ok ? "" : "none";
       S.sndKey = sndKeyOf(p);
@@ -3087,7 +3207,15 @@
       else if (v.kind === "slides") visual = { kind: "slides", file: v.slides[0].file, slides: slideList(), trans: S.slideOpts.trans, timing: S.slideOpts.timing, start: 0, dur: 0 };
       else visual = { kind: "image", file: v.file, start: 0, dur: 0 };
       visual.disp = FX.displayLen(visual.dur, effects);
+      // No sound: a plain sticker. A still photo stays a still sticker; a moving one loops for the chosen length.
+      const silent = () => {
+        const moving = v.kind === "slides" || (v.kind === "image" && (FX.isAnimated(effects) || PARTS.active(S.parts)));
+        const dur = !moving && v.kind === "image" ? 1 : isStill(v.kind) ? silentLen() : visual.disp;
+        if (v.kind === "slides") visual.cuts = WAAS.slides.cuts(visual.slides.length, dur, visual.timing === "beat" ? "even" : visual.timing, null);
+        return { visual, audio: { silent: true, dur, plan: null, afx: null }, fit: "repetir", effects, silent: true, still: !moving && v.kind === "image" };
+      };
       let audio = null;
+      if (S.audioMode === "none") return silent();
       if (S.audioMode === "own") {
         if (v.kind !== "video" || !S.videoAudio) return { missing: "This picture has no sound: choose an audio file or record." };
         // The video's own sound follows the picture's speed and direction.
@@ -3096,6 +3224,8 @@
         audio = { file: S.audioFile, start: aTrim.start, srcDur: aTrim.len, tfx: null };
       } else if (S.audioMode === "mic" && R.mr) {
         return { missing: "Stop the recording first." };
+      } else if (!S.audioFile) {
+        return silent();
       } else {
         return { missing: S.audioMode === "mic" ? "Record some sound." : S.audioMode === "search" ? "Pick a sound from the list («Use»)." : "Choose an audio file." };
       }
@@ -3119,13 +3249,21 @@
       return { visual, audio, fit: fitMode, effects };
     }
     const fileId = (x) => (x ? x.name + "|" + x.size + "|" + x.lastModified : "");
+    // Without sound: «Auto» length is about 1.5 s per photo in a slideshow, 3 s for a moving photo.
+    function silentLen() {
+      const v = S.visual;
+      if (S.silentLen) return S.silentLen;
+      return v && v.kind === "slides" ? Math.min(10, Math.max(2, Math.round(v.slides.length * 1.5))) : 3;
+    }
     function paramsKey() {
       const p = params();
       if (p.missing) return null;
+      const aKey = p.silent ? ["silent", +p.audio.dur.toFixed(3)]
+        : [fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), +p.audio.dur.toFixed(3), p.audio.afx, +p.audio.plan.rate.toFixed(5)];
       return JSON.stringify([p.visual.kind, fileId(p.visual.file), +p.visual.start.toFixed(3), +p.visual.dur.toFixed(3),
-        fileId(p.audio.file), +p.audio.start.toFixed(3), +p.audio.srcDur.toFixed(3), +p.audio.dur.toFixed(3), p.audio.afx, +p.audio.plan.rate.toFixed(5), p.fit,
+        ...aKey, p.fit,
         +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects,
-        p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3)]), p.visual.trans, p.visual.cuts] : null, layKey(p.audio),
+        p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3), PARTS.active(x.parts) ? x.parts : null]), p.visual.trans, p.visual.cuts] : null, layKey(p.audio),
         p.visual.kind === "image" && PARTS.active(S.parts) ? S.parts : null]);
     }
     function stickerLength(p) {
@@ -3153,7 +3291,7 @@
     const resAudio = h("audio", { preload: "auto" });
     const playBoth = h("button", { class: "btn", textContent: "▶ Play with sound" });
     const resInfo = h("div", { class: "muted", style: "margin-top:8px" });
-    const staleNote = h("div", { class: "note", style: "display:none;margin-top:8px" }, "You changed something: tap «Create sticker» again to update it.");
+    const staleNote = h("div", { class: "note stale", style: "display:none;margin-top:8px" }, "You changed something: tap «Create sticker» again to update it.");
     const result = h("div", { class: "result", style: "display:none" }, resImg, h("div", { class: "row", style: "justify-content:center" }, playBoth), resInfo, staleNote, resAudio);
     const createSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "3"), "Create"),
       h("details", null, h("summary", null, "Pack name, author and options"),
@@ -3175,12 +3313,13 @@
       resUrls.forEach((u) => URL.revokeObjectURL(u));
       S.result = res;
       S.resultKey = key;
-      const u1 = URL.createObjectURL(res.webp), u2 = URL.createObjectURL(res.ogg);
-      resUrls = [u1, u2];
+      const u1 = URL.createObjectURL(res.webp), u2 = res.ogg ? URL.createObjectURL(res.ogg) : "";
+      resUrls = u2 ? [u1, u2] : [u1];
       resImg.src = u1;
-      resAudio.src = u2;
+      if (u2) resAudio.src = u2; else resAudio.removeAttribute("src");
+      playBoth.parentNode.style.display = u2 ? "" : "none";
       const i = res.info;
-      resInfo.textContent = `${fmtT(i.duracion)} · ${i.lado} px${i.fps ? " · " + i.fps + " fps" : ""} · sticker ${fmtB(i.webpBytes)} · sound ${fmtB(i.oggBytes)}`;
+      resInfo.textContent = `${res.ogg ? fmtT(i.duracion) + " · " : i.isAnimated === false ? "Still · " : fmtT(i.duracion) + " · "}${i.lado} px${i.fps ? " · " + i.fps + " fps" : ""} · sticker ${fmtB(i.webpBytes || res.webp.size)}` + (res.ogg ? ` · sound ${fmtB(i.oggBytes)}` : " · no sound");
       result.style.display = "";
     }
 
@@ -3194,12 +3333,18 @@
         const res = await run("create", async (signal) => {
           setStatus("Reading frames…", 0.01);
           // Moving parts follow the sticker's own sound, so render it first (it is cached for the sticker anyway).
-          const parts = p.visual.kind === "image" && PARTS.active(S.parts) ? (await sound(), partsInput(stickerLength(p))) : null;
+          let parts = null;
+          if (p.visual.kind === "image" && PARTS.active(S.parts)) parts = (await sound(), partsInput(stickerLength(p)));
+          else if (p.visual.kind === "slides" && PARTS.active(allParts())) {
+            await sound();
+            const L = stickerLength(p), inp = partsInput(L, []);
+            parts = { curve: inp.curve, hits: inp.hits, slides: p.visual.slides.map((x) => (PARTS.active(x.parts) ? PARTS.toSquare(x.parts, x.crop, { w: x.info.width, h: x.info.height }) : null)) };
+          }
           const an = await WAAS.analyze({ ...p, parts, mode: { ...S.crop }, captureMethod: accurateChk.checked ? "saltos" : "reproduccion", signal, onProgress: (txt, f) => setStatus(txt, 0.02 + f * 0.48) });
           try {
             if (!an.auto) throw new Error("This clip does not fit WhatsApp's 1 MB limit even at the lowest quality. Make it shorter.");
             return await WAAS.create(an, {
-              side: an.auto.side, fps: an.auto.fps, audio: p.audio, packName: packInput.value, publisher: authorInput.value,
+              side: an.auto.side, fps: an.auto.fps, audio: p.audio, still: !!p.still, packName: packInput.value, publisher: authorInput.value,
               onProgress: (txt, f) => setStatus(txt, 0.5 + f * 0.5), signal,
             });
           } finally {
@@ -3218,7 +3363,7 @@
     });
     cancelBtn.addEventListener("click", () => { if (G.abort) G.abort.abort(); });
     playBoth.addEventListener("click", () => {
-      if (!S.result) return;
+      if (!S.result || !S.result.ogg) return;
       vTrim.stop(); aTrim.stop(); stopAll();
       const u = resImg.src;
       resImg.src = "";
@@ -3285,20 +3430,20 @@
       try {
         if (A && A.saveFile) {
           const e1 = A.saveFile(base + ".webp", "image/webp", await toB64(res.webp));
-          const e2 = A.saveFile(base + ".ogg", "audio/ogg", await toB64(res.ogg));
+          const e2 = res.ogg ? A.saveFile(base + ".ogg", "audio/ogg", await toB64(res.ogg)) : "";
           if (e1 || e2) throw new Error(e1 || e2);
           statusEl.className = "status";
-          statusEl.textContent = "Saved to Downloads/AudioStickers (" + base + ".webp and .ogg).";
+          statusEl.textContent = "Saved to Downloads/AudioStickers (" + base + (res.ogg ? ".webp and .ogg)." : ".webp).");
         } else {
           download(res.webp, base + ".webp");
-          download(res.ogg, base + ".ogg");
+          if (res.ogg) download(res.ogg, base + ".ogg");
         }
       } catch (e) {
         statusEl.className = "status err";
         statusEl.textContent = "Could not save: " + e.message;
       }
     }
-    saveBtn.addEventListener("click", () => { if (S.result) saveFiles(S.result, baseName(S.visual && S.visual.file) + "-sound", sendStatus); });
+    saveBtn.addEventListener("click", () => { if (S.result) saveFiles(S.result, baseName(S.visual && S.visual.file) + (S.result.ogg ? "-sound" : "-sticker"), sendStatus); });
 
     // ---------------------------------------------------------------- frame
     const closeBtn = h("button", { class: "x", textContent: "×", title: "Close", "aria-label": "Close" });
@@ -3454,8 +3599,8 @@
       libView.scrollTop = 0;
       const res = { webp: rec.webp, ogg: rec.ogg, info: rec.info, libId: rec.id };
       const img = h("img", { class: "preview", src: libUrl(rec.webp), alt: "sticker" });
-      const au = h("audio", { preload: "auto", src: libUrl(rec.ogg) });
-      const play = h("button", { class: "btn" }, "▶ Play with sound");
+      const au = rec.ogg ? h("audio", { preload: "auto", src: libUrl(rec.ogg) }) : h("audio");
+      const play = h("button", { class: "btn", style: rec.ogg ? "" : "display:none" }, "▶ Play with sound");
       play.addEventListener("click", () => {
         const u = img.src; img.src = ""; img.src = u;
         au.currentTime = 0;
@@ -3524,7 +3669,7 @@
       const meta = [fmtDate(rec.created), (rec.sent ? `sent ${rec.sent === 1 ? "once" : rec.sent + " times"}` : "not sent yet")].join(" · ");
       libView.replaceChildren(
         h("div", { class: "result", style: "margin-top:4px" }, img, h("div", { class: "row", style: "justify-content:center" }, play),
-          h("div", { class: "muted" }, `${fmtT(i.duracion)} · ${i.lado} px · ${fmtB(rec.webp.size + rec.ogg.size)}`),
+          h("div", { class: "muted" }, `${i.isAnimated === false && !rec.ogg ? "Still" : fmtT(i.duracion)} · ${i.lado} px · ${fmtB(rec.webp.size + (rec.ogg ? rec.ogg.size : 0))}${rec.ogg ? "" : " · no sound"}`),
           h("div", { class: "muted" }, meta)),
         au,
         ...notes.map((t) => h("div", { class: "note", style: "margin-top:12px" }, t)),
@@ -3628,7 +3773,7 @@
       keepBtn.addEventListener("click", async () => {
         keepBtn.disabled = true;
         try {
-          const sec = it.seconds || (await WAAS.probeAudio(files.ogg)).duration;
+          const sec = it.seconds || (files.ogg ? (await WAAS.probeAudio(files.ogg)).duration : 0);
           const bmp = await createImageBitmap(files.webp);
           const side = bmp.width; bmp.close();
           await WAAS.lib.add({ webp: files.webp, ogg: files.ogg, info: { duracion: sec, lado: side, isAnimated: !!it.animated, segundosAudio: Math.max(1, Math.round(sec)), tipo: "remix" }, project: null });
@@ -3747,7 +3892,7 @@
       return {
         v: 1,
         visual: !v ? null : v.kind === "slides"
-          ? { kind: "slides", sel: v.sel, slides: slideList().map((x) => ({ file: fid(x.file), crop: { z: r3(x.crop.z), cx: r3(x.crop.cx), cy: r3(x.crop.cy) } })) }
+          ? { kind: "slides", sel: v.sel, slides: slideList().map((x) => ({ file: fid(x.file), crop: { z: r3(x.crop.z), cx: r3(x.crop.cx), cy: r3(x.crop.cy) }, parts: x.parts.length ? JSON.parse(JSON.stringify(x.parts)) : null })) }
           : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow, box: v.edge.box || null, bw: v.edge.bw || 0, bh: v.edge.bh || 0 } : null },
         parts: v && v.kind === "image" && S.parts.length ? JSON.parse(JSON.stringify(S.parts)) : null,
         slides: v && v.kind === "slides" ? { ...S.slideOpts } : null,
@@ -3755,6 +3900,7 @@
         vtrim: v && v.kind === "video" && vTrim.loaded ? [r3(vTrim.start), r3(vTrim.end)] : null,
         fx: v ? S.fx : null,
         audioMode: S.audioMode,
+        silentLen: S.silentLen || 0,
         audio: S.audioFile ? { file: fid(S.audioFile), from: S.audioFileFrom, trim: aTrim.loaded ? [r3(aTrim.start), r3(aTrim.end)] : null } : null,
         afx: S.afx,
         fit: S.fit,
@@ -3781,7 +3927,7 @@
           } else if (files.length > 1) await setSlides(files, { own: true });
           else if (files.length === 1) await setVisual(files[0], { own: true });
           if (S.visual && S.visual.kind === "slides") {
-            S.visual.slides.forEach((x, i) => { if (sv.slides[i]) x.crop = { ...sv.slides[i].crop }; });
+            S.visual.slides.forEach((x, i) => { if (sv.slides[i]) { x.crop = { ...sv.slides[i].crop }; x.parts = PARTS.normalize(sv.slides[i].parts || []); } });
             showSlide(Math.min(sv.sel || 0, S.visual.slides.length - 1), false);
           }
           if (snap.slides) S.slideOpts = { ...S.slideOpts, ...snap.slides };
@@ -3801,7 +3947,7 @@
           topInput.value = S.fx.top || "";
           botInput.value = S.fx.bottom || "";
           if (snap.crop && S.visual.kind !== "slides") S.crop = { ...snap.crop };
-          S.parts = S.visual.kind === "image" ? PARTS.normalize(snap.parts || []) : [];
+          S.parts = S.visual.kind === "image" ? PARTS.normalize(snap.parts || []) : S.visual.kind === "slides" ? S.visual.slides[S.visual.sel].parts || [] : [];
           if (PT.sel >= S.parts.length) PT.sel = S.parts.length - 1;
           PT.mode = null; PT.shape = null; PT.drag = null; PT.rec = null; PT.ptrs.clear(); PT.overKey = ""; PT.srcKey = "";
         }
@@ -3810,6 +3956,7 @@
         else if (!S.audioFile || fid(S.audioFile) !== snap.audio.file || S.audioFileFrom !== snap.audio.from) await setAudioFile(af, snap.audio.from, { own: true });
         if (af && snap.audio.trim && aTrim.loaded) aTrim.setRange(snap.audio.trim[0], snap.audio.trim[1]);
         S.audioMode = snap.audioMode;
+        S.silentLen = snap.silentLen || 0;
         S.afx = AFX.normalize(snap.afx || {});
         S.fit = snap.fit || "auto";
         S.layers = (snap.layers || []).filter((x) => FILES.get(x.file)).map((x) => ({ ...x, file: FILES.get(x.file) }));
@@ -3849,12 +3996,16 @@
 
     // History: a snapshot is kept once things settle (not in the middle of a drag or while busy).
     const H = { stack: [], idx: -1, timer: 0, restoring: false, down: false };
-    const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["parts", "moving parts"], ["fx", "effects"], ["audioMode", "sound source"],
+    const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["parts", "moving parts"], ["fx", "effects"], ["audioMode", "sound source"], ["silentLen", "length"],
       ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"], ["layers", "extra sounds"], ["bgVol", "background volume"]];
     const whatChanged = (a, b) => {
       const ea = a.visual && a.visual.edge, eb = b.visual && b.visual.edge;
       if (a.visual && b.visual && JSON.stringify(ea) !== JSON.stringify(eb) && ((ea && eb && ea.base === eb.base) || (ea && ea.orig === b.visual.file) || (eb && eb.orig === a.visual.file)))
         return ea && eb && ea.base === eb.base ? "outline and shadow" : "cut-out";
+      if (a.visual && b.visual && a.visual.kind === "slides" && b.visual.kind === "slides") {
+        const still = (v) => JSON.stringify({ ...v, slides: v.slides.map((x) => ({ ...x, parts: null })) });
+        if (still(a.visual) === still(b.visual) && JSON.stringify(a.visual) !== JSON.stringify(b.visual)) return "moving parts";
+      }
       const g = GROUPS.find(([k]) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
       return g ? g[1] : "change";
     };
@@ -3921,7 +4072,7 @@
         const avail = tabsFor(v.kind);
         if (!avail.includes(S.tab)) S.tab = avail[0];
         const has = { crop: fx.mirror || fx.flipV, filters: fx.filter !== "none", animate: fx.motion !== "none" || fx.fadeIn || fx.fadeOut || fx.fadeBW, text: FX.hasText(fx), speed: FX.hasTime(fx),
-          cut: !!(v.edge && (v.edge.orig || v.edge.outline !== "none" || v.edge.shadow)), parts: v.kind === "image" && PARTS.active(S.parts) };
+          cut: !!(v.edge && (v.edge.orig || v.edge.outline !== "none" || v.edge.shadow)), parts: PARTS.active(allParts()) };
         for (const [id, b] of Object.entries(tabBtns)) {
           b.style.display = avail.includes(id) ? "" : "none";
           b.classList.toggle("on", S.tab === id);
@@ -3943,7 +4094,7 @@
           S.audioMode === "own" && FX.hasTime(fx) ? "The video's own sound follows" + (fx.speed === 1 ? "" : S.afx.keepPitch ? " (same voice pitch)" : ": faster sounds higher, slower sounds deeper") + (fx.dir !== "normal" ? ", and it plays backwards too." : ".") : "",
           fx.dir !== "normal" && v.kind === "video" ? "Reverse and boomerang show in the created sticker (the video preview plays forwards)." : "",
         ].filter(Boolean).join(" ");
-        const names = [...(v.kind === "image" ? PARTS.summary(S.parts) : []), ...FX.summary(fx, v.kind)];
+        const names = [...PARTS.summary(allParts()), ...FX.summary(fx, v.kind)];
         const edgeNames = v.edge ? [v.edge.orig ? "Cut out" : "", v.edge.outline !== "none" ? "Outline" : "", v.edge.shadow ? "Shadow" : ""].filter(Boolean) : [];
         fxSummary.textContent = names.length || edgeNames.length ? [...edgeNames, ...names].join(" · ")
           : `No effects yet: try ${v.kind === "image" ? (cutOk() ? "Cut out, Parts, " : "Parts, ") : ""}Filters, Animate or Text below.`;
@@ -3957,6 +4108,7 @@
           const each = PV.L / v.slides.length;
           slideNote.textContent = p0.missing
             ? `The slideshow lasts as long as your sound: choose one below. Preview: ${fmtT(each)} per photo.`
+            : p0.silent ? `No sound: each photo shows for ${fmtT(each)} (${fmtT(PV.L)} in all). Set the length under Sound, or choose a sound there to follow it.`
             : S.slideOpts.timing === "beat"
               ? (soundPeaks() ? `Photos change on the strongest beats of your sound (about ${fmtT(each)} each).` : "Photos change evenly until the sound's waveform is ready.")
               : `Each photo shows for ${fmtT(each)} (${fmtT(PV.L)} of sound, ${v.slides.length} photos).`;
@@ -3974,6 +4126,8 @@
       micBtn.classList.toggle("on", S.audioMode === "mic");
       webBtn.classList.toggle("on", S.audioMode === "search");
       webBtn.disabled = busy;
+      noneBtn.classList.toggle("on", S.audioMode === "none");
+      noneBtn.disabled = busy;
       searchBox.style.display = (LAY.adding ? LAY.adding === "search" : S.audioMode === "search") ? "" : "none";
       ownNote.style.display = S.audioMode === "own" ? "" : "none";
       const showTrim = (S.audioMode === "file" || S.audioMode === "mic" || S.audioMode === "search") && S.audioFile && S.audioFileFrom === S.audioMode;
@@ -3998,10 +4152,22 @@
       const p = params();
       refreshSoundFx(p, showTrim, busy);
       refreshLayers(p);
-      soundSummary.textContent = p.missing ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (!isStill(p.visual.kind) && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
+      const silentP = !!(p.silent && v);
+      silentBox.style.display = silentP ? "" : "none";
+      if (silentP) {
+        const what = v.kind === "image" && p.still ? " It will be a still picture. To make it move, use Parts or Animate above."
+          : !isStill(v.kind) ? ` The clip plays without sound (${fmtT(p.audio.dur)}).` : "";
+        silentNote.textContent = (S.audioMode === "none" ? "No sound: the sticker will be silent." : "Sound is optional: without one, the sticker is silent.") + what;
+        silentLenBox.style.display = isStill(v.kind) && !p.still ? "" : "none";
+        for (const x of silentLenBtns) {
+          x.b.classList.toggle("on", (S.silentLen || 0) === x.v);
+          if (!x.v) x.b.textContent = S.silentLen ? "Auto" : `Auto (${+silentLen().toFixed(1)} s)`;
+        }
+      }
+      soundSummary.textContent = p.missing || p.silent ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (!isStill(p.visual.kind) && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
 
       createSection.classList.toggle("off", !!p.missing && !S.result);
-      missing.textContent = p.missing && v ? p.missing : "";
+      missing.textContent = p.missing && v ? p.missing : p.silent && v ? "No sound: it will be a regular sticker." : "";
       const stale = !!S.result && S.resultKey !== paramsKey();
       createBtn.disabled = busy || !!p.missing;
       createBtn.textContent = S.result ? (stale ? "Create sticker again" : "✓ Created — create again") : "Create sticker";

@@ -1,5 +1,5 @@
-- **Fixed: smart select still would not start on some phones** ("the worker could not start"). Where the phone won't run it in the background, it now runs on the page itself: the first tap on a picture pauses for a few seconds while it looks, then each tap is quick. If it still fails, *Share log* now says exactly why.
-- **✨ Smart select for moving parts:** tap a hand, a head or a person and the part takes its exact shape instead of an oval. *Bigger ＋* / *− Smaller* on the square step through hand → arm → whole person. Tap outside the shape to add a bit, inside to take it away, and *↶* to undo a tap.
-- Shaped parts know where they are attached (a wrist, a neck), so *Swing* turns them around that joint.
-- *✨ Smart shape* in a part's settings fine-tunes its shape later; *Back to the plain oval* returns to the oval.
-- Smart select needs a one-time 20 MB download, offered in the *Parts* tab. After that it works offline, and your photos never leave the phone.
+- **Sound is now optional.** Choose *None* under Sound (or just don't add one) and the sticker is a regular silent sticker: a photo with moving parts or an *Animate* effect, a slideshow, a GIF or a muted video clip. *How long it lasts* sets the length (Auto picks one for you). A photo without movement is sent as a still sticker.
+- **Moving parts go up to 500%.** *Amount* now reaches five times further than before, for big, cartoony moves. The arrow keeps growing with it.
+- **Moving parts in slideshows.** Each photo of a slideshow can have its own moving parts: pick a photo in the strip, then the *Parts* tab. Photos with parts show 〰 in the strip.
+- **Pinch to zoom while placing parts.** In the *Parts* tab, pinch the picture (away from the part) to zoom in for precision, and drag to look around. It only changes the view, never the sticker's framing. *🔍 Zoom out* on the square goes back. Pinching *on* a part still resizes it.
+- **Fixed:** the preview could turn white while playing a picture with moving parts (the sticker itself was fine).
