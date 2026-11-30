@@ -64,8 +64,10 @@ const SMART_DIR = path.resolve(process.env.SMART_DIR || path.join(ROOT, "tools/t
 const WA_HEADERS = {
   "Cross-Origin-Embedder-Policy": "require-corp",
   "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
-  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
+  // script-src as WhatsApp's (blob: and wasm, no eval), plus 'unsafe-inline' for the harness's own scripts.
+  "Content-Security-Policy": "default-src 'self' blob:; script-src blob: 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob: data:; child-src 'self' blob: data:; connect-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' data: blob:; font-src 'self' data:",
 };
+const WORKER_REQUESTS = [];
 function serve() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".gif": "image/gif", ".png": "image/png", ".jpg": "image/jpeg", ".webm": "video/webm", ".ttf": "font/ttf" };
   const srv = http.createServer((req, res) => {
@@ -78,6 +80,12 @@ function serve() {
         : u.startsWith("/__waas_shared__/ort/") ? path.join(ROOT, "android/app/src/main/assets/waas/ort", path.basename(u))
           : smartFile || path.join(ROOT, u);
     if (!file.startsWith(ROOT) && !file.startsWith(MEDIA) && !smartFile) { res.writeHead(403); return res.end(); }
+    // On the phone a worker's own requests may not reach the app: only the page's fetches are answered.
+    const dest = req.headers["sec-fetch-dest"] || "", ref = req.headers.referer || "";
+    if (/^\/__waas_shared__\/(ort|smart)\//.test(u) && (dest === "worker" || dest === "script" || /\/ort\//.test(ref))) {
+      WORKER_REQUESTS.push(u + " (" + dest + ")");
+      res.writeHead(404); return res.end("not for workers");
+    }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); return res.end("not found"); }
       const hd = { "Content-Type": types[path.extname(file)] || "application/octet-stream" };
@@ -1635,6 +1643,7 @@ async function smartTests(browser, base) {
   await page.waitForFunction(() => { const sm = WAAS.ui._parts.smart(); return sm.encodedKey; }, null, { timeout: 90000 });
   const encMs = Date.now() - t0;
   check("smart: the picture is looked at as soon as it is ready (in the background)", encMs < 90000, encMs + " ms, isolated=" + iso.coi);
+  check("smart: the worker loads nothing by URL (the page hands it every file)", WORKER_REQUESTS.length === 0, WORKER_REQUESTS.join(", "));
 
   const b = await sq();
   const k = b / 600;

@@ -115,23 +115,48 @@
       for (const p of pending.values()) p.reject(new Error(why));
       pending.clear();
     }
+    // Reads a file the app serves, from the page itself (a worker's own requests may not reach the app).
+    async function get(url, what) {
+      let r;
+      try { r = await fetch(url, { cache: "no-store" }); } catch (e) { throw new Error("Could not read " + what + " (" + (e.message || e) + ")"); }
+      if (!r.ok) throw new Error("Could not read " + what + " (HTTP " + r.status + ")");
+      return r;
+    }
     async function boot() {
       if (ready) return ready;
       ready = (async () => {
-        const v = encodeURIComponent(version || "");
-        worker = new Worker(base + "ort/smart-worker.js" + (v ? "?v=" + v : ""));
+        const t0 = performance.now(), q = version ? "?v=" + encodeURIComponent(version) : "";
+        const ort = base + "ort/", model = base + "smart/";
+        // Everything is read here and handed to the worker: the worker itself starts from a blob and
+        // loads nothing by URL (WhatsApp's page allows blob: workers and scripts).
+        const [src, ortJs, ortMjs, wasm, enc, encData, dec, decData] = await Promise.all([
+          get(ort + "smart-worker.js" + q, "smart-worker.js").then((r) => r.text()),
+          get(ort + "ort.wasm.min.js" + q, "ort.wasm.min.js").then((r) => r.text()),
+          get(ort + "ort-wasm-simd-threaded.mjs" + q, "ort-wasm-simd-threaded.mjs").then((r) => r.text()),
+          get(ort + "ort-wasm-simd-threaded.wasm" + q, "ort-wasm-simd-threaded.wasm").then((r) => r.arrayBuffer()),
+          get(model + FILES.enc, FILES.enc).then((r) => r.arrayBuffer()),
+          get(model + FILES.enc + "_data", FILES.enc + "_data").then((r) => r.arrayBuffer()),
+          get(model + FILES.dec, FILES.dec).then((r) => r.arrayBuffer()),
+          get(model + FILES.dec + "_data", FILES.dec + "_data").then((r) => r.arrayBuffer()),
+        ]);
+        log("info", "smart:files", { ms: Math.round(performance.now() - t0), mb: +((wasm.byteLength + enc.byteLength + encData.byteLength + dec.byteLength + decData.byteLength) / 1e6).toFixed(1) });
+        const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+        try { worker = new Worker(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
         worker.onmessage = (ev) => {
           const m = ev.data || {}, p = pending.get(m.id);
           if (!p) return;
           pending.delete(m.id);
           if (m.ok) p.resolve(m); else p.reject(new Error(m.error || "Smart select failed"));
         };
-        worker.onerror = (ev) => { log("warn", "smart:worker", ev.message || "error"); reset(ev.message || "Smart select stopped"); };
-        const t0 = performance.now();
-        await ask({ type: "init", ort: base + "ort/", model: base + "smart/", files: FILES, v: version });
+        worker.onerror = (ev) => {
+          const why = ev.message ? ev.message + (ev.lineno ? " (line " + ev.lineno + ")" : "") : "the worker could not start";
+          log("warn", "smart:worker", why);
+          reset("Smart select stopped: " + why);
+        };
+        await ask({ type: "init", ortJs, ortMjs, wasm, files: FILES, enc, encData, dec, decData }, [wasm, enc, encData, dec, decData]);
         log("info", "smart:loaded", { ms: Math.round(performance.now() - t0) });
       })();
-      try { await ready; } catch (e) { reset(String(e.message || e)); throw e; }
+      try { await ready; } catch (e) { log("warn", "smart:boot", String(e.message || e)); reset(String(e.message || e)); throw e; }
       return ready;
     }
 

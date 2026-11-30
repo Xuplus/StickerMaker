@@ -3,7 +3,7 @@
 // second ("decode") with three nested shapes around it (say a hand, the arm, the whole person).
 // Everything runs on the phone: the model files come from the app (downloaded once), nothing is uploaded.
 //
-// Messages in: { id, type: "init", ort, model, files } · { id, type: "encode", key, bitmap (1024×1024) }
+// Messages in: { id, type: "init", ortJs, ortMjs (text), wasm, enc, encData, dec, decData (ArrayBuffers), files } · { id, type: "encode", key, bitmap (1024×1024) }
 //              { id, type: "decode", key, points: [[x, y], …] (0..1 of the bitmap), labels: [1 | 0, …] }
 // Messages out: { id, ok: true, … } or { id, ok: false, error }.
 /* global ort */
@@ -11,25 +11,20 @@ let enc = null, dec = null, emb = null, embKey = null;
 
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225], S = 1024;
 
-async function load(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("Could not read " + url.split("/").pop() + " (HTTP " + r.status + ")");
-  return new Uint8Array(await r.arrayBuffer());
-}
-
 async function init(m) {
   if (enc && dec) return { ready: true };
-  importScripts(m.ort + "ort.wasm.min.js" + (m.v ? "?v=" + m.v : ""));
+  // The page reads every file and hands it over: this worker loads nothing by URL.
+  const blob = (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+  importScripts(blob(m.ortJs));
   // WhatsApp's page is not cross-origin isolated: one thread (and no proxy worker of its own).
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
-  const q = m.v ? "?v=" + m.v : "";
-  ort.env.wasm.wasmPaths = { mjs: m.ort + "ort-wasm-simd-threaded.mjs" + q, wasm: m.ort + "ort-wasm-simd-threaded.wasm" + q };
-  const opts = (name, data) => ({ executionProviders: ["wasm"], graphOptimizationLevel: "all", externalData: [{ path: name + ".onnx_data", data }] });
+  ort.env.wasm.wasmPaths = { mjs: blob(m.ortMjs) };
+  ort.env.wasm.wasmBinary = m.wasm;
+  const opts = (name, data) => ({ executionProviders: ["wasm"], graphOptimizationLevel: "all", externalData: [{ path: name + ".onnx_data", data: new Uint8Array(data) }] });
   const f = m.files;
-  const [e1, e2, d1, d2] = await Promise.all([load(m.model + f.enc), load(m.model + f.enc + "_data"), load(m.model + f.dec), load(m.model + f.dec + "_data")]);
-  enc = await ort.InferenceSession.create(e1, opts(f.enc.replace(/\.onnx$/, ""), e2));
-  dec = await ort.InferenceSession.create(d1, opts(f.dec.replace(/\.onnx$/, ""), d2));
+  enc = await ort.InferenceSession.create(new Uint8Array(m.enc), opts(f.enc.replace(/\.onnx$/, ""), m.encData));
+  dec = await ort.InferenceSession.create(new Uint8Array(m.dec), opts(f.dec.replace(/\.onnx$/, ""), m.decData));
   return { ready: true };
 }
 
