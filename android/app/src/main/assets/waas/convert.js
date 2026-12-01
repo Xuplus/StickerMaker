@@ -392,6 +392,7 @@
       const dec = await openDecoder(file);
       return {
         total: info.frames,
+        duration: info.duration,
         async next() {
           if (i >= info.frames) return null;
           const { image } = await dec.decode({ frameIndex: i });

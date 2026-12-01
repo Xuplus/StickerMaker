@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -125,6 +126,8 @@ class MainActivity : ComponentActivity() {
     private val maskSegmenter: SubjectSegmenter by lazy {
         SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build())
     }
+    // Once Play services has the remover, there is no need to ask again for every batch.
+    @Volatile private var maskSegmenterReady = false
     private val pendingShared = mutableListOf<JSONObject>()
     private var docStartInjected = false
     private lateinit var injectedScript: String
@@ -827,27 +830,36 @@ class MainActivity : ComponentActivity() {
     private fun cutoutMasks(id: String, json: String) {
         cutter.execute {
             try {
+                val t0 = SystemClock.elapsedRealtime()
                 val arr = org.json.JSONArray(json)
-                ensureSegmenter(id, maskSegmenter)
+                if (!maskSegmenterReady) { ensureSegmenter(id, maskSegmenter); maskSegmenterReady = true }
+                val tReady = SystemClock.elapsedRealtime()
                 val dir = File(cacheDir, "cutouts").apply { mkdirs() }
                 dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600_000 }?.forEach { it.delete() }
+                // All frames of the batch go to the remover at once (it may work on several together).
+                val bmps = (0 until arr.length()).map { i ->
+                    val bytes = Base64.decode(arr.getString(i), Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception("Could not read frame ${i + 1}")
+                }
+                val w = bmps.firstOrNull()?.width ?: 0
+                val h = bmps.firstOrNull()?.height ?: 0
+                if (bmps.any { it.width != w || it.height != h }) throw Exception("Frames of different sizes")
+                val tDecoded = SystemClock.elapsedRealtime()
+                val tasks = bmps.map { maskSegmenter.process(InputImage.fromBitmap(it, 0)) }
+                val results = try {
+                    tasks.map { Tasks.await(it, 60, TimeUnit.SECONDS) }
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw (e.cause as? Exception) ?: e
+                } finally {
+                    bmps.forEach { it.recycle() }
+                }
+                val tModel = SystemClock.elapsedRealtime()
                 val f = File(dir, UUID.randomUUID().toString() + ".mask")
-                var w = 0
-                var h = 0
                 f.outputStream().buffered().use { out ->
-                    for (i in 0 until arr.length()) {
-                        val bytes = Base64.decode(arr.getString(i), Base64.DEFAULT)
-                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception("Could not read frame ${i + 1}")
-                        if (i == 0) { w = bmp.width; h = bmp.height }
-                        if (bmp.width != w || bmp.height != h) throw Exception("Frames of different sizes")
-                        val res = try {
-                            Tasks.await(maskSegmenter.process(InputImage.fromBitmap(bmp, 0)), 60, TimeUnit.SECONDS)
-                        } catch (e: java.util.concurrent.ExecutionException) {
-                            throw (e.cause as? Exception) ?: e
-                        }
-                        bmp.recycle()
+                    val row = ByteArray(w * h)
+                    for (res in results) {
+                        java.util.Arrays.fill(row, 0)
                         val m = res.foregroundConfidenceMask
-                        val row = ByteArray(w * h)
                         if (m != null) {
                             m.rewind()
                             val n = minOf(m.remaining(), w * h)
@@ -859,7 +871,10 @@ class MainActivity : ComponentActivity() {
                 val key = UUID.randomUUID().toString()
                 sharedUris[key] = Uri.fromFile(f)
                 sharedTypes[key] = "application/octet-stream"
-                netReply(id, true, JSONObject().put("url", SHARED_PREFIX + key).put("w", w).put("h", h).put("n", arr.length()).toString())
+                val t1 = SystemClock.elapsedRealtime()
+                // Where the time went (ms): getting the remover ready, reading the frames, the remover, writing.
+                val ms = JSONObject().put("ready", tReady - t0).put("read", tDecoded - tReady).put("model", tModel - tDecoded).put("write", t1 - tModel)
+                netReply(id, true, JSONObject().put("url", SHARED_PREFIX + key).put("w", w).put("h", h).put("n", arr.length()).put("ms", ms).toString())
             } catch (e: Exception) {
                 Log.w("AudioStickers", "cutoutMasks", e)
                 val msg = when {

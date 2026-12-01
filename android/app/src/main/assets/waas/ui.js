@@ -885,7 +885,7 @@
       if (lo !== g.idx) {
         const ctx = gifCanvas.getContext("2d"), mt = S.visual && S.visual.matte;
         ctx.clearRect(0, 0, gifCanvas.width, gifCanvas.height);
-        if (mt) WAAS.matte.compose(ctx, g.frames[lo].bmp, gifCanvas.width, gifCanvas.height, mt.M, WAAS.matte.at(mt.M, g.frames[lo].t), mt.outline, mt.shadow);
+        if (mt) WAAS.matte.compose(ctx, g.frames[lo].bmp, gifCanvas.width, gifCanvas.height, mt.M, WAAS.matte.pick(mt.M, g.frames[lo].t), mt.outline, mt.shadow);
         else ctx.drawImage(g.frames[lo].bmp, 0, 0);
         g.idx = lo;
         g.draws++;
@@ -911,7 +911,7 @@
       matteKey = key;
       const ctx = matteCanvas.getContext("2d");
       ctx.clearRect(0, 0, matteCanvas.width, matteCanvas.height);
-      try { WAAS.matte.compose(ctx, m, matteCanvas.width, matteCanvas.height, mt.M, WAAS.matte.at(mt.M, m.currentTime - vTrim.offset), mt.outline, mt.shadow); } catch (e) { matteKey = ""; }
+      try { WAAS.matte.compose(ctx, m, matteCanvas.width, matteCanvas.height, mt.M, WAAS.matte.pick(mt.M, m.currentTime - vTrim.offset), mt.outline, mt.shadow); } catch (e) { matteKey = ""; }
     }
     // Shows the video plain or through its cut-out (same place, size and effects).
     function showMatte() {
@@ -1662,7 +1662,11 @@
     const matteGaps = (v) => (v && v.kind === "video" && v.matte && vTrim.loaded ? WAAS.matte.gaps(v.matte.M, vTrim.start, vTrim.start + vTrim.len) : []);
     const gapSum = (g) => g.reduce((s, [p, q]) => s + q - p, 0);
     // About how many frames a cut-out takes (a GIF: all of them; a video: its trimmed part).
-    const cutFrames = (v) => (v.kind === "gif" ? v.info.frames || 0 : WAAS.matte.timesFor(vTrim.start, vTrim.start + vTrim.len, WAAS.matte.fpsFor(vTrim.len)).length);
+    const cutFrames = (v) => (v.kind === "gif" ? Math.ceil((v.info.frames || 0) / WAAS.matte.gifEvery(v.info.frames || 0, v.info.duration || 0))
+      : WAAS.matte.timesFor(vTrim.start, vTrim.start + vTrim.len, WAAS.matte.fpsFor(vTrim.len)).length);
+    // How long a frame took last time on this phone (ms), for an estimate before starting.
+    const CUT_SPEED = "waas-cut-msframe";
+    const cutGuess = (n) => { const ms = +store.get(CUT_SPEED, 0); return ms > 0 && n > 0 ? " About " + fmtLeft((n * ms) / 1000) + "." : ""; };
     // Frames the subject: what was kept (in any frame) fills the square, with room for the outline.
     function subjectCrop(M) {
       const d = srcDims(), b = M.box;
@@ -1696,6 +1700,7 @@
                 refresh();
               } });
             if (!rest && !M.box) throw new Error(`Nothing in front was found in this ${movingName(v)}: it works best with a person, a pet or a thing that stands out`);
+            const stats = M.stats;
             if (rest) M = WAAS.matte.merge(old.M, M);
             if (S.visual !== v) return;
             const file = await WAAS.matte.toFile(M, v.file.name.replace(/\.[^.]+$/, "") + " (cut out).matte");
@@ -1703,7 +1708,9 @@
             if (!rest) S.crop = subjectCrop(M);
             showMatte();
             ok = true;
-            log("info", "ui:cutout-moving", { kind: v.kind, frames: M.n, rest: !!rest, share: +M.share.toFixed(3), ms: Math.round(performance.now() - t0) });
+            const ms = Math.round(performance.now() - t0);
+            if (stats && stats.frames >= 4) store.set(CUT_SPEED, Math.round(ms / stats.frames));
+            log("info", "ui:cutout-moving", { kind: v.kind, frames: M.n, rest: !!rest, share: +M.share.toFixed(3), ms, stats: stats || undefined });
           } catch (x) {
             if (signal.aborted || (x && x.name === "AbortError")) { stopped = true; return; }
             CUT.msg = "Could not remove the background: " + friendly(x);
@@ -1773,7 +1780,7 @@
       const n = cutFrames(v);
       cutNote.textContent = CUT.working ? CUT.progress || "Getting the frames ready…"
         : CUT.msg || (!mt ? `Keeps the person, pet or thing in front in every frame and makes the rest see-through. It runs on your phone: nothing is uploaded.` +
-            (v.kind === "video" ? ` Trim first: only the trimmed part is done (${n} frames).` : ` ${n} frames.`) + (n > 60 ? " This can take a minute." : "")
+            (v.kind === "video" ? ` Trim first: only the trimmed part is done (${n} frames).` : ` ${n} frames.`) + (cutGuess(n) || (n > 30 ? " This can take a minute or two." : ""))
           : "Outline and shadow follow the shape in every frame. Pinch the square to frame it.");
       cutNote.classList.toggle("err", !!CUT.msg && !CUT.working);
     });

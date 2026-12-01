@@ -23,6 +23,9 @@ function makeMedia() {
     ff(["-f", "lavfi", "-i", "anoisesrc=d=0.2:a=0.5:r=48000,adelay=300,apad=pad_dur=0.3", "pop.wav"]);
   if (!fs.existsSync(path.join(MEDIA, "anim.gif")))
     ff(["-f", "lavfi", "-i", "testsrc=size=480x480:rate=10", "-t", "2", "anim.gif"]);
+  // A GIF that holds each picture for 5 frames (cut-out reuses the mask of a repeated frame).
+  if (!fs.existsSync(path.join(MEDIA, "held.gif")))
+    ff(["-f", "lavfi", "-i", "testsrc=size=320x320:rate=2", "-t", "2", "-r", "10", "held.gif"]);
   if (!fs.existsSync(path.join(MEDIA, "wide.png")))
     execFileSync("python3", ["-c", `
 from PIL import Image, ImageDraw
@@ -1655,15 +1658,20 @@ async function cutoutMovingTests(browser, base) {
   await settled();
   await tab.click();
   const pane3 = await pane().innerText();
-  check("cut-out moving: a video offers it for its trimmed part", /Trim first/.test(pane3) && /30 frames/.test(pane3), pane3);
+  check("cut-out moving: a video offers it for its trimmed part", /Trim first/.test(pane3) && /24 frames/.test(pane3), pane3);
   await page.getByRole("button", { name: /Remove the background/ }).click();
   await page.waitForFunction(() => WAAS.ui._state.visual.matte, null, { timeout: 60000 });
   await idle(); await settled();
   await page.waitForTimeout(300);
   const v1 = await shown();
   check("cut-out moving: the video previews cut out on a canvas, its own sound stays",
-    v1.tag === "CANVAS" && v1.vis === "hidden" && v1.matte.n === 30 && v1.centre === 255 && v1.side === 0 && (await page.evaluate(() => WAAS.ui._state.audioMode)) === "own", JSON.stringify(v1));
+    v1.tag === "CANVAS" && v1.vis === "hidden" && v1.matte.n === 24 && v1.centre === 255 && v1.side === 0 && (await page.evaluate(() => WAAS.ui._state.audioMode)) === "own", JSON.stringify(v1));
   await page.screenshot({ path: path.join(OUT, "cutmoving-2-video.png") });
+  const pk = await page.evaluate(() => {
+    const M = WAAS.ui._state.visual.matte.M, T = M.times;
+    return { mid: WAAS.matte.pick(M, (T[3] + T[4]) / 2), on: WAAS.matte.pick(M, T[5]), far: WAAS.matte.pick(M, T[T.length - 1] + 1) };
+  });
+  check("cut-out moving: between two masks of a video the edge is blended", pk.mid[0] === 3 && pk.mid[1] === 4 && Math.abs(pk.mid[2] - 0.5) < 0.01 && pk.on[2] < 0.01 && pk.far[0] === pk.far[1], JSON.stringify(pk));
 
   // A longer trim: the new part is not cut out yet; one tap does just that part.
   await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 4));
@@ -1673,10 +1681,10 @@ async function cutoutMovingTests(browser, base) {
   check("cut-out moving: the Trim tab says when part of the trim is not cut out", /not cut out yet/.test(trimNote) && /Cut out the rest \((0\.9\d|1\.00) s\)/.test(trimNote), trimNote);
   const before = await maskCalls();
   await pane().getByRole("button", { name: /Cut out the rest/ }).click();
-  await page.waitForFunction(() => WAAS.ui._state.visual.matte.M.n > 30 && !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 60000 });
+  await page.waitForFunction(() => WAAS.ui._state.visual.matte.M.n > 24 && !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 60000 });
   await settled();
   const extra = (await maskCalls()) - before, rest = await page.evaluate(() => ({ n: WAAS.ui._state.visual.matte.M.n, gap: WAAS.matte.gapLen(WAAS.ui._state.visual.matte.M, 1, 4), note: WAAS.ui._root.querySelector(".pane .note:not(.stale)")?.style.display }));
-  check("cut-out moving: «Cut out the rest» does only the new second", extra === 15 && rest.n === 45 && rest.gap < 0.01 && /The rest/.test(await toast()), JSON.stringify({ extra, rest }));
+  check("cut-out moving: «Cut out the rest» does only the new second", extra === 12 && rest.n === 36 && rest.gap < 0.01 && /The rest/.test(await toast()), JSON.stringify({ extra, rest }));
 
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
   await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId && WAAS.ui._state.result.info.duracion > 2.5, null, { timeout: 180000 });
@@ -1691,13 +1699,13 @@ async function cutoutMovingTests(browser, base) {
   await settled();
   await page.evaluate(() => { window.__maskDelay = 400; });
   await page.getByRole("button", { name: /Remove the background/ }).click();
-  await page.waitForFunction(() => /Frame \d+ of 45/.test(WAAS.ui._root.querySelector(".pane .muted")?.textContent || "") || /Frame \d+ of 45/.test(WAAS.ui._root.innerText || ""), null, { timeout: 30000 }).catch(() => {});
+  await pane().getByText(/Frame \d+ of 36/).waitFor({ timeout: 30000 });
   const prog = await pane().innerText();
   await pane().getByRole("button", { name: "Cancel" }).click();
   await page.waitForFunction(() => !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 30000 });
   await page.evaluate(() => { window.__maskDelay = 0; });
   const c1 = await page.evaluate(() => !!WAAS.ui._state.visual.matte);
-  check("cut-out moving: shows its progress, and «Cancel» stops it without changing anything", /Frame \d+ of 45/.test(prog) && !c1 && /Stopped/.test(await toast()), JSON.stringify({ prog, c1, t: await toast() }));
+  check("cut-out moving: shows its progress, and «Cancel» stops it without changing anything", /Frame \d+ of 36/.test(prog) && !c1 && /Stopped/.test(await toast()), JSON.stringify({ prog, c1, t: await toast() }));
 
   // Nothing in front: said so, nothing changes.
   await page.evaluate(() => { window.__cutEmpty = true; });
@@ -1705,6 +1713,24 @@ async function cutoutMovingTests(browser, base) {
   await page.waitForFunction(() => /Nothing in front was found/.test(WAAS.ui._root.querySelector(".pane .muted.err")?.textContent || ""), null, { timeout: 60000 });
   check("cut-out moving: a video with nothing in front says so", !(await page.evaluate(() => WAAS.ui._state.visual.matte)), "");
   await page.evaluate(() => { window.__cutEmpty = false; });
+
+  // A GIF that repeats frames: only the different ones go to the app; the log says where the time went.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "held.gif"));
+  await page.waitForFunction(() => WAAS.ui._state.visual?.file.name === "held.gif", null, { timeout: 30000 });
+  await tab.click();
+  const sentBefore = await maskCalls();
+  const guess = await pane().innerText();
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.matte, null, { timeout: 60000 });
+  await idle();
+  const held = await page.evaluate(() => {
+    const e = WAAS.entries.filter((x) => x.event === "ui:cutout-moving").pop();
+    return { n: WAAS.ui._state.visual.matte.M.n, stats: e && e.data.stats };
+  });
+  const sentHeld = (await maskCalls()) - sentBefore;
+  check("cut-out moving: a repeated frame reuses the mask (only the 4 different pictures go to the app), with timings in the log",
+    held.n === 20 && sentHeld === 4 && held.stats && held.stats.reused === 16 && held.stats.sent === 4 && held.stats.wait >= 0 && "model" in held.stats, JSON.stringify({ held, sentHeld }));
+  check("cut-out moving: once it has been timed, the tab says about how long it takes", /20 frames\. About \d+ (s|min)\./.test(guess), guess);
 
   // Without the app's remover there is no tab for a GIF.
   await page.evaluate(() => { delete window.WAASAndroid.cutoutMasks; });

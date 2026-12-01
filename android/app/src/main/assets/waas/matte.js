@@ -6,7 +6,7 @@
 //   w × h      size of each mask (the frames' shape, at most MAX px), n masks one after the other in data;
 //   times      the source time (s) of each mask, sorted: video time (trim start = 0 of the file), or a GIF
 //              frame's start;
-//   floor      GIF: a mask lasts until the next one; video: the nearest one is used;
+//   floor      GIF (every frame): a mask lasts until the next one; otherwise the two nearest are blended;
 //   step       video: the time between masks (what «covered» means);
 //   box        where the kept things are over all frames (0..1 of the frame), for framing and the outline.
 (() => {
@@ -33,6 +33,17 @@
     if (M.floor) return lo;
     return t - T[lo] <= T[hi] - t ? lo : hi;
   }
+  // The mask(s) for time t: [i, j, f] = mask i blended with mask j by f (0..1). Between two masks close
+  // enough in time (not across a part that was never cut out) they are blended, so the edge moves smoothly.
+  function pick(M, t) {
+    const i = at(M, t), T = M.times;
+    if (M.floor || M.n < 2) return [i, i, 0];
+    const lo = T[i] <= t ? i : i - 1, hi = lo + 1;
+    if (lo < 0 || hi >= M.n) return [i, i, 0];
+    const span = T[hi] - T[lo];
+    if (!(span > 0) || span > (M.step || 0.1) * 2.5) return [i, i, 0];
+    return [lo, hi, Math.max(0, Math.min(1, (t - T[lo]) / span))];
+  }
   // Parts of [a, b] (video time) with no mask close enough: [[from, to], …].
   function gaps(M, a, b) {
     if (!M || M.floor) return [];
@@ -49,8 +60,11 @@
     return out.filter(([p, q]) => q - p > 0.02);
   }
   const gapLen = (M, a, b) => gaps(M, a, b).reduce((s, [p, q]) => s + q - p, 0);
-  // Video: mask times for [a, b] at fps (shorter clips get more masks, up to 15 per second).
-  const fpsFor = (len) => Math.max(6, Math.min(15, Math.floor(150 / Math.max(0.1, len))));
+  // Video: mask times for [a, b] at fps (about 60 masks at most: 12 a second for short clips, at least 5;
+  // the masks in between are blended).
+  const fpsFor = (len) => Math.max(5, Math.min(12, Math.floor(60 / Math.max(0.1, len))));
+  // A GIF with many frames at a high rate: a mask for every k-th frame (about 12 a second), blended between.
+  const gifEvery = (frames, dur) => (frames > 48 && dur > 0 ? Math.max(1, Math.round(frames / dur / 12)) : 1);
   function timesFor(a, b, fps) {
     const n = Math.max(1, Math.ceil((b - a) * fps - 1e-6)), out = [];
     for (let k = 0; k < n; k++) out.push(Math.min(b, a + (k + 0.5) / fps));
@@ -99,45 +113,86 @@
     const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
     return String(url).slice(String(url).indexOf(",") + 1);
   }
-  // Masks for a GIF (every frame) or a video (times given), from the app's background remover.
-  //   call(json) → Promise of the app's answer {url, w, h, n}; onProgress(done, total); signal: cancels.
+  // A tiny grey copy of a frame, to notice when one is the same as the one before (a GIF holding a pose,
+  // a still moment of a video): that frame reuses the mask instead of asking the app again.
+  const FP = 24;
+  let fpCanvas = null;
+  function fingerprint(canvas) {
+    if (!fpCanvas) fpCanvas = new OffscreenCanvas(FP, FP);
+    const x = fpCanvas.getContext("2d", { willReadFrequently: true });
+    x.drawImage(canvas, 0, 0, FP, FP);
+    const d = x.getImageData(0, 0, FP, FP).data, out = new Uint8Array(FP * FP);
+    for (let p = 0; p < FP * FP; p++) out[p] = (d[p * 4] * 77 + d[p * 4 + 1] * 150 + d[p * 4 + 2] * 29) >> 8;
+    return out;
+  }
+  function same(a, b) {
+    if (!a || !b) return false;
+    let sum = 0, max = 0;
+    for (let p = 0; p < a.length; p++) { const d = Math.abs(a[p] - b[p]); sum += d; if (d > max) max = d; }
+    return sum / a.length < 1 && max < 12;
+  }
+  // Masks for a GIF (its frames) or a video (times given), from the app's background remover.
+  //   call(json) → Promise of the app's answer {url, w, h, n, ms}; onProgress(done, total); signal: cancels.
+  // M.stats says where the time went (ms): preparing frames, waiting for the app (and inside it), applying.
   async function build({ file, kind, times, call, onProgress, signal }) {
     const frames = await WAAS.sourceFrames(file, kind, times, MAX);
-    const total = frames.total;
-    let w = 0, h = 0, data = null, done = 0;
+    const every = kind === "gif" ? gifEvery(frames.total, frames.duration || 0) : 1;
+    const total = Math.ceil(frames.total / every);
+    const st = { frames: total, sent: 0, reused: 0, batches: 0, prep: 0, wait: 0, apply: 0, ready: 0, read: 0, model: 0, write: 0 };
+    let w = 0, h = 0, data = null, done = 0, idx = 0, lastFp = null;
     const T = [];
     const fail = () => { if (signal && signal.aborted) throw new DOMException("Cancelled", "AbortError"); };
-    // Prepares the next batch while the app works on the current one.
+    // The next batch: up to BATCH frames to send, plus the frames in between that reuse the mask before them.
+    // rows: { t, k } (k: which sent frame of this batch, or -1: same as the mask before it).
     const nextBatch = async () => {
-      const b = [], ts = [];
+      const t0 = performance.now(), b = [], rows = [];
       while (b.length < BATCH) {
         const f = await frames.next();
         if (!f) break;
-        b.push(await toB64(f.canvas));
-        ts.push(f.t);
+        if (idx++ % every) continue;
+        const fp = fingerprint(f.canvas);
+        if (same(fp, lastFp)) rows.push({ t: f.t, k: -1 });
+        else { rows.push({ t: f.t, k: b.length }); b.push(await toB64(f.canvas)); }
+        lastFp = fp;
       }
-      return { b, ts };
+      st.prep += performance.now() - t0;
+      return { b, rows };
     };
     let ahead = null;
     try {
       let batch = await nextBatch();
-      while (batch.b.length) {
+      while (batch.rows.length) {
         fail();
-        const pending = call(JSON.stringify(batch.b));
-        ahead = nextBatch();
-        const ans = JSON.parse(await pending);
-        fail();
-        const r = await fetch(ans.url);
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        const buf = new Uint8Array(await r.arrayBuffer());
-        if (!data) { w = ans.w; h = ans.h; data = new Uint8Array(total * w * h); }
-        if (ans.w !== w || ans.h !== h || buf.length < ans.n * w * h) throw new Error("The app sent masks of the wrong size");
-        for (let i = 0; i < ans.n; i++) {
-          const off = (done + i) * w * h;
-          for (let p = 0; p < w * h; p++) data[off + p] = CURVE[buf[i * w * h + p]];
+        let buf = null, ans = null;
+        if (batch.b.length) {
+          const t0 = performance.now();
+          const pending = call(JSON.stringify(batch.b));
+          ahead = nextBatch();
+          ans = JSON.parse(await pending);
+          fail();
+          const r = await fetch(ans.url);
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          buf = new Uint8Array(await r.arrayBuffer());
+          st.wait += performance.now() - t0;
+          st.batches++; st.sent += ans.n;
+          if (ans.ms) for (const k of ["ready", "read", "model", "write"]) st[k] += ans.ms[k] || 0;
+          if (!data) { w = ans.w; h = ans.h; data = new Uint8Array(total * w * h); }
+          if (ans.w !== w || ans.h !== h || buf.length < ans.n * w * h) throw new Error("The app sent masks of the wrong size");
+        } else ahead = nextBatch();
+        const t1 = performance.now(), sz = w * h;
+        for (const row of batch.rows) {
+          const off = done * sz;
+          if (row.k < 0) {
+            if (!done) continue; // nothing before it yet (cannot happen: the first frame is always sent)
+            data.copyWithin(off, off - sz, off);
+            st.reused++;
+          } else {
+            for (let p = 0; p < sz; p++) data[off + p] = CURVE[buf[row.k * sz + p]];
+          }
+          T.push(row.t);
+          done++;
         }
-        T.push(...batch.ts);
-        done += ans.n;
+        st.apply += performance.now() - t1;
         if (onProgress) onProgress(done, total);
         batch = await ahead;
         ahead = null;
@@ -148,7 +203,10 @@
       frames.close();
     }
     if (!done) throw new Error("No frames to cut out");
-    const M = finish(w, h, T, data.subarray(0, done * w * h), kind === "gif", kind === "gif" ? 0 : times.length > 1 ? times[1] - times[0] : 0.1);
+    const step = T.length > 1 ? (T[T.length - 1] - T[0]) / (T.length - 1) : 0.1;
+    const M = finish(w, h, T, data.subarray(0, done * w * h), kind === "gif" && every === 1, kind === "gif" ? step : times.length > 1 ? times[1] - times[0] : 0.1);
+    for (const k of Object.keys(st)) st[k] = Math.round(st[k]);
+    M.stats = st;
     return M;
   }
 
@@ -225,10 +283,30 @@
     while (c.size > CACHE) c.delete(c.keys().next().value);
     return v;
   }
-  // Draws frame src (any drawable) cut out with mask i into ctx, filling W × H.
+  // Mask and decoration for a pick [i, j, f]: one mask's, or two blended.
+  const mix = { mask: null, deco: null };
+  function blended(M, sel, outline, shadow) {
+    const [i, j, f] = Array.isArray(sel) ? sel : [sel, sel, 0];
+    if (i === j || f < 0.03) return layers(M, i, outline, shadow);
+    if (f > 0.97) return layers(M, j, outline, shadow);
+    const A = layers(M, i, outline, shadow), B = layers(M, j, outline, shadow);
+    const blend = (key, a, b) => {
+      if (!a || !b) return null;
+      if (!mix[key] || mix[key].width !== M.w || mix[key].height !== M.h) mix[key] = new OffscreenCanvas(M.w, M.h);
+      const x = mix[key].getContext("2d");
+      x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
+      x.clearRect(0, 0, M.w, M.h);
+      x.globalAlpha = 1 - f; x.drawImage(a, 0, 0);
+      x.globalCompositeOperation = "lighter"; x.globalAlpha = f; x.drawImage(b, 0, 0);
+      x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
+      return mix[key];
+    };
+    return { mask: blend("mask", A.mask, B.mask), deco: blend("deco", A.deco, B.deco) };
+  }
+  // Draws frame src (any drawable) cut out into ctx, filling W × H. sel: a mask index or a pick [i, j, f].
   const scratch = { c: null };
-  function compose(ctx, src, W, H, M, i, outline = "none", shadow = false) {
-    const L = layers(M, i, outline, shadow);
+  function compose(ctx, src, W, H, M, sel, outline = "none", shadow = false) {
+    const L = blended(M, sel, outline, shadow);
     if (!scratch.c || scratch.c.width !== W || scratch.c.height !== H) scratch.c = new OffscreenCanvas(W, H);
     const t = scratch.c.getContext("2d");
     t.globalCompositeOperation = "source-over";
@@ -246,9 +324,9 @@
     const k = Math.min(1, max / Math.max(sw, sh));
     const W = Math.max(1, Math.round(sw * k)), H = Math.max(1, Math.round(sh * k));
     const c = new OffscreenCanvas(W, H);
-    compose(c.getContext("2d"), src, W, H, M, at(M, t), outline, shadow);
+    compose(c.getContext("2d"), src, W, H, M, pick(M, t), outline, shadow);
     return c;
   }
 
-  WAAS.matte = { MAX, at, gaps, gapLen, fpsFor, timesFor, build, merge, toFile, fromFile, compose, frame, layers };
+  WAAS.matte = { MAX, at, pick, gifEvery, gaps, gapLen, fpsFor, timesFor, build, merge, toFile, fromFile, compose, frame, layers };
 })();

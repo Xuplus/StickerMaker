@@ -63,7 +63,7 @@
           const all = new Uint8Array(list.length * w * h);
           for (let i = 0; i < list.length; i++) all.set(one, i * w * h);
           const url = URL.createObjectURL(new Blob([all]));
-          setTimeout(() => WAAS.net._done(id, true, JSON.stringify({ url, w, h, n: list.length })), window.__maskDelay || 30);
+          setTimeout(() => WAAS.net._done(id, true, JSON.stringify({ url, w, h, n: list.length, ms: { ready: 0, read: 1, model: 20, write: 1 } })), window.__maskDelay || 30);
         })();
       },
       // Smart select's model: window.__smartReady (downloaded?), window.__smartFail (the download fails with

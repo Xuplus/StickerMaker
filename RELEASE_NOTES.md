@@ -1,3 +1,3 @@
-- **Remove the background from GIFs and videos.** Open the *Cut out* tab on a GIF or a video and tap *✂ Remove the background*: the person, pet or thing in front is kept in every frame and the rest becomes see-through. It runs on your phone (nothing is uploaded) and shows how far along it is, with *Cancel*.
-- **A video keeps its own sound** and its trim. For a video, only the trimmed part is cut out, so trim first. If you later make the trim longer, the *Trim* tab tells you and *✂ Cut out the rest* does just the new part.
-- **White outline and shadow** work on GIFs and videos too, and change instantly. Undo, *Back to the original*, and My stickers all keep the cut-out.
+- **Faster cut-out for GIFs and videos.** A frame that repeats the one before it (a GIF holding a pose, a still moment in a video) reuses its cut-out instead of being done again. Long videos and fast GIFs are done at up to 12 frames a second, and the edge is blended smoothly between them.
+- **Know how long it will take.** After your first cut-out, the *Cut out* tab says about how long the next one will take before you start.
+- The app also checks that the background remover is installed only once, not before every few frames. The log now shows where the time goes, so it can be tuned further.
