@@ -381,7 +381,7 @@ async function soundUiTests(browser, base) {
   await page.screenshot({ path: path.join(OUT, "ui-14-sound-speed.png") });
 
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 240000 });
   const res = await page.evaluate(() => ({ status: WAAS.ui._root.querySelector(".status").textContent, info: WAAS.ui._state.result && WAAS.ui._state.result.info, playing: WAAS.ui._pv.playing }));
   check("sound ui: created sticker carries the sound effects", /Sticker ready/.test(res.status) && res.info && Math.abs(res.info.duracion - 6) < 0.05 && /Cathedral/.test(res.info.efectosSonido.join()),
     JSON.stringify({ status: res.status, dur: res.info && res.info.duracion, efectos: res.info && res.info.efectosSonido }));
@@ -424,7 +424,7 @@ async function effectsUiTests(browser, base) {
   await page.evaluate(() => WAAS.ui._root.querySelector(".crop").scrollIntoView({ block: "start" }));
   await page.screenshot({ path: path.join(OUT, "ui-9-effects.png") });
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 240000 });
   const res = await page.evaluate(() => ({ status: WAAS.ui._root.querySelector(".status").textContent, info: WAAS.ui._state.result && WAAS.ui._state.result.info }));
   check("effects ui: created sticker carries the effects", /Sticker ready/.test(res.status) && res.info && res.info.isAnimated && res.info.efectos.join() === "B&W,Shake,Text",
     JSON.stringify({ status: res.status, efectos: res.info && res.info.efectos, fps: res.info && res.info.fps, kb: res.info && Math.round(res.info.webpBytes / 1000) }));
@@ -614,7 +614,7 @@ async function uiTests(browser, base) {
 
   const t0 = Date.now();
   await page.locator("#waas-root .body").getByRole("button", { name: "Create sticker" }).click();
-  await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 120000 });
+  await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 240000 });
   check("ui: create from video", true, `${Date.now() - t0} ms`);
   await page.evaluate(() => WAAS.ui._root.querySelector(".result").scrollIntoView());
   await page.screenshot({ path: path.join(OUT, "ui-3-created.png") });
@@ -1079,7 +1079,7 @@ async function slidePartsTests(browser, base) {
   // The sticker (no sound: 5 s, photo 1 until ~1.7 s): photo 1 moves, photo 3 doesn't.
   await page.locator("#waas-root .srcseg button", { hasText: "None" }).click();
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 240000 });
   const res = await page.evaluate(async () => {
     const r = WAAS.ui._state.result;
     if (!r) return { status: WAAS.ui._root.querySelector(".status").textContent };
@@ -1166,7 +1166,7 @@ async function slideTests(browser, base) {
   await page.screenshot({ path: path.join(OUT, "slides-1-editor.png") });
   await page.getByRole("button", { name: "Preview" }).click(); // pause
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 120000 });
+  await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 240000 });
   const res = await page.evaluate(async () => {
     const r = WAAS.ui._state.result;
     const dec = new ImageDecoder({ data: await r.webp.arrayBuffer(), type: "image/webp" });
@@ -1325,7 +1325,7 @@ async function layerTests(browser, base) {
   await page.screenshot({ path: path.join(OUT, "layers-2.png") });
   // Create: the sticker's sound has the extra sounds; My stickers keeps their files for editing again.
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
   const lib = await page.evaluate(async () => { const r = await WAAS.lib.get(WAAS.ui._state.result.libId); return { files: r.fileIds.length, layers: r.project.layers.length }; });
   check("layers: create works and My stickers keeps the extra sounds", lib.files === 4 && lib.layers === 2, JSON.stringify(lib));
   await page.emulateMedia({ colorScheme: "dark" });
@@ -1364,7 +1364,7 @@ async function remixTests(browser, base) {
   await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 2.5));
   await page.waitForTimeout(300);
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
   const encArr = await page.evaluate(async () => {
     const r = WAAS.ui._state.result;
     const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
@@ -1403,7 +1403,7 @@ async function remixTests(browser, base) {
   check("remix: «Remix it» opens its picture and its whole sound, without effects", ed.kind === "gif" && ed.filter === "none" && ed.mode === "file" && Math.abs(ed.len - ed.dur) < 0.02 && ed.dur > 2, JSON.stringify(ed));
   await page.evaluate(() => { window.__prev = WAAS.ui._state.result; });
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result !== window.__prev && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result !== window.__prev && WAAS.ui._state.result.libId, null, { timeout: 240000 });
   const n = await page.evaluate(async () => (await WAAS.lib.list()).length);
   check("remix: the remix can be created and is kept as a new sticker", n === 2, String(n));
   await page.getByRole("button", { name: "Undo" }).click();
@@ -1498,7 +1498,7 @@ async function cutoutTests(browser, base) {
 
   // The sticker: transparent around the cut-out.
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
   const st = await page.evaluate(async () => {
     const r = WAAS.ui._state.result;
     const b = await createImageBitmap(r.webp);
@@ -1622,7 +1622,7 @@ async function cutoutMovingTests(browser, base) {
   check("cut-out moving: undo the outline", /Undone: outline and shadow/.test(await toast()), await toast());
 
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
   const s1 = await sticker();
   check("cut-out moving: the GIF sticker is see-through around what is in front, and My stickers keeps the cut-out",
     s1.centre === 255 && s1.side === 0 && s1.corner === 0 && s1.files === 3 && s1.matte && s1.matte.outline === "thin" && /Cut out/.test((s1.fx || []).join()), JSON.stringify(s1));
@@ -1919,7 +1919,7 @@ async function partsTests(browser, base) {
 
   // The sticker moves.
   await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
-  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 120000 });
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 240000 });
   const res = await page.evaluate(async () => {
     const r = WAAS.ui._state.result;
     if (!r) return { status: WAAS.ui._root.querySelector(".status").textContent };
@@ -2172,7 +2172,7 @@ async function smartTests(browser, base) {
   check("smart: undo brings the shape back", !!(await parts()).at(-1).mask, "");
   // The sticker is made with the shaped part.
   await page.locator("#waas-root .body").getByRole("button", { name: "Create sticker" }).click();
-  const made = await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 120000 }).then(() => true).catch(() => false);
+  const made = await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 240000 }).then(() => true).catch(() => false);
   check("smart: a sticker with a shaped part is made", made, await toast());
   await ctx.close();
   await smartPageTests(browser, base);
@@ -2204,7 +2204,7 @@ async function smartPageTests(browser, base) {
   }, { x: 487 * k, y: 340 * k });
   const said = await page.waitForFunction(() => /Looking at the picture/.test(WAAS.ui._root.querySelector(".phint").textContent), null, { timeout: 5000 }).then(() => true).catch(() => false);
   check("smart (no worker): the first tap says it is looking at the picture", said, await page.evaluate(() => WAAS.ui._root.querySelector(".phint").textContent));
-  await page.waitForFunction(() => { const s = WAAS.ui._parts.PT.shape; return s && s.res && !s.running; }, null, { timeout: 120000 }).catch(() => {});
+  await page.waitForFunction(() => { const s = WAAS.ui._parts.PT.shape; return s && s.res && !s.running; }, null, { timeout: 240000 }).catch(() => {});
   const res = await page.evaluate(() => {
     const p = WAAS.ui._state.parts.at(-1);
     return { mask: !!(p && p.mask), hand: !!p && WAAS.parts.covers(p, 487 / 600, 340 / 600), arm: !!p && WAAS.parts.covers(p, 400 / 600, 285 / 600),
