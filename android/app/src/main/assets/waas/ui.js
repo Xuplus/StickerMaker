@@ -671,6 +671,8 @@
     const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
     // A GIF previews on a canvas from its decoded frames, so speed and direction show live.
     const gifCanvas = h("canvas", { class: "gifc", style: "display:none" });
+    // A cut-out video previews on a canvas: each frame drawn through its mask.
+    const matteCanvas = h("canvas", { class: "gifc", style: "display:none" });
     const vTrim = makeTrimmer("video", { rate: () => fxNow().speed, keepPitch: () => S.afx.keepPitch, onPlay: () => stopAll(), onStop: () => { if (PV.playing || PV.starting) stopPreview(); } });
     const cropGrid = h("div", { class: "grid" });
     const cropZoom = h("div", { class: "zoom" });
@@ -690,7 +692,7 @@
     const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
-    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, pZoom, partDone);
+    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, matteCanvas, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, pZoom, partDone);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
     const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
@@ -723,7 +725,14 @@
     const slideNote = h("div", { class: "muted", style: "margin-top:10px" });
     // Cut out tab (photos): remove the background on the phone, then a white outline and a shadow.
     const canCut = () => { const A = bridge(); return !!(A && typeof A.cutout === "function"); };
+    // GIFs and videos: every frame, in batches (an app that can do it).
+    const canCutMoving = () => { const A = bridge(); return !!(A && typeof A.cutoutMasks === "function"); };
     const CUT = { working: false, msg: "", progress: "", cache: new Map() };
+    const cutStop = h("button", { class: "link", style: "display:none;margin-top:6px" }, "Cancel");
+    // Video: a new trim may reach parts that were not cut out yet.
+    const cutRest = h("button", { class: "btn", style: "display:none;margin-top:10px" });
+    const trimCutNote = h("div", { class: "note", style: "display:none;margin-top:10px" });
+    const trimCutRest = h("button", { class: "btn", style: "margin-top:8px" });
     const cutBtn = h("button", { class: "big alt" }, "✂ Remove the background");
     const cutNote = h("div", { class: "muted", style: "margin-top:8px" });
     const outlineBtns = FX.OUTLINES.map((o) => ({ id: o.id, b: h("button", { textContent: o.label, onclick: () => setEdge({ outline: o.id }) }) }));
@@ -733,12 +742,12 @@
       h("div", { class: "chips", style: "margin-top:10px" }, shadowBtn));
     const origLink = h("button", { class: "link", style: "margin-top:6px" }, "↺ Back to the original photo");
     const panes = {
-      cut: h("div", { class: "pane" }, cutBtn, edgeBox, origLink, cutNote),
+      cut: h("div", { class: "pane" }, cutBtn, edgeBox, origLink, cutNote, cutStop, cutRest),
       parts: h("div", { class: "pane" }), // filled in «moving parts» below
       slides: h("div", { class: "pane" },
         h("label", { class: "f", style: "margin-top:0" }, "Transition"), h("div", { class: "chips" }, transBtns.map((x) => x.b)),
         h("label", { class: "f", style: "margin-top:12px" }, "Change photo"), h("div", { class: "seg" }, timingBtns.map((x) => x.b)), slideNote),
-      trim: h("div", { class: "pane" }, vTrim.el),
+      trim: h("div", { class: "pane" }, vTrim.el, trimCutNote),
       crop: h("div", { class: "pane" }, h("div", { class: "seg" }, fitBtn, fillBtn),
         h("div", { class: "chips", style: "margin-top:10px" }, mirrorBtn, flipBtn),
         h("div", { class: "muted", style: "margin-top:8px" }, "Pinch to zoom and drag the picture inside the square. Anything outside the picture stays transparent.")),
@@ -785,13 +794,15 @@
     // ---------------------------------------------------------------- effects: state and live preview
     const fxNow = () => FX.forKind(S.fx, S.visual ? S.visual.kind : "image");
     const isStill = (kind) => kind === "image" || kind === "slides";
-    // «Cut out» is for photos: to remove the background (in the app) or to outline a see-through picture.
-    const cutOk = () => !!(S.visual && S.visual.kind === "image" && (canCut() || S.visual.alpha || S.visual.edge));
+    // «Cut out»: a photo's background (in the app), or an outline for a see-through picture; a GIF's or a
+    // video's background, frame by frame.
+    const isMoving = (v) => !!(v && (v.kind === "gif" || v.kind === "video"));
+    const cutOk = () => !!(S.visual && ((S.visual.kind === "image" && (canCut() || S.visual.alpha || S.visual.edge)) || (isMoving(S.visual) && (canCutMoving() || S.visual.matte))));
     const tabsFor = (kind) => TABS.map(([id]) => id).filter((id) => (id !== "trim" || kind === "video") && (id !== "speed" || !isStill(kind)) && (id !== "slides" || kind === "slides") && (id !== "cut" || cutOk()) && (id !== "parts" || isStill(kind)));
     // Preview: «▶» plays the sticker as it will be: picture with its effects, looping, with the exact sound.
     // A GIF also plays on its own (silently) while the preview is off, at the chosen speed and direction.
     const PV = { raf: 0, playing: false, starting: false, tok: 0, t0: 0, L: 3, amb0: performance.now(), key: null, canPlay: false };
-    const picEl = () => (!S.visual ? picImg : S.visual.kind === "video" ? vTrim.media : S.visual.kind === "gif" && S.gif ? gifCanvas : picImg);
+    const picEl = () => (!S.visual ? picImg : S.visual.kind === "video" ? (S.visual.matte ? matteCanvas : vTrim.media) : S.visual.kind === "gif" && S.gif ? gifCanvas : picImg);
     function setFx(patch) {
       S.fx = FX.normalize({ ...S.fx, ...patch });
       const anim = FX.isAnimated(S.fx);
@@ -872,9 +883,10 @@
       let lo = 0, hi = g.frames.length - 1;
       while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (g.frames[mid].t <= src + 1e-6) lo = mid; else hi = mid - 1; }
       if (lo !== g.idx) {
-        const ctx = gifCanvas.getContext("2d");
+        const ctx = gifCanvas.getContext("2d"), mt = S.visual && S.visual.matte;
         ctx.clearRect(0, 0, gifCanvas.width, gifCanvas.height);
-        ctx.drawImage(g.frames[lo].bmp, 0, 0);
+        if (mt) WAAS.matte.compose(ctx, g.frames[lo].bmp, gifCanvas.width, gifCanvas.height, mt.M, WAAS.matte.at(mt.M, g.frames[lo].t), mt.outline, mt.shadow);
+        else ctx.drawImage(g.frames[lo].bmp, 0, 0);
         g.idx = lo;
         g.draws++;
       }
@@ -889,9 +901,38 @@
       if (m.paused) m.play().catch(() => {});
       if (!m.seeking && Math.abs(m.currentTime - want) > 0.25) m.currentTime = want;
     }
+    // The cut-out video's current frame (redrawn when the frame, the outline or the shadow changes).
+    let matteKey = "";
+    function drawMatteVideo() {
+      const v = S.visual, mt = v && v.matte, m = vTrim.media;
+      if (!mt || v.kind !== "video" || m.readyState < 2) return;
+      const key = [m.currentTime.toFixed(3), mt.outline, mt.shadow, mt.M.n, matteCanvas.width].join("|");
+      if (key === matteKey) return;
+      matteKey = key;
+      const ctx = matteCanvas.getContext("2d");
+      ctx.clearRect(0, 0, matteCanvas.width, matteCanvas.height);
+      try { WAAS.matte.compose(ctx, m, matteCanvas.width, matteCanvas.height, mt.M, WAAS.matte.at(mt.M, m.currentTime - vTrim.offset), mt.outline, mt.shadow); } catch (e) { matteKey = ""; }
+    }
+    // Shows the video plain or through its cut-out (same place, size and effects).
+    function showMatte() {
+      const v = S.visual, on = !!(v && v.kind === "video" && v.matte);
+      if (on) {
+        const i = v.info, k = Math.min(1, 720 / Math.max(i.width, i.height));
+        const W = Math.max(1, Math.round(i.width * k)), H = Math.max(1, Math.round(i.height * k));
+        if (matteCanvas.width !== W || matteCanvas.height !== H) { matteCanvas.width = W; matteCanvas.height = H; }
+      }
+      matteKey = "";
+      matteCanvas.style.display = on ? "" : "none";
+      vTrim.media.style.visibility = on ? "hidden" : "";
+      const off = on ? vTrim.media : matteCanvas;
+      off.style.transform = off.style.filter = off.style.opacity = "";
+      if (S.gif) S.gif.idx = -1;
+      applyCrop();
+    }
     function renderPreview() {
       if (!S.visual) return;
       if (S.visual.kind === "gif") drawGif();
+      if (S.visual.kind === "video" && S.visual.matte) drawMatteVideo();
       if (PV.playing && S.visual.kind === "video") syncVideo();
       const t = previewT();
       const st = FX.at(fxNow(), t == null ? 0 : t, PV.L, t == null ? null : envAt(t), t == null);
@@ -1067,7 +1108,8 @@
     }
     const tilesSoon = () => { if (S.tab === "filters") requestAnimationFrame(drawTiles); };
     picImg.addEventListener("load", () => { drawCap(); tilesSoon(); });
-    vTrim.media.addEventListener("seeked", () => { if (vTrim.media.paused) tilesSoon(); });
+    vTrim.media.addEventListener("seeked", () => { if (vTrim.media.paused) { if (S.visual && S.visual.matte) renderPreview(); tilesSoon(); } });
+    vTrim.media.addEventListener("loadeddata", () => { if (S.visual && S.visual.matte) renderPreview(); });
 
     // Crop = { z, cx, cy }: zoom relative to "fit", and the picture point (0..1) at the centre of the sticker.
     const srcDims = () => {
@@ -1415,10 +1457,11 @@
       CUT.msg = "";
       if (S.gif) { S.gif.frames.forEach((f) => f.bmp.close()); S.gif = null; }
       picImg.style.display = "none"; vTrim.media.style.display = "none"; gifCanvas.style.display = "none"; slideCanvas.style.display = "none";
+      matteCanvas.style.display = "none"; vTrim.media.style.visibility = "";
       picImg.style.visibility = "";
       S.fx = FX.normalize({});
       topInput.value = botInput.value = "";
-      for (const el of [picImg, vTrim.media, gifCanvas, slideCanvas, warpCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
+      for (const el of [picImg, vTrim.media, gifCanvas, slideCanvas, warpCanvas, matteCanvas]) { el.style.transform = el.style.filter = el.style.opacity = ""; }
       warpCanvas.style.display = "none";
       S.parts = [];
       Object.assign(PT, { sel: -1, mode: null, drag: null, rec: null, srcKey: "", planKey: "", plan: null, overKey: "" });
@@ -1437,7 +1480,7 @@
           if (isVideoFile(file)) {
             const info = await WAAS.probeVideo(file);
             if (!info.width) throw new Error("This video has no picture");
-            S.visual = { kind: "video", file, info };
+            S.visual = { kind: "video", file, info, matte: null };
             vTrim.load(file, { duration: info.duration, offset: info.offset });
             vTrim.media.style.display = "";
             let a = null;
@@ -1448,7 +1491,7 @@
             const info = await WAAS.probeImage(file);
             let kind = "image", anim = null;
             if (info.animated) { anim = await WAAS.probeAnimation(file); kind = "gif"; }
-            S.visual = { kind, file, info: anim || info, edge: null, alpha: kind === "image" ? await FX.hasAlpha(file) : false };
+            S.visual = { kind, file, info: anim || info, edge: null, matte: null, alpha: kind === "image" ? await FX.hasAlpha(file) : false };
             if (anim) {
               try {
                 const g = await WAAS.gifPreviewFrames(file);
@@ -1487,7 +1530,7 @@
     // S.visual.edge = { base, orig, outline, shadow }: base is the see-through picture (the cut-out, or the
     // picture itself when it already was see-through), orig the photo before the cut-out (or null).
     // S.visual.file is then base with the outline and shadow drawn in: everything else just uses that file.
-    const curEdge = () => (S.visual && S.visual.edge) || { outline: "none", shadow: false };
+    const curEdge = () => (S.visual && (S.visual.edge || S.visual.matte)) || { outline: "none", shadow: false };
     // The same settings give the same file (so undo, redo and «create» do not redo work).
     async function edgeFile(e) {
       if (e.outline === "none" && !e.shadow) return e.base;
@@ -1549,6 +1592,7 @@
     }
     async function setEdge(patch) {
       const v = S.visual;
+      if (v && v.matte) return setMatteEdge(patch);
       if (!v || v.kind !== "image" || G.busy) return;
       const e = { ...(v.edge || { base: v.file, orig: null, outline: "none", shadow: false, bw: v.info.width, bh: v.info.height }), ...patch };
       const plain = e.outline === "none" && !e.shadow && !e.orig;
@@ -1580,6 +1624,7 @@
     }
     async function cutOut() {
       const v = S.visual;
+      if (isMoving(v)) return cutOutMoving(false);
       if (!v || v.kind !== "image" || G.busy) return;
       noteNow();
       CUT.msg = ""; CUT.progress = ""; CUT.working = true;
@@ -1608,12 +1653,129 @@
       }
       if (ok) ptoast("Background removed. Undo brings the photo back.");
     }
+    // GIFs and videos: a mask for every frame (of a video, the trimmed part), made on the phone in small
+    // batches. The file itself stays as it is (a video keeps its sound and can be trimmed again); the
+    // masks go on top whenever a frame is drawn, in the square and in the sticker.
+    const fmtLeft = (sec) => (sec >= 90 ? Math.round(sec / 60) + " min" : Math.max(5, Math.round(sec / 5) * 5) + " s");
+    const movingName = (v) => (v.kind === "gif" ? "GIF" : "video");
+    // What a video's trim still needs: [[from, to], …] in video time.
+    const matteGaps = (v) => (v && v.kind === "video" && v.matte && vTrim.loaded ? WAAS.matte.gaps(v.matte.M, vTrim.start, vTrim.start + vTrim.len) : []);
+    const gapSum = (g) => g.reduce((s, [p, q]) => s + q - p, 0);
+    // About how many frames a cut-out takes (a GIF: all of them; a video: its trimmed part).
+    const cutFrames = (v) => (v.kind === "gif" ? v.info.frames || 0 : WAAS.matte.timesFor(vTrim.start, vTrim.start + vTrim.len, WAAS.matte.fpsFor(vTrim.len)).length);
+    // Frames the subject: what was kept (in any frame) fills the square, with room for the outline.
+    function subjectCrop(M) {
+      const d = srcDims(), b = M.box;
+      if (!d || !b) return FIT();
+      const size = Math.max(b.w * d.w, b.h * d.h) * Math.min(1 / d.w, 1 / d.h);
+      return { z: clamp(0.86 / Math.max(0.01, size), 0.2, 12), cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
+    }
+    // rest: only the parts of a new trim that have no masks yet.
+    async function cutOutMoving(rest) {
+      const v = S.visual, old = v && v.matte;
+      if (!isMoving(v) || G.busy || !canCutMoving() || (rest && !(old && v.kind === "video"))) return;
+      noteNow();
+      CUT.msg = ""; CUT.progress = "Getting the frames ready…"; CUT.working = true;
+      let ok = false, stopped = false;
+      const t0 = performance.now();
+      try {
+        await run("picture", async (signal) => {
+          try {
+            let times = null;
+            if (v.kind === "video") {
+              const a = vTrim.start, b = vTrim.start + vTrim.len;
+              times = rest ? matteGaps(v).flatMap(([p, q]) => WAAS.matte.timesFor(p, q, Math.round(1 / (old.M.step || 0.1))))
+                : WAAS.matte.timesFor(a, b, WAAS.matte.fpsFor(vTrim.len));
+            }
+            let M = await WAAS.matte.build({ file: v.file, kind: v.kind, times, signal,
+              // The first time the app may download its background remover: it says so meanwhile.
+              call: (json) => netCall("cutoutMasks", json, 300000, (t) => { CUT.progress = t; refresh(); }),
+              onProgress: (done, total) => {
+                const left = ((performance.now() - t0) / 1000 / done) * (total - done);
+                CUT.progress = `Frame ${done} of ${total}` + (done < total && done >= 4 && left > 4 ? ` · about ${fmtLeft(left)} left` : "") + "…";
+                refresh();
+              } });
+            if (!rest && !M.box) throw new Error(`Nothing in front was found in this ${movingName(v)}: it works best with a person, a pet or a thing that stands out`);
+            if (rest) M = WAAS.matte.merge(old.M, M);
+            if (S.visual !== v) return;
+            const file = await WAAS.matte.toFile(M, v.file.name.replace(/\.[^.]+$/, "") + " (cut out).matte");
+            v.matte = { file, M, outline: old ? old.outline : FX.EDGE_DEFAULT.outline, shadow: old ? old.shadow : FX.EDGE_DEFAULT.shadow };
+            if (!rest) S.crop = subjectCrop(M);
+            showMatte();
+            ok = true;
+            log("info", "ui:cutout-moving", { kind: v.kind, frames: M.n, rest: !!rest, share: +M.share.toFixed(3), ms: Math.round(performance.now() - t0) });
+          } catch (x) {
+            if (signal.aborted || (x && x.name === "AbortError")) { stopped = true; return; }
+            CUT.msg = "Could not remove the background: " + friendly(x);
+            log("warn", "ui:cutout-moving", x);
+          }
+        });
+      } finally {
+        CUT.working = false; CUT.progress = "";
+        refresh();
+      }
+      if (ok) ptoast(rest ? "The rest of the trim is cut out too." : "Background removed. Undo brings the original back.");
+      else if (stopped) ptoast("Stopped: nothing was changed.");
+    }
+    cutStop.addEventListener("click", () => { if (CUT.working && G.abort) G.abort.abort(); });
+    cutRest.addEventListener("click", () => cutOutMoving(true));
+    trimCutRest.addEventListener("click", () => cutOutMoving(true));
+    // Outline and shadow of a cut-out GIF or video: instant (drawn with each frame).
+    function setMatteEdge(patch) {
+      const v = S.visual;
+      if (!v || !v.matte || G.busy) return;
+      v.matte = { ...v.matte, ...patch };
+      showMatte();
+      log("info", "ui:edge", { outline: v.matte.outline, shadow: v.matte.shadow, kind: v.kind });
+      refresh();
+    }
     cutBtn.addEventListener("click", cutOut);
     origLink.addEventListener("click", async () => {
       const v = S.visual;
+      if (v && v.matte && !G.busy) {
+        CUT.msg = "";
+        v.matte = null;
+        S.crop = store.get("waas-framing", "ajustar") === "recortar" ? FILL() : FIT();
+        showMatte();
+        refresh();
+        return;
+      }
       if (!v || !v.edge || !v.edge.orig || G.busy) return;
       CUT.msg = "";
       await run("picture", () => swapStill(v.edge.orig, null, store.get("waas-framing", "ajustar") === "recortar" ? "fill" : "fit"));
+    });
+    // Cut out tab for a GIF or a video (and the Trim tab's word on parts not cut out yet).
+    refreshers.add(() => {
+      const v = S.visual;
+      const gaps = matteGaps(v), gapS = gapSum(gaps), short = gapS > 0.05 && !CUT.working;
+      trimCutNote.style.display = short ? "" : "none";
+      cutRest.style.display = short ? "" : "none";
+      if (short) {
+        const txt = `✂ Cut out the rest (${fmtT(gapS)})`;
+        trimCutNote.replaceChildren(`${fmtT(gapS)} of this trim is not cut out yet: it would borrow the outline of a nearby moment.`, h("br"), trimCutRest);
+        trimCutRest.textContent = cutRest.textContent = txt;
+        trimCutRest.disabled = cutRest.disabled = G.busy;
+      }
+      if (!isMoving(v)) { cutStop.style.display = "none"; return; }
+      const mt = v.matte, busy = G.busy, what = movingName(v);
+      cutBtn.style.display = !mt && canCutMoving() ? "" : "none";
+      cutBtn.disabled = busy;
+      cutBtn.textContent = CUT.working ? "Removing the background…" : "✂ Remove the background";
+      cutStop.style.display = CUT.working ? "" : "none";
+      edgeBox.style.display = mt ? "" : "none";
+      origLink.style.display = mt ? "" : "none";
+      origLink.textContent = `↺ Back to the original ${what}`;
+      origLink.disabled = busy;
+      const ce = curEdge();
+      for (const x of outlineBtns) { x.b.classList.toggle("on", ce.outline === x.id); x.b.disabled = busy; }
+      shadowBtn.classList.toggle("on", !!ce.shadow);
+      shadowBtn.disabled = busy;
+      const n = cutFrames(v);
+      cutNote.textContent = CUT.working ? CUT.progress || "Getting the frames ready…"
+        : CUT.msg || (!mt ? `Keeps the person, pet or thing in front in every frame and makes the rest see-through. It runs on your phone: nothing is uploaded.` +
+            (v.kind === "video" ? ` Trim first: only the trimmed part is done (${n} frames).` : ` ${n} frames.`) + (n > 60 ? " This can take a minute." : "")
+          : "Outline and shadow follow the shape in every frame. Pinch the square to frame it.");
+      cutNote.classList.toggle("err", !!CUT.msg && !CUT.working);
     });
     refreshers.add(() => {
       const v = S.visual;
@@ -1624,6 +1786,7 @@
       cutBtn.textContent = CUT.working ? "Removing the background…" : "✂ Remove the background";
       edgeBox.style.display = clear ? "" : "none";
       origLink.style.display = isCut ? "" : "none";
+      origLink.textContent = "↺ Back to the original photo";
       origLink.disabled = busy;
       const ce = curEdge();
       for (const x of outlineBtns) { x.b.classList.toggle("on", ce.outline === x.id); x.b.disabled = busy; }
@@ -3206,6 +3369,7 @@
       else if (v.kind === "gif") visual = { kind: "gif", file: v.file, start: 0, dur: v.info.duration };
       else if (v.kind === "slides") visual = { kind: "slides", file: v.slides[0].file, slides: slideList(), trans: S.slideOpts.trans, timing: S.slideOpts.timing, start: 0, dur: 0 };
       else visual = { kind: "image", file: v.file, start: 0, dur: 0 };
+      if (isMoving(v) && v.matte) visual.matte = { M: v.matte.M, outline: v.matte.outline, shadow: v.matte.shadow };
       visual.disp = FX.displayLen(visual.dur, effects);
       // No sound: a plain sticker. A still photo stays a still sticker; a moving one loops for the chosen length.
       const silent = () => {
@@ -3264,7 +3428,8 @@
         ...aKey, p.fit,
         +S.crop.z.toFixed(3), +S.crop.cx.toFixed(3), +S.crop.cy.toFixed(3), p.effects,
         p.visual.kind === "slides" ? [p.visual.slides.map((x) => [fileId(x.file), +x.crop.z.toFixed(3), +x.crop.cx.toFixed(3), +x.crop.cy.toFixed(3), PARTS.active(x.parts) ? x.parts : null]), p.visual.trans, p.visual.cuts] : null, layKey(p.audio),
-        p.visual.kind === "image" && PARTS.active(S.parts) ? S.parts : null]);
+        p.visual.kind === "image" && PARTS.active(S.parts) ? S.parts : null,
+        S.visual.matte ? [fid(S.visual.matte.file), S.visual.matte.outline, !!S.visual.matte.shadow] : null]);
     }
     function stickerLength(p) {
       if (isStill(p.visual.kind) || p.fit !== "independiente") return p.audio.dur;
@@ -3893,7 +4058,8 @@
         v: 1,
         visual: !v ? null : v.kind === "slides"
           ? { kind: "slides", sel: v.sel, slides: slideList().map((x) => ({ file: fid(x.file), crop: { z: r3(x.crop.z), cx: r3(x.crop.cx), cy: r3(x.crop.cy) }, parts: x.parts.length ? JSON.parse(JSON.stringify(x.parts)) : null })) }
-          : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow, box: v.edge.box || null, bw: v.edge.bw || 0, bh: v.edge.bh || 0 } : null },
+          : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow, box: v.edge.box || null, bw: v.edge.bw || 0, bh: v.edge.bh || 0 } : null,
+            ...(v.matte ? { matte: { file: fid(v.matte.file), outline: v.matte.outline, shadow: !!v.matte.shadow } } : {}) },
         parts: v && v.kind === "image" && S.parts.length ? JSON.parse(JSON.stringify(S.parts)) : null,
         slides: v && v.kind === "slides" ? { ...S.slideOpts } : null,
         crop: v ? { z: r3(S.crop.z), cx: r3(S.crop.cx), cy: r3(S.crop.cy) } : null,
@@ -3940,6 +4106,16 @@
             S.visual.edge = base ? { base, orig: (se.orig && FILES.get(se.orig)) || null, outline: se.outline, shadow: !!se.shadow, box: se.box || null, bw: se.bw || 0, bh: se.bh || 0 } : null;
             if (S.visual.edge) S.visual.alpha = true;
           }
+          // A cut-out GIF or video: its masks come back from their file.
+          if (isMoving(S.visual)) {
+            const sm = sv.matte, mf = sm && FILES.get(sm.file);
+            let mt = null;
+            if (mf) {
+              try { mt = { file: mf, M: await WAAS.matte.fromFile(mf), outline: sm.outline, shadow: !!sm.shadow }; } catch (e) { log("warn", "ui:matte-restore", e); }
+            }
+            S.visual.matte = mt;
+            showMatte();
+          }
         }
         if (S.visual) {
           if (snap.vtrim && vTrim.loaded) vTrim.setRange(snap.vtrim[0], snap.vtrim[1]);
@@ -3978,9 +4154,9 @@
       try {
         const snap = snapshot();
         const files = {};
-        const edge = snap.visual && snap.visual.edge;
+        const edge = snap.visual && snap.visual.edge, matte = snap.visual && snap.visual.matte;
         const refs = [snap.audio, ...(snap.visual && snap.visual.slides ? snap.visual.slides : [snap.visual]), ...snap.layers,
-          ...(edge ? [{ file: edge.base }, { file: edge.orig }] : [])];
+          ...(edge ? [{ file: edge.base }, { file: edge.orig }] : []), ...(matte ? [matte] : [])];
         for (const ref of refs) if (ref && FILES.get(ref.file)) files[ref.file] = FILES.get(ref.file);
         const vis = snap.visual && (snap.visual.file || snap.visual.slides[0].file);
         const replace = S.lib.last && !S.lib.lastSent && S.lib.lastVisual === vis ? S.lib.last : null;
@@ -3999,6 +4175,9 @@
     const GROUPS = [["visual", "picture"], ["slides", "slideshow"], ["crop", "framing"], ["vtrim", "video trim"], ["parts", "moving parts"], ["fx", "effects"], ["audioMode", "sound source"], ["silentLen", "length"],
       ["audio", "sound"], ["afx", "sound effects"], ["fit", "length"], ["layers", "extra sounds"], ["bgVol", "background volume"]];
     const whatChanged = (a, b) => {
+      const ma = a.visual && a.visual.matte, mb = b.visual && b.visual.matte;
+      if (a.visual && b.visual && a.visual.file === b.visual.file && JSON.stringify(ma) !== JSON.stringify(mb))
+        return ma && mb && ma.file === mb.file ? "outline and shadow" : "cut-out";
       const ea = a.visual && a.visual.edge, eb = b.visual && b.visual.edge;
       if (a.visual && b.visual && JSON.stringify(ea) !== JSON.stringify(eb) && ((ea && eb && ea.base === eb.base) || (ea && ea.orig === b.visual.file) || (eb && eb.orig === a.visual.file)))
         return ea && eb && ea.base === eb.base ? "outline and shadow" : "cut-out";
@@ -4072,7 +4251,7 @@
         const avail = tabsFor(v.kind);
         if (!avail.includes(S.tab)) S.tab = avail[0];
         const has = { crop: fx.mirror || fx.flipV, filters: fx.filter !== "none", animate: fx.motion !== "none" || fx.fadeIn || fx.fadeOut || fx.fadeBW, text: FX.hasText(fx), speed: FX.hasTime(fx),
-          cut: !!(v.edge && (v.edge.orig || v.edge.outline !== "none" || v.edge.shadow)), parts: PARTS.active(allParts()) };
+          cut: !!(v.matte || (v.edge && (v.edge.orig || v.edge.outline !== "none" || v.edge.shadow))), parts: PARTS.active(allParts()) };
         for (const [id, b] of Object.entries(tabBtns)) {
           b.style.display = avail.includes(id) ? "" : "none";
           b.classList.toggle("on", S.tab === id);
@@ -4095,9 +4274,10 @@
           fx.dir !== "normal" && v.kind === "video" ? "Reverse and boomerang show in the created sticker (the video preview plays forwards)." : "",
         ].filter(Boolean).join(" ");
         const names = [...PARTS.summary(allParts()), ...FX.summary(fx, v.kind)];
-        const edgeNames = v.edge ? [v.edge.orig ? "Cut out" : "", v.edge.outline !== "none" ? "Outline" : "", v.edge.shadow ? "Shadow" : ""].filter(Boolean) : [];
+        const ev = v.edge || v.matte;
+        const edgeNames = ev ? [v.matte || v.edge.orig ? "Cut out" : "", ev.outline !== "none" ? "Outline" : "", ev.shadow ? "Shadow" : ""].filter(Boolean) : [];
         fxSummary.textContent = names.length || edgeNames.length ? [...edgeNames, ...names].join(" · ")
-          : `No effects yet: try ${v.kind === "image" ? (cutOk() ? "Cut out, Parts, " : "Parts, ") : ""}Filters, Animate or Text below.`;
+          : `No effects yet: try ${v.kind === "image" ? (cutOk() ? "Cut out, Parts, " : "Parts, ") : cutOk() ? "Cut out, " : ""}Filters, Animate or Text below.`;
         fxReset.style.display = names.length ? "" : "none";
         const p0 = params();
         PV.L = p0.missing ? pictureLen() || 3 : stickerLength(p0);
@@ -4276,6 +4456,7 @@
       get visible() { return visible; },
       _state: S,
       _root: root,
+      _picEl: () => picEl(),
       _vTrim: vTrim,
       _snapshot: () => snapshot(),
       _history: H,

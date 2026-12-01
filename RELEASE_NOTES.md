@@ -1,5 +1,3 @@
-- **Sound is now optional.** Choose *None* under Sound (or just don't add one) and the sticker is a regular silent sticker: a photo with moving parts or an *Animate* effect, a slideshow, a GIF or a muted video clip. *How long it lasts* sets the length (Auto picks one for you). A photo without movement is sent as a still sticker.
-- **Moving parts go up to 500%.** *Amount* now reaches five times further than before, for big, cartoony moves. The arrow keeps growing with it.
-- **Moving parts in slideshows.** Each photo of a slideshow can have its own moving parts: pick a photo in the strip, then the *Parts* tab. Photos with parts show 〰 in the strip.
-- **Pinch to zoom while placing parts.** In the *Parts* tab, pinch the picture (away from the part) to zoom in for precision, and drag to look around. It only changes the view, never the sticker's framing. *🔍 Zoom out* on the square goes back. Pinching *on* a part still resizes it.
-- **Fixed:** the preview could turn white while playing a picture with moving parts (the sticker itself was fine).
+- **Remove the background from GIFs and videos.** Open the *Cut out* tab on a GIF or a video and tap *✂ Remove the background*: the person, pet or thing in front is kept in every frame and the rest becomes see-through. It runs on your phone (nothing is uploaded) and shows how far along it is, with *Cancel*.
+- **A video keeps its own sound** and its trim. For a video, only the trimmed part is cut out, so trim first. If you later make the trim longer, the *Trim* tab tells you and *✂ Cut out the rest* does just the new part.
+- **White outline and shadow** work on GIFs and videos too, and change instantly. Undo, *Back to the original*, and My stickers all keep the cut-out.

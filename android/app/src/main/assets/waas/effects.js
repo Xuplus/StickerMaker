@@ -403,6 +403,6 @@
     FILTERS, MOTIONS, SPEEDS, DIRS, DEFAULTS, MAX_TEXT,
     normalize, forKind, hasText, isAnimated, hasTime, isActive, needsEnvelope,
     displayLen, srcTime, at, stateKey, cssTransform, draw, drawCaption, loadFont, ready, summary,
-    OUTLINES, EDGE_DEFAULT, hasAlpha, trimToSubject, renderEdge, edgeRect,
+    OUTLINES, EDGE_DEFAULT, hasAlpha, trimToSubject, renderEdge, edgeRect, distance: edt,
   };
 })();

@@ -47,6 +47,25 @@
           later(() => WAAS.net._done(id, true, JSON.stringify({ url, width: w, height: h })));
         })();
       },
+      // GIFs and videos: masks for a batch of frames (an ellipse in the middle, like cutout above).
+      // window.__maskDelay: ms per batch (to test «Cancel»).
+      cutoutMasks(id, json) {
+        const list = JSON.parse(json);
+        __bridgeCalls.push(["cutoutMasks", list.length]);
+        (async () => {
+          if (window.__cutFail) return WAAS.net._done(id, false, window.__cutFail);
+          const b = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + list[0])).blob());
+          const w = b.width, h = b.height, one = new Uint8Array(w * h);
+          if (!window.__cutEmpty) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const dx = (x - w * 0.5) / (w * 0.25), dy = (y - h * 0.55) / (h * 0.3);
+            one[y * w + x] = dx * dx + dy * dy <= 1 ? 255 : 0;
+          }
+          const all = new Uint8Array(list.length * w * h);
+          for (let i = 0; i < list.length; i++) all.set(one, i * w * h);
+          const url = URL.createObjectURL(new Blob([all]));
+          setTimeout(() => WAAS.net._done(id, true, JSON.stringify({ url, w, h, n: list.length })), window.__maskDelay || 30);
+        })();
+      },
       // Smart select's model: window.__smartReady (downloaded?), window.__smartFail (the download fails with
       // that message). The files themselves are served by the test server.
       smartModel(id, action) {
@@ -81,6 +100,7 @@
 <script src="/android/app/src/main/assets/waas/theme.js"></script>
 <script src="/android/app/src/main/assets/waas/logger.js"></script>
 <script src="/android/app/src/main/assets/waas/effects.js"></script>
+<script src="/android/app/src/main/assets/waas/matte.js"></script>
 <script src="/android/app/src/main/assets/waas/parts.js"></script>
 <script src="/android/app/src/main/assets/waas/smart.js"></script>
 <script src="/android/app/src/main/assets/waas/audiofx.js"></script>

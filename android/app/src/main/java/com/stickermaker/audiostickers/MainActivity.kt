@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
         // Behind the status bar: WhatsApp Web's background in each theme.
         const val BAR_LIGHT = 0xFFFFFFFF.toInt()
         const val BAR_DARK = 0xFF111B21.toInt()
-        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
+        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
         // Smart select for moving parts: EdgeTAM (Apache-2.0) as ONNX, fp16, from a pinned revision of
         // onnx-community/EdgeTAM-ONNX on Hugging Face. Downloaded once on request, checked byte for byte.
         const val SMART_URL = "https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/9c77c7bff7fd0f3079585fa17af7f730ddc531ed/onnx/"
@@ -120,6 +120,10 @@ class MainActivity : ComponentActivity() {
     private val smartNet = Executors.newSingleThreadExecutor()
     private val segmenter: SubjectSegmenter by lazy {
         SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundBitmap().build())
+    }
+    // For GIFs and videos: only how sure it is that each pixel is in front (one byte per pixel per frame).
+    private val maskSegmenter: SubjectSegmenter by lazy {
+        SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build())
     }
     private val pendingShared = mutableListOf<JSONObject>()
     private var docStartInjected = false
@@ -815,10 +819,64 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Masks for a few frames of a GIF or video (the page sends them as base64 JPEGs of the same size, in a JSON
+     * array). The answer is {url, w, h, n}: a file of n masks of w×h bytes (0 = background, 255 = in front),
+     * served on WhatsApp's origin. A frame where nothing stands out gets an empty mask.
+     */
+    private fun cutoutMasks(id: String, json: String) {
+        cutter.execute {
+            try {
+                val arr = org.json.JSONArray(json)
+                ensureSegmenter(id, maskSegmenter)
+                val dir = File(cacheDir, "cutouts").apply { mkdirs() }
+                dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600_000 }?.forEach { it.delete() }
+                val f = File(dir, UUID.randomUUID().toString() + ".mask")
+                var w = 0
+                var h = 0
+                f.outputStream().buffered().use { out ->
+                    for (i in 0 until arr.length()) {
+                        val bytes = Base64.decode(arr.getString(i), Base64.DEFAULT)
+                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception("Could not read frame ${i + 1}")
+                        if (i == 0) { w = bmp.width; h = bmp.height }
+                        if (bmp.width != w || bmp.height != h) throw Exception("Frames of different sizes")
+                        val res = try {
+                            Tasks.await(maskSegmenter.process(InputImage.fromBitmap(bmp, 0)), 60, TimeUnit.SECONDS)
+                        } catch (e: java.util.concurrent.ExecutionException) {
+                            throw (e.cause as? Exception) ?: e
+                        }
+                        bmp.recycle()
+                        val m = res.foregroundConfidenceMask
+                        val row = ByteArray(w * h)
+                        if (m != null) {
+                            m.rewind()
+                            val n = minOf(m.remaining(), w * h)
+                            for (k in 0 until n) row[k] = (m.get() * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
+                        }
+                        out.write(row)
+                    }
+                }
+                val key = UUID.randomUUID().toString()
+                sharedUris[key] = Uri.fromFile(f)
+                sharedTypes[key] = "application/octet-stream"
+                netReply(id, true, JSONObject().put("url", SHARED_PREFIX + key).put("w", w).put("h", h).put("n", arr.length()).toString())
+            } catch (e: Exception) {
+                Log.w("AudioStickers", "cutoutMasks", e)
+                val msg = when {
+                    e is MlKitException && e.errorCode == MlKitException.UNAVAILABLE ->
+                        "The background remover is still being downloaded by Google Play services. Try again in a minute."
+                    e is java.util.concurrent.TimeoutException -> "It took too long. Try again."
+                    else -> e.message ?: e.toString()
+                }
+                netReply(id, false, msg)
+            }
+        }
+    }
+
     /** The first time, Google Play services downloads the model (a few MB): wait for it, telling the panel. */
-    private fun ensureSegmenter(id: String) {
+    private fun ensureSegmenter(id: String, client: SubjectSegmenter = segmenter) {
         val mi = ModuleInstall.getClient(this)
-        if (Tasks.await(mi.areModulesAvailable(segmenter), 30, TimeUnit.SECONDS).areModulesAvailable()) return
+        if (Tasks.await(mi.areModulesAvailable(client), 30, TimeUnit.SECONDS).areModulesAvailable()) return
         netProgress(id, "Getting the background remover ready (first time only)…")
         val done = java.util.concurrent.CountDownLatch(1)
         var failed: String? = null
@@ -831,7 +889,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         try {
-            val r = Tasks.await(mi.installModules(ModuleInstallRequest.newBuilder().addApi(segmenter).setListener(listener).build()), 60, TimeUnit.SECONDS)
+            val r = Tasks.await(mi.installModules(ModuleInstallRequest.newBuilder().addApi(client).setListener(listener).build()), 60, TimeUnit.SECONDS)
             if (r.areModulesAlreadyInstalled()) return
             if (!done.await(3, TimeUnit.MINUTES)) throw java.util.concurrent.TimeoutException()
             failed?.let { throw Exception(it) }
@@ -854,6 +912,10 @@ class MainActivity : ComponentActivity() {
         /** Async background removal of a picture (base64 JPEG/PNG); answers with {url, width, height}. */
         @JavascriptInterface
         fun cutout(id: String, base64: String) = this@MainActivity.cutout(id, base64)
+
+        /** Masks for frames of a GIF or video; the answer arrives through WAAS.net._done(id, ok, text). */
+        @JavascriptInterface
+        fun cutoutMasks(id: String, json: String) = this@MainActivity.cutoutMasks(id, json)
 
         /** Smart select model: action "status", "get" (download, with progress) or "remove". */
         @JavascriptInterface

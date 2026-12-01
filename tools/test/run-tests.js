@@ -1553,6 +1553,169 @@ async function cutoutTests(browser, base) {
   await ctx.close();
 }
 
+// Cut-out of a GIF or a video: a mask per frame from the app, applied in the preview and the sticker.
+async function cutoutMovingTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => { errors.push(e.message); console.log("pageerror:", e.message); });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.matte);
+  const settled = () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
+  const toast = () => page.evaluate(() => WAAS.ui._root.querySelector(".toast").textContent);
+  const pane = () => page.locator("#waas-root .pane:visible").first();
+  const idle = () => page.waitForFunction(() => !WAAS.ui._root.querySelector(".big").disabled && !WAAS.ui._history.restoring, null, { timeout: 60000 });
+  const maskCalls = () => page.evaluate(() => __bridgeCalls.filter((c) => c[0] === "cutoutMasks").reduce((a, c) => a + c[1], 0));
+  // The square's picture: alpha at a few spots (fractions of the drawn picture), and what is shown.
+  const shown = () => page.evaluate(() => {
+    const el = WAAS.ui._picEl(), v = WAAS.ui._state.visual;
+    const out = { tag: el.tagName, vis: getComputedStyle(WAAS.ui._vTrim.media).visibility, matte: v.matte && { outline: v.matte.outline, shadow: v.matte.shadow, n: v.matte.M.n, file: v.matte.file.name }, crop: WAAS.ui._state.crop };
+    if (el.tagName === "CANVAS") {
+      const x = el.getContext("2d"), a = (fx, fy) => x.getImageData(Math.round(fx * (el.width - 1)), Math.round(fy * (el.height - 1)), 1, 1).data[3];
+      Object.assign(out, { centre: a(0.5, 0.55), corner: a(0.02, 0.02), side: a(0.95, 0.55) });
+    }
+    return out;
+  });
+  const sticker = () => page.evaluate(async () => {
+    const r = WAAS.ui._state.result;
+    const b = await createImageBitmap(r.webp);
+    const c = new OffscreenCanvas(b.width, b.height), x = c.getContext("2d"); x.drawImage(b, 0, 0);
+    const a = (fx, fy) => x.getImageData(Math.round(fx * (b.width - 1)), Math.round(fy * (b.height - 1)), 1, 1).data[3];
+    const rec = await WAAS.lib.get(r.libId);
+    return { centre: a(0.5, 0.5), side: a(0.95, 0.5), corner: a(0.03, 0.03), ogg: r.ogg ? r.ogg.size : 0, dur: r.info.duracion, fx: r.info.efectos, files: rec.fileIds.length, matte: rec.project.visual.matte };
+  });
+
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "anim.gif"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "gif", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 2));
+  await settled();
+  const tab = page.locator("#waas-root .tabs").getByRole("button", { name: "Cut out" });
+  await tab.click();
+  const pane0 = await pane().innerText();
+  check("cut-out moving: a GIF has a «Cut out» tab that says how many frames", /Remove the background/.test(pane0) && /every frame/.test(pane0) && /20 frames/.test(pane0) && !/White outline/.test(pane0), pane0);
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.matte, null, { timeout: 60000 });
+  await idle(); await settled();
+  const g1 = await shown(), t1 = await toast(), n1 = await maskCalls();
+  check("cut-out moving: every GIF frame goes to the app, in batches, and the square shows it cut out and framed",
+    n1 === 20 && g1.matte.n === 20 && g1.matte.outline === "thin" && g1.matte.shadow && g1.crop.z > 1.3 && Math.abs(g1.crop.cy - 0.55) < 0.03 && g1.centre === 255 && g1.corner === 0 && g1.side === 0 && /Background removed/.test(t1),
+    JSON.stringify({ g1, t1, n1 }));
+  const pane1 = await pane().innerText();
+  check("cut-out moving: then outline, shadow and «Back to the original GIF»", /White outline/.test(pane1) && /Back to the original GIF/.test(pane1) && !/Remove the background/.test(pane1), pane1);
+  const dot = await tab.evaluate((b) => b.classList.contains("has"));
+  const sum = await page.evaluate(() => WAAS.ui._root.querySelector(".fxbar .grow").textContent);
+  check("cut-out moving: the tab gets its dot and the summary says «Cut out»", dot && /^Cut out · Outline · Shadow/.test(sum), sum);
+  await page.screenshot({ path: path.join(OUT, "cutmoving-1-gif.png") });
+
+  await pane().getByRole("button", { name: "Thick" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.matte.outline === "thick", null, { timeout: 10000 });
+  await settled();
+  check("cut-out moving: outline changes at once, without asking the app again", (await maskCalls()) === n1, "");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual?.matte?.outline === "thin" && !WAAS.ui._history.restoring, null, { timeout: 30000 });
+  check("cut-out moving: undo the outline", /Undone: outline and shadow/.test(await toast()), await toast());
+
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 120000 });
+  const s1 = await sticker();
+  check("cut-out moving: the GIF sticker is see-through around what is in front, and My stickers keeps the cut-out",
+    s1.centre === 255 && s1.side === 0 && s1.corner === 0 && s1.files === 3 && s1.matte && s1.matte.outline === "thin" && /Cut out/.test((s1.fx || []).join()), JSON.stringify(s1));
+
+  await page.getByRole("button", { name: /Back to the original GIF/ }).click();
+  await page.waitForFunction(() => !WAAS.ui._state.visual.matte, null, { timeout: 10000 });
+  await settled();
+  const g2 = await shown();
+  check("cut-out moving: «Back to the original GIF» shows it whole again", g2.corner === 255 && g2.side === 255 && g2.crop.z === 1 && /Remove the background/.test(await pane().innerText()), JSON.stringify(g2));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual?.matte && !WAAS.ui._history.restoring, null, { timeout: 30000 });
+  await page.waitForTimeout(200);
+  const g3 = await shown();
+  check("cut-out moving: undo brings the cut-out back from its file", /Undone: cut-out/.test(await toast()) && g3.matte.n === 20 && g3.corner === 0 && g3.centre === 255, JSON.stringify({ g3, t: await toast() }));
+
+  // The saved file (undo, My stickers) reads back the same masks.
+  const rt = await page.evaluate(async () => {
+    const mt = WAAS.ui._state.visual.matte, f = mt.file;
+    const M = await WAAS.matte.fromFile(new File([await f.arrayBuffer()], "copy.matte"));
+    let same = M.n === mt.M.n && M.w === mt.M.w && M.data.length === mt.M.data.length;
+    for (let i = 0; same && i < M.data.length; i += 97) same = M.data[i] === mt.M.data[i];
+    return { same, kb: Math.round(f.size / 1024), raw: Math.round(mt.M.data.length / 1024), floor: M.floor };
+  });
+  check("cut-out moving: the masks are saved compressed and read back the same", rt.same && rt.floor && rt.kb < rt.raw / 5, JSON.stringify(rt));
+
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "clip.mp4"));
+  await page.waitForFunction(() => WAAS.ui._state.visual?.kind === "video" && WAAS.ui._vTrim.loaded, null, { timeout: 30000 });
+
+  // A video: only the trimmed part, and it keeps its own sound.
+  await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 3));
+  await page.getByRole("button", { name: "Video", exact: true }).click();
+  await page.waitForFunction(() => WAAS.ui._state.audioMode === "own", null, { timeout: 10000 });
+  await settled();
+  await tab.click();
+  const pane3 = await pane().innerText();
+  check("cut-out moving: a video offers it for its trimmed part", /Trim first/.test(pane3) && /30 frames/.test(pane3), pane3);
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.matte, null, { timeout: 60000 });
+  await idle(); await settled();
+  await page.waitForTimeout(300);
+  const v1 = await shown();
+  check("cut-out moving: the video previews cut out on a canvas, its own sound stays",
+    v1.tag === "CANVAS" && v1.vis === "hidden" && v1.matte.n === 30 && v1.centre === 255 && v1.side === 0 && (await page.evaluate(() => WAAS.ui._state.audioMode)) === "own", JSON.stringify(v1));
+  await page.screenshot({ path: path.join(OUT, "cutmoving-2-video.png") });
+
+  // A longer trim: the new part is not cut out yet; one tap does just that part.
+  await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 4));
+  await settled();
+  await page.locator("#waas-root .tabs").getByRole("button", { name: "Trim" }).click();
+  const trimNote = await pane().innerText();
+  check("cut-out moving: the Trim tab says when part of the trim is not cut out", /not cut out yet/.test(trimNote) && /Cut out the rest \((0\.9\d|1\.00) s\)/.test(trimNote), trimNote);
+  const before = await maskCalls();
+  await pane().getByRole("button", { name: /Cut out the rest/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.matte.M.n > 30 && !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 60000 });
+  await settled();
+  const extra = (await maskCalls()) - before, rest = await page.evaluate(() => ({ n: WAAS.ui._state.visual.matte.M.n, gap: WAAS.matte.gapLen(WAAS.ui._state.visual.matte.M, 1, 4), note: WAAS.ui._root.querySelector(".pane .note:not(.stale)")?.style.display }));
+  check("cut-out moving: «Cut out the rest» does only the new second", extra === 15 && rest.n === 45 && rest.gap < 0.01 && /The rest/.test(await toast()), JSON.stringify({ extra, rest }));
+
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId && WAAS.ui._state.result.info.duracion > 2.5, null, { timeout: 180000 });
+  const s2 = await sticker();
+  check("cut-out moving: the video sticker is cut out and keeps the video's sound",
+    s2.centre === 255 && s2.side === 0 && s2.ogg > 1000 && Math.abs(s2.dur - 3) < 0.1, JSON.stringify(s2));
+
+  // Cancel: nothing changes.
+  await page.locator("#waas-root .tabs").getByRole("button", { name: "Cut out" }).click();
+  await page.getByRole("button", { name: /Back to the original video/ }).click();
+  await page.waitForFunction(() => !WAAS.ui._state.visual.matte, null, { timeout: 10000 });
+  await settled();
+  await page.evaluate(() => { window.__maskDelay = 400; });
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => /Frame \d+ of 45/.test(WAAS.ui._root.querySelector(".pane .muted")?.textContent || "") || /Frame \d+ of 45/.test(WAAS.ui._root.innerText || ""), null, { timeout: 30000 }).catch(() => {});
+  const prog = await pane().innerText();
+  await pane().getByRole("button", { name: "Cancel" }).click();
+  await page.waitForFunction(() => !WAAS.ui._root.querySelector(".big").disabled, null, { timeout: 30000 });
+  await page.evaluate(() => { window.__maskDelay = 0; });
+  const c1 = await page.evaluate(() => !!WAAS.ui._state.visual.matte);
+  check("cut-out moving: shows its progress, and «Cancel» stops it without changing anything", /Frame \d+ of 45/.test(prog) && !c1 && /Stopped/.test(await toast()), JSON.stringify({ prog, c1, t: await toast() }));
+
+  // Nothing in front: said so, nothing changes.
+  await page.evaluate(() => { window.__cutEmpty = true; });
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => /Nothing in front was found/.test(WAAS.ui._root.querySelector(".pane .muted.err")?.textContent || ""), null, { timeout: 60000 });
+  check("cut-out moving: a video with nothing in front says so", !(await page.evaluate(() => WAAS.ui._state.visual.matte)), "");
+  await page.evaluate(() => { window.__cutEmpty = false; });
+
+  // Without the app's remover there is no tab for a GIF.
+  await page.evaluate(() => { delete window.WAASAndroid.cutoutMasks; });
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "anim.gif"));
+  await page.waitForFunction(() => WAAS.ui._state.visual?.kind === "gif", null, { timeout: 30000 });
+  await page.waitForTimeout(200);
+  check("cut-out moving: no tab when it cannot be used", await tab.isHidden(), "");
+  check("cut-out moving: no page errors", !errors.length, errors.join(" | "));
+  await ctx.close();
+}
+
 // Moving parts: a photo with a part that jiggles, swings, follows the beat or a movement you act out.
 async function partsTests(browser, base) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -2058,6 +2221,7 @@ async function smartPageTests(browser, base) {
     if (want("layers")) await layerTests(browser, base);
     if (want("remix")) await remixTests(browser, base);
     if (want("cutout")) await cutoutTests(browser, base);
+    if (want("cutmoving")) await cutoutMovingTests(browser, base);
     if (want("parts")) await partsTests(browser, base);
     if (want("smart")) await smartTests(browser, base);
   } catch (e) {
