@@ -18,15 +18,21 @@
   /* Design tokens. Grouped look: a grey page with white cards (black page, dark grey cards at night).
      --fill is the quiet background of secondary controls; --accent the one colour that means «act here». */
   .sheet { --page:#f2f2f7; --card:#ffffff; --elev:#ffffff; --fill:rgba(118,118,128,.12); --fill2:rgba(118,118,128,.22); --swoff:rgba(120,120,128,.24);
-           --fg:#111214; --muted:#6c6c70; --line:rgba(60,60,67,.16); --accent:#008069; --accent-fg:#ffffff; --tint:rgba(0,128,105,.11);
+           --fg:#111214; --muted:#6c6c70; --line:rgba(60,60,67,.16); --accent:#008069; --accent-fg:#ffffff; --tint:rgba(0,128,105,.11); --ink:#006654;
            --err:#d70015; --warn:#8a5300; --warn-bg:#fff3dc; --sel:rgba(0,128,105,.14); --chk1:#d4d4d8; --chk2:#f1f1f3; --dim:rgba(242,242,247,.78);
            --wave:#6c6c70; --shadow:0 10px 30px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08); --hud:rgba(28,28,30,.92); --bg:var(--card);
            position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); color: var(--fg); font-size: 16px; line-height: 1.35; color-scheme: light; }
   .sheet.dark { --page:#000000; --card:#1c1c1e; --elev:#636366; --fill:rgba(118,118,128,.24); --fill2:rgba(118,118,128,.36); --swoff:rgba(120,120,128,.36);
-           --fg:#f5f5f7; --muted:#98989f; --line:rgba(84,84,88,.6); --accent:#21c063; --accent-fg:#04140b; --tint:rgba(33,192,99,.16);
+           --fg:#f5f5f7; --muted:#98989f; --line:rgba(84,84,88,.6); --accent:#21c063; --accent-fg:#04140b; --tint:rgba(33,192,99,.16); --ink:#21c063;
            --err:#ff6961; --warn:#ffd08a; --warn-bg:rgba(255,159,10,.16); --sel:rgba(33,192,99,.2); --chk1:#2c2c2e; --chk2:#1c1c1e; --dim:rgba(0,0,0,.66);
            --wave:#aeaeb2; --shadow:0 10px 30px rgba(0,0,0,.6); --hud:rgba(58,58,60,.95); color-scheme: dark; }
 
+  /* The panel is a sheet: it slides up, and the top bar can be pulled down to close it. */
+  .sheet.enter { animation: sheetin .42s cubic-bezier(.2,.85,.3,1); }
+  .sheet.leave { transform: translateY(100%) !important; transition: transform .28s cubic-bezier(.4,0,1,1) !important; }
+  @keyframes sheetin { from { transform: translateY(100%); } to { transform: none; } }
+  .grab { position: absolute; top: 5px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--fill2); pointer-events: none; }
+  header { touch-action: none; user-select: none; }
   /* Navigation bar: the separator only appears once the content scrolls under it. */
   header { display: flex; align-items: center; gap: 0; height: 54px; padding: 0 4px 0 16px; flex: none; position: relative; background: var(--page);
            box-shadow: 0 .5px 0 transparent; transition: box-shadow .2s; }
@@ -118,7 +124,7 @@
   .big { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; padding: 12px 18px; border-radius: 16px; border: none;
          background: var(--accent); color: var(--accent-fg); font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
   .big .ic { width: 22px; height: 22px; }
-  .big.alt { background: var(--tint); color: var(--accent); border: none; }
+  .big.alt { background: var(--tint); color: var(--ink); border: none; }
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 16px; border-radius: 20px; border: none;
          background: var(--fill); color: var(--fg); font-size: 15px; font-weight: 500; }
   .btn .ic { width: 18px; height: 18px; }
@@ -355,13 +361,13 @@
   .hero h2 { justify-content: center; font-size: 24px; margin: 0 0 6px; }
   .hero p { margin: 0 auto 20px; max-width: 300px; color: var(--muted); font-size: 15px; line-height: 1.4; }
   .picsec:not(.has) > h2 { display: none; }
-  .picsec:not(.has) .remix { width: 100%; justify-content: center; min-height: 52px; margin-top: 10px !important; border-radius: 16px; background: var(--tint); font-size: 17px; font-weight: 600; }
+  .picsec:not(.has) .remix { width: 100%; justify-content: center; min-height: 52px; margin-top: 10px !important; border-radius: 16px; background: var(--tint); color: var(--ink); font-size: 17px; font-weight: 600; }
   .picsec:not(.has) .pictip { text-align: center; margin-top: 12px !important; }
   /* With a picture: its name and a small «Change» button on one line. */
   .pichead { display: flex; flex-direction: column; }
   .picsec.has .pichead { flex-direction: row-reverse; align-items: center; gap: 12px; margin-bottom: 8px; }
   .picsec.has .pichead .picinfo { flex: 1; min-width: 0; margin: 0 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .picsec.has .pichead .big { width: auto; flex: none; min-height: 36px; padding: 6px 14px; border-radius: 18px; background: var(--fill); color: var(--accent); font-size: 15px; font-weight: 600; }
+  .picsec.has .pichead .big { width: auto; flex: none; min-height: 36px; padding: 6px 14px; border-radius: 18px; background: var(--fill); color: var(--ink); font-size: 15px; font-weight: 600; }
   .recent { margin: 22px -16px 0; padding: 14px 16px 2px; box-shadow: 0 -.5px 0 var(--line); text-align: left; }
   .recent .rh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
   .recent .rh b { font-size: 15px; font-weight: 650; }
@@ -377,7 +383,7 @@
   .sheet.stuck .stage { box-shadow: 0 .5px 0 var(--line); }
 
   /* Create: the button steps back once the sticker is made (sending is next). */
-  #create.done { background: var(--tint); color: var(--accent); }
+  #create.done { background: var(--tint); color: var(--ink); }
   details.meta { margin: 0 0 12px; border-radius: 14px; background: var(--fill); }
   details.meta > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; list-style: none; color: var(--fg); font-size: 16px; font-weight: 500; cursor: pointer; }
   details.meta > summary::-webkit-details-marker { display: none; }
@@ -402,6 +408,7 @@
   .srow .chev { color: var(--muted); width: 18px; height: 18px; }
   .srow:disabled { opacity: .4; }
   .tip { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; }
+  .pane .tip, .searchbox .tip { margin-top: 10px; }
   .tip .ic { flex: none; width: 18px; height: 18px; color: var(--muted); margin-top: 1px; }
 
   /* Message with an Undo button. */
@@ -541,6 +548,8 @@
     jiggle: "wobble", swing: "swing", stretch: "stretch", wave: "wave", acted: "hand" };
   const ic = (name) => (name && ICONS[name] ? ICONS[name]() : null);
   // A button's icon and text together (setting textContent would drop the icon).
+  // An explanation, quiet, with an ⓘ in front.
+  const tip = (txt) => h("div", { class: "muted tip" }, ic("info"), h("span", null, txt));
   const lab = (b, name, txt) => { b.replaceChildren(...[ic(name), txt].filter((x) => x != null && x !== "")); return b; };
   const THEME_NAMES = { auto: "Auto (follow the phone)", light: "Light", dark: "Dark" };
   const isVideoFile = (f) => /^video\//i.test(f.type || "") || /\.(mp4|m4v|mov|webm|mkv|3gp|avi)$/i.test(f.name || "");
@@ -1028,13 +1037,13 @@
       trim: h("div", { class: "pane" }, vTrim.el, trimCutNote),
       crop: h("div", { class: "pane" }, h("div", { class: "seg" }, fitBtn, fillBtn),
         h("div", { class: "tlist" }, mirrorBtn, flipBtn),
-        h("div", { class: "muted", style: "margin-top:8px" }, "Pinch to zoom and drag the picture inside the square. Anything outside the picture stays transparent.")),
+        tip("Pinch to zoom and drag the picture inside the square. Anything outside the picture stays transparent.")),
       filters: h("div", { class: "pane" }, h("div", { class: "tiles" }, tiles.map((x) => x.b))),
       animate: h("div", { class: "pane" },
         h("label", { class: "f", style: "margin-top:0" }, "Motion"), h("div", { class: "chips" }, motionBtns.map((x) => x.b)), pulseNote,
         h("label", { class: "f", style: "margin-top:16px" }, "Fades (combine any)"), h("div", { class: "tlist" }, fadeBtns.map((x) => x.b))),
       text: h("div", { class: "pane" }, topInput, h("div", { style: "height:8px" }), botInput,
-        h("div", { class: "muted", style: "margin-top:8px" }, "White capitals with a black outline, the classic meme style. Long text shrinks to fit.")),
+        tip("White capitals with a black outline, the classic meme style. Long text shrinks to fit.")),
       speed: h("div", { class: "pane" },
         h("label", { class: "f", style: "margin-top:0" }, "Speed"), h("div", { class: "seg" }, speedBtns.map((x) => x.b)),
         h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, dirBtns.map((x) => x.b)), speedNote),
@@ -2940,7 +2949,7 @@
     const moreBtn = h("button", { class: "btn", textContent: "More results", style: "display:none;margin-top:8px" });
     const searchBox = h("div", { style: "display:none" },
       h("div", { class: "row nowrap", style: "margin-top:0" }, qInput, qBtn), searchInfo, results, moreBtn,
-      h("div", { class: "muted", style: "margin-top:8px" }, "Sounds from myinstants.com (community uploads). Tap ▶ to listen, «Use» to add it."));
+      tip("Sounds from myinstants.com (community uploads). Tap play to listen, «Use» to add it."));
     const soundSummary = h("div", { class: "muted", style: "margin-top:10px" });
     const ownNote = h("div", { class: "muted", style: "display:none;margin-top:8px" }, "The sticker uses the clip you chose above, with its sound.");
 
@@ -2993,11 +3002,11 @@
       loop: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Loop the sound over the picture"),
         h("div", { class: "seg" }, loopBtns.map((x) => x.b)), loopNote, fitWrap),
       pitch: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Voice"), h("div", { class: "seg sm" }, pitchBtns.map((x) => x.b)),
-        h("div", { class: "muted", style: "margin-top:10px" }, "Changes how high or deep it sounds without changing its length.")),
+        tip("Changes how high or deep it sounds without changing its length.")),
       effects: h("div", { class: "pane" }, h("div", { class: "chips" }, aFilterBtns.map((x) => x.b)), aFilterNote),
       overlap: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Overlapping copies"), h("div", { class: "seg" }, copyBtns.map((x) => x.b)), gapBox, overlapNote),
       volume: h("div", { class: "pane" }, h("div", { class: "tlist", style: "margin-top:0" }, volBtns.map((x) => x.b)),
-        h("div", { class: "muted", style: "margin-top:10px" }, "«Louder» evens out and boosts quiet sounds without distorting them.")),
+        tip("«Louder» evens out and boosts quiet sounds without distorting them.")),
     };
     const STABS = [["trim", "Trim"], ["speed", "Speed"], ["loop", "Loop"], ["pitch", "Pitch"], ["effects", "Effects"], ["overlap", "Overlap"], ["volume", "Volume"]];
     const STAB_ICON = { trim: "trim", speed: "gauge", loop: "repeat", pitch: "music", effects: "waves", overlap: "layers", volume: "speaker" };
@@ -3990,10 +3999,34 @@
     const libView = h("div", { class: "body lib", style: "display:none" });
     const setView = h("div", { class: "body set", style: "display:none" });
     const asheet = h("div", { class: "asheet", style: "display:none" });
-    const header = h("header", null, backBtn, titleEl, undoBtn, redoBtn, libBtn, setBtn, closeBtn);
+    const header = h("header", null, h("span", { class: "grab", "aria-hidden": "true" }), backBtn, titleEl, undoBtn, redoBtn, libBtn, setBtn, closeBtn);
     const sheet = h("div", { class: "sheet" }, header, body, libView, setView, dock, toastEl, asheet);
     root.append(sheet);
     closeBtn.addEventListener("click", () => hide());
+    sheet.addEventListener("animationend", (ev) => { if (ev.target === sheet) sheet.classList.remove("enter"); });
+    // Swipe the top bar down to close the panel, like a sheet. A short or slow pull springs back.
+    let swipe = null;
+    header.addEventListener("pointerdown", (ev) => {
+      if (ev.target.closest && ev.target.closest("button")) return;
+      const r = sheet.getBoundingClientRect();
+      swipe = { y0: ev.clientY, t0: performance.now(), dy: 0, k: sheet.offsetHeight ? r.height / sheet.offsetHeight : 1, id: ev.pointerId };
+      try { header.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    });
+    header.addEventListener("pointermove", (ev) => {
+      if (!swipe) return;
+      swipe.dy = Math.max(0, (ev.clientY - swipe.y0) / swipe.k);
+      if (swipe.dy > 4) { sheet.style.transition = "none"; sheet.style.transform = `translateY(${swipe.dy}px)`; }
+    });
+    const swipeEnd = () => {
+      if (!swipe) return;
+      const { dy, t0 } = swipe, fast = dy / Math.max(1, performance.now() - t0) > 0.6;
+      swipe = null;
+      if (dy > 140 || (dy > 50 && fast)) { buzz("tick"); hide(); return; }
+      sheet.style.transition = "transform .3s cubic-bezier(.2,.85,.3,1)";
+      sheet.style.transform = "";
+    };
+    header.addEventListener("pointerup", swipeEnd);
+    header.addEventListener("pointercancel", swipeEnd);
     // A light tick when you pick something (a choice, a switch, a tool, a filter).
     sheet.addEventListener("click", (ev) => {
       const b = ev.target.closest && ev.target.closest(".seg button, .tgl, .chipb, .tab, .tile, .slth");
@@ -4175,7 +4208,7 @@
       libView.replaceChildren(libTabs(),
         h("div", { class: "muted lhead" }, `${use.count} sticker${use.count === 1 ? "" : "s"} · ${fmtB(use.bytes)} on this phone`),
         h("div", { class: "lgrid" }, ...tiles),
-        h("div", { class: "muted", style: "margin-top:14px" }, "Tap a sticker to send it again, change it or delete it. Press and hold one for quick actions."));
+        tip("Tap a sticker to send it again, change it or delete it. Press and hold one for quick actions."));
     }
     // Opens a sticker from My stickers in the editor, exactly as it was left (what you had stays one Undo away).
     async function editFromLib(rec, onFail) {
@@ -4333,7 +4366,7 @@
       libView.replaceChildren(libTabs(),
         h("div", { class: "muted lhead" }, `${items.length} sticker${items.length === 1 ? "" : "s"} in «${chat.slice(0, 28)}»` + (withSound ? ` · ${withSound} with sound` : "")),
         h("div", { class: "lgrid" }, ...tiles),
-        h("div", { class: "muted", style: "margin-top:14px" }, "Tap one to remix it: its picture and sound open in the editor, ready for your own twist. Scroll up in the chat to find older ones."));
+        tip("Tap one to remix it: its picture and sound open in the editor, ready for your own twist. Scroll up in the chat to find older ones."));
       // A few at a time, newest first.
       (async () => {
         let i = 0;
@@ -4859,10 +4892,18 @@
 
     // ---------------------------------------------------------------- open / close
     let visible = false;
+    // The panel slides up when it opens and down when it closes (unless the phone asks for less motion).
+    let hideTimer = 0;
+    const calm = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
     function show() {
       fit();
       RECENT.done = false;
+      clearTimeout(hideTimer);
+      sheet.classList.remove("leave");
+      sheet.style.transform = sheet.style.transition = "";
+      const was = visible && host.style.display !== "none";
       host.style.display = "";
+      if (!was && !calm()) { sheet.classList.remove("enter"); void sheet.offsetWidth; sheet.classList.add("enter"); }
       visible = true;
       refresh();
       kick();
@@ -4872,8 +4913,17 @@
       vTrim.stop(); aTrim.stop();
       stopAll();
       try { resAudio.pause(); } catch (e) { /* ignore */ }
-      host.style.display = "none";
+      if (AS.close) AS.close();
       visible = false;
+      clearTimeout(hideTimer);
+      if (calm() || host.style.display === "none") { host.style.display = "none"; sheet.style.transform = sheet.style.transition = ""; }
+      else {
+        sheet.classList.remove("enter");
+        sheet.style.transition = "";
+        sheet.style.transform = "";
+        sheet.classList.add("leave");
+        hideTimer = setTimeout(() => { host.style.display = "none"; sheet.classList.remove("leave"); }, 280);
+      }
       try { bridge() && bridge().panelVisible(false); } catch (e) { /* ignore */ }
     }
     function toast(txt) {

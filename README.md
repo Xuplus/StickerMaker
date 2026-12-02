@@ -35,7 +35,7 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
 
 ## Make a sticker
 
-1. Tap the green **speaker button**. The panel opens on a short welcome: **Choose photo, GIF or video**, **Remix a sticker from this chat** (when a chat is open in WhatsApp) and *Your latest stickers* (tap one to open it in My stickers). The next steps appear as you reach them: *Sound* and *Create* once you have a picture, *Send* once the sticker is made.
+1. Tap the green **sticker button**. The panel slides up (to close it, tap ×, use Android's back, or pull its top bar down). It opens on a short welcome: **Choose photo, GIF or video**, **Remix a sticker from this chat** (when a chat is open in WhatsApp) and *Your latest stickers* (tap one to open it in My stickers). The next steps appear as you reach them: *Sound* and *Create* once you have a picture, *Send* once the sticker is made.
 2. **Picture:** choose a photo, GIF or video. Pick **several photos at once** for a slideshow (see below). With a chat open in WhatsApp, **Remix a sticker from this chat** starts from a sticker someone sent (see *Remix* below). Once chosen, its name shows at the top with a small **Change** button. The square is your sticker:
    - pinch to zoom and drag to move the picture inside it;
    - double-tap, or use the *Fit whole picture* / *Fill the square* buttons, to switch between showing everything (transparent edges) and filling the square;

@@ -1,4 +1,5 @@
-- **A Settings page.** The gear at the top of the panel opens Settings: the theme (Auto, Light or Dark), WhatsApp's page width, Reload WhatsApp, Check for updates, Share debug log and About, all in one place.
-- **A clearer sticker page in My stickers.** A bigger preview, *Send to open chat* as the main button, and the other options in a simple list.
-- **Press and hold for quick actions.** In My stickers, press and hold a sticker to send it, edit it again or delete it without opening it.
-- **Safer delete.** Deleting asks first, at the bottom of the screen, with *Cancel* kept apart from the red *Delete*. Android's back button closes it too.
+- **The panel slides.** It slides up when you open it and down when you close it. You can now also close it by pulling its top bar down. If your phone is set to reduce animations, it simply appears and disappears.
+- **A new green button.** The button that opens the panel now shows a sticker with sound, shrinks a little when you press it, and pops back in when the panel closes.
+- **Matching colours.** While the panel is open, the strips behind the clock and the navigation buttons take the panel's colour.
+- **Modern pop-ups.** The long-press menu, the theme and page-width choosers and the update dialog now use your phone's own style.
+- **Easier to read.** Explanations sit next to a small ⓘ, and the green text on light-green buttons is a little darker so it reads clearly.

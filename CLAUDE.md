@@ -61,6 +61,15 @@ tools/ci/smoke.sh        emulator smoke test
 - `matte.js`: GIF/video cut-out. Keeps the original media plus a per-frame mask track `M`, saved gzipped as `WAASMATTE1`; masks are applied at draw time.
 - `audiofx.js`: sound effects. `wa.js`: WhatsApp Web internals (send, forward, read chat stickers). `library.js`: My stickers (IndexedDB). `logger.js`: `WAAS.log(level, event, data)`, entries in `WAAS.entries`.
 
+### Panel design system (keep new UI consistent)
+The panel follows Apple's HIG ideas on Android: grouped cards, one main action per screen, things appear when they become useful.
+- Colours are tokens on `.sheet` / `.sheet.dark` in `ui.js`'s CSS (`--page`, `--card`, `--fill`, `--fg`, `--muted`, `--accent`, `--ink` for green text on tinted backgrounds, `--tint`, `--warn`/`--warn-bg`, `--err`). Don't hard-code colours; keep text at 4.5:1 contrast or more.
+- Buttons: `.big` (one filled main action), `.big.alt` (tinted), `.btn` / `.chipb` (grey), `.link`, list rows `sendRow()` / `.srow` in a `.slist`.
+- On/off options: `toggleBtn(icon, label, fn)` (a row with a switch). One-of-several choices: `.seg` (its sliding thumb is synced by `syncSegs`). Tools: `.tabs` grid with an icon per tab (`TAB_ICON`, `STAB_ICON`).
+- Icons: `ICONS` (SVG paths; no emoji or symbol glyphs in buttons). `lab(btn, icon, text)` sets icon + text (plain `textContent` would drop the icon). `tip(text)` for an explanation with ⓘ.
+- Feedback: `ptoast(text, true)` shows a message with an Undo button (call `noteNow()` before the change so Undo returns exactly there); `actionSheet(title, msg, actions)` for confirmations and quick actions (red `danger` action, Cancel apart; Android back closes it); `buzz("tick" | "success" | "error")` for haptics through the app.
+- The square (`.stage`) is sticky while you scroll through effects: tests that tap things in panes must scroll them below it (the panel is zoomed: `getBoundingClientRect` is scaled, `scrollTop` is not).
+
 ### JS ↔ Android bridge
 - Panel → app: `netCall(method, arg, timeoutMs, onProgress)` in `ui.js` calls `window.WAASAndroid[method](id, arg)`.
 - App → panel: the app answers with `WAAS.net._done(id, ok, payload)` and can send progress with `WAAS.net._progress(id, text)`. See `netReply` / `netProgress` in `MainActivity.kt`.

@@ -95,6 +95,9 @@ class MainActivity : ComponentActivity() {
         // Behind the status bar: WhatsApp Web's background in each theme.
         const val BAR_LIGHT = 0xFFFFFFFF.toInt()
         const val BAR_DARK = 0xFF111B21.toInt()
+        // Behind the status and navigation bars while the panel is open: the panel's own background.
+        const val PANEL_LIGHT = 0xFFF2F2F7.toInt()
+        const val PANEL_DARK = 0xFF000000.toInt()
         val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
         // Smart select for moving parts: EdgeTAM (Apache-2.0) as ONNX, fp16, from a pinned revision of
         // onnx-community/EdgeTAM-ONNX on Hugging Face. Downloaded once on request, checked byte for byte.
@@ -111,6 +114,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var root: FrameLayout
     private lateinit var fab: ImageButton
+    private var panelOpen = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
     private val sharedUris = ConcurrentHashMap<String, Uri>()
@@ -230,7 +234,7 @@ class MainActivity : ComponentActivity() {
     /** Status and navigation bars: dark icons on the light theme, light icons on the dark one. */
     private fun applyTheme() {
         val dark = isDark()
-        root.setBackgroundColor(if (dark) BAR_DARK else BAR_LIGHT)
+        root.setBackgroundColor(if (panelOpen) (if (dark) PANEL_DARK else PANEL_LIGHT) else if (dark) BAR_DARK else BAR_LIGHT)
         web.setBackgroundColor(if (dark) BAR_DARK else BAR_LIGHT)
         val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
@@ -250,7 +254,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Dialogs in the chosen theme. */
-    private fun dialog() = AlertDialog.Builder(this, if (isDark()) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert)
+    private fun dialog() = AlertDialog.Builder(this, if (isDark()) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
 
     private fun chooseTheme() {
         dialog()
@@ -421,6 +425,7 @@ class MainActivity : ComponentActivity() {
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     downY = ev.rawY; startBottom = lp.bottomMargin; dragging = false
+                    view.animate().scaleX(0.9f).scaleY(0.9f).setStartDelay(0).setDuration(90).start()
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     val dy = ev.rawY - downY
@@ -435,6 +440,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    view.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(160).start()
                     if (dragging) {
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_FAB_BOTTOM, lp.bottomMargin).apply()
                         dragging = false
@@ -1032,7 +1038,17 @@ class MainActivity : ComponentActivity() {
         /** Hides the floating button while the panel is open (it would cover the panel's buttons). */
         @JavascriptInterface
         fun panelVisible(visible: Boolean) {
-            runOnUiThread { fab.visibility = if (visible) View.GONE else View.VISIBLE }
+            runOnUiThread {
+                panelOpen = visible
+                applyTheme()
+                if (visible) fab.visibility = View.GONE
+                else if (fab.visibility != View.VISIBLE) {
+                    // Pops back in once the panel has slid away.
+                    fab.scaleX = 0.6f; fab.scaleY = 0.6f; fab.alpha = 0f
+                    fab.visibility = View.VISIBLE
+                    fab.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(180).setDuration(220).start()
+                }
+            }
         }
     }
 }

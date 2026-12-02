@@ -611,6 +611,25 @@ async function uiTests(browser, base) {
       title: R.querySelector(".hero h2").textContent };
   });
   check("ui: the first screen explains the app and shows only the first step", first.hero && first.shown === 1 && /sticker with sound/.test(first.title), JSON.stringify(first));
+  // The panel is a sheet: pulling its top bar down closes it; a short pull springs back.
+  await page.waitForFunction(() => !WAAS.ui._root.querySelector(".sheet").getAnimations().length, null, { timeout: 5000 });
+  const hb = await page.locator("#waas-root header h1").boundingBox();
+  await page.mouse.move(hb.x + 10, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + 10, hb.y + 40, { steps: 4 });
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const short = await page.evaluate(() => ({ visible: WAAS.ui.visible, t: WAAS.ui._root.querySelector(".sheet").style.transform }));
+  await page.mouse.move(hb.x + 10, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + 10, hb.y + 700, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction(() => document.getElementById("waas-root").style.display === "none", null, { timeout: 3000 }).catch(() => {});
+  const closed = await page.evaluate(() => ({ visible: WAAS.ui.visible, display: document.getElementById("waas-root").style.display }));
+  check("ui: pulling the top bar down closes the panel (a short pull springs back)", short.visible && !short.t && !closed.visible && closed.display === "none", JSON.stringify({ short, closed }));
+  await page.evaluate(() => WAAS.ui.show());
+  await page.waitForTimeout(500);
 
   // Picture: video with sound
   await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "clip.mp4"));
