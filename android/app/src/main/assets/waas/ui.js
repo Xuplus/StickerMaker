@@ -324,6 +324,75 @@
   .dock .bar { margin-top: 6px; }
   @keyframes rise { from { transform: translateY(100%); } to { transform: none; } }
 
+  /* Tools: every effect visible at once, as a grid of icons with names (no sideways scrolling). */
+  .tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px 6px; overflow: visible; margin: 12px 0 0; padding: 0; -webkit-mask-image: none !important; }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 0; padding: 4px 0 2px; border-radius: 14px; background: none; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .tab .ic { box-sizing: content-box; width: 22px; height: 22px; padding: 10px; border-radius: 16px; background: var(--fill); color: var(--fg); transition: background-color .2s, color .2s; }
+  .tab.on { background: none; color: var(--accent); font-weight: 650; }
+  .tab.on .ic { background: var(--accent); color: var(--accent-fg); }
+  .tab.has::after { top: 3px; right: calc(50% - 25px); width: 9px; height: 9px; }
+  .tab.on.has::after { background: var(--fg); }
+
+  /* First screen */
+  .hero { text-align: center; padding: 18px 4px 6px; }
+  .hero .art { display: inline-flex; align-items: center; justify-content: center; width: 76px; height: 76px; border-radius: 22px; background: var(--tint); color: var(--accent); margin-bottom: 14px; }
+  .hero .art .ic { width: 40px; height: 40px; stroke-width: 1.7; }
+  .hero h2 { justify-content: center; font-size: 24px; margin: 0 0 6px; }
+  .hero p { margin: 0 auto 20px; max-width: 300px; color: var(--muted); font-size: 15px; line-height: 1.4; }
+  .picsec:not(.has) > h2 { display: none; }
+  .picsec:not(.has) .remix { width: 100%; justify-content: center; min-height: 52px; margin-top: 10px !important; border-radius: 16px; background: var(--tint); font-size: 17px; font-weight: 600; }
+  .picsec:not(.has) .pictip { text-align: center; margin-top: 12px !important; }
+  /* With a picture: its name and a small «Change» button on one line. */
+  .pichead { display: flex; flex-direction: column; }
+  .picsec.has .pichead { flex-direction: row-reverse; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .picsec.has .pichead .picinfo { flex: 1; min-width: 0; margin: 0 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .picsec.has .pichead .big { width: auto; flex: none; min-height: 36px; padding: 6px 14px; border-radius: 18px; background: var(--fill); color: var(--accent); font-size: 15px; font-weight: 600; }
+  .recent { margin: 22px -16px 0; padding: 14px 16px 2px; box-shadow: 0 -.5px 0 var(--line); text-align: left; }
+  .recent .rh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .recent .rh b { font-size: 15px; font-weight: 650; }
+  .recent .rh .link { padding: 0; min-height: 32px; }
+  .rstrip { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; scrollbar-width: none; }
+  .rstrip::-webkit-scrollbar { display: none; }
+  .rtile { flex: none; width: 76px; height: 76px; padding: 6px; border: none; border-radius: 14px; overflow: hidden;
+           background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 14px 14px; }
+  .rtile img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+  /* The square stays in view while you change its effects. */
+  .stage { position: sticky; top: 0; z-index: 3; margin: 0 -16px; padding: 0 16px 4px; background: var(--card); }
+  .sheet.stuck .stage { box-shadow: 0 .5px 0 var(--line); }
+
+  /* Create: the button steps back once the sticker is made (sending is next). */
+  #create.done { background: var(--tint); color: var(--accent); }
+  details.meta { margin: 0 0 12px; border-radius: 14px; background: var(--fill); }
+  details.meta > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; list-style: none; color: var(--fg); font-size: 16px; font-weight: 500; cursor: pointer; }
+  details.meta > summary::-webkit-details-marker { display: none; }
+  details.meta > summary .grow { min-width: 0; }
+  details.meta > summary small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  details.meta > summary > .ic:first-child { color: var(--accent); }
+  details.meta > summary .chev { color: var(--muted); width: 18px; height: 18px; transition: transform .2s; }
+  details.meta[open] > summary .chev { transform: rotate(180deg); }
+  details.meta > .in { padding: 0 14px 14px; }
+  details.meta input[type=text] { background: var(--card); }
+
+  /* Send: a list of destinations, like a share sheet. */
+  .slist { border-radius: 16px; background: var(--fill); overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 10px 14px; border: none; border-radius: 0; background: none; color: var(--fg); font-size: 16px; font-weight: 500; text-align: left; }
+  .srow + .srow { box-shadow: 0 -.5px 0 var(--line); }
+  .srow:active:not(:disabled) { transform: none; background: var(--fill); }
+  .srow .si { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--card); color: var(--accent); }
+  .srow .si .ic { width: 20px; height: 20px; }
+  .srow.main .si { background: var(--accent); color: var(--accent-fg); }
+  .srow .tl { flex: 1; min-width: 0; }
+  .srow .tl small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow .chev { color: var(--muted); width: 18px; height: 18px; }
+  .srow:disabled { opacity: .4; }
+  .tip { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; }
+  .tip .ic { flex: none; width: 18px; height: 18px; color: var(--muted); margin-top: 1px; }
+
+  /* Message with an Undo button. */
+  .toast.act { pointer-events: auto; display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 8px 8px 18px; }
+  .toast .tu { border: none; background: none; color: #6ee7a8; font-weight: 700; font-size: 15px; padding: 8px 10px; border-radius: 10px; min-height: 36px; }
+  .toast .tu:active { background: rgba(255,255,255,.12); }
   footer.foot { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 0; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
   `;
@@ -425,6 +494,21 @@
     edit: () => icon("M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8z", "M13.8 6l4.2 4.2"),
     trash: () => icon("M4 7h16", "M9.5 7V4.5h5V7", "M6 7l1 13h10l1-13", "M10 11v5.5M14 11v5.5"),
     info: () => icon("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M12 11v5.5", { d: "M12 7a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z", fill: true }),
+    // Tools (effects and sound effects)
+    sticker: () => icon("M5.5 3.5h13a2 2 0 0 1 2 2V14l-6.5 6.5H5.5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z", "M20.5 14H16a2 2 0 0 0-2 2v4.5", "M8 9.5v4", "M11 7.5v8", "M14 9.5v3"),
+    slides: () => icon("M7.5 7.5h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z", "M3.5 15.5v-10a2 2 0 0 1 2-2h11"),
+    trim: () => icon("M7 4H4.5v16H7", "M17 4h2.5v16H17", "M9.5 12h5", "M12 9.5v5"),
+    crop: () => icon("M6.5 2.5v13a2 2 0 0 0 2 2h13", "M2.5 6.5h13a2 2 0 0 1 2 2v13"),
+    parts: () => icon({ d: "M9 12.5a3 4.5 0 1 0 6 0a3 4.5 0 1 0-6 0z", fill: true }, "M12 2.5v3", "M12 19.5v2", "M3.5 12.5h2.5", "M18 12.5h2.5", "M6 6l1.8 1.8", "M18 6l-1.8 1.8"),
+    filters: () => icon("M12 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10z", "M8 10.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10z", "M16 10.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10z"),
+    animate: () => icon("M14.5 7.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10z", "M2.5 9.5h5", "M3.5 13h4", "M2.5 16.5h5.5"),
+    text: () => icon("M5 7V5h14v2", "M12 5v14", "M9 19h6"),
+    gauge: () => icon("M4 18a8.5 8.5 0 1 1 16 0", "M12 15l4.5-5", { d: "M12 13.5a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z", fill: true }),
+    repeat: () => icon("M17 3l3 3-3 3", "M4 11.5V9a3 3 0 0 1 3-3h13", "M7 21l-3-3 3-3", "M20 12.5V15a3 3 0 0 1-3 3H4"),
+    waves: () => icon("M3 12h1.5", "M7 8v8", "M11 4.5v15", "M15 8.5v7", "M19 10.5v3", "M21.5 12H21"),
+    layers: () => icon("M12 3.5l8.5 4.5-8.5 4.5-8.5-4.5z", "M3.5 12l8.5 4.5 8.5-4.5", "M3.5 16l8.5 4.5 8.5-4.5"),
+    gear: () => icon("M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"),
+    tag: () => icon("M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.6 6.6a1.5 1.5 0 0 1-2.1 0z", { d: "M8 6.8a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4z", fill: true }),
     // Motions (picture effects and moving parts)
     none: () => icon("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M6 18l12-12"),
     shake: () => icon("M3 12l2.5-6 3 12 3-12 3 12 3-12L20 12h1"),
@@ -446,6 +530,8 @@
   const THEME_NAMES = { auto: "Auto (follow the phone)", light: "Light", dark: "Dark" };
   const isVideoFile = (f) => /^video\//i.test(f.type || "") || /\.(mp4|m4v|mov|webm|mkv|3gp|avi)$/i.test(f.name || "");
   const isAudioFile = (f) => /^audio\//i.test(f.type || "") || /\.(mp3|m4a|aac|ogg|opus|wav|flac|amr|weba)$/i.test(f.name || "");
+  // A short vibration from the app (follows the phone's touch-feedback setting): tick, success, error.
+  const buzz = (kind) => { try { const A = bridge(); if (A && typeof A.haptic === "function") A.haptic(kind); } catch (e) { /* no app */ } };
   const baseName = (f) => (f && f.name ? f.name.replace(/\.[^.]+$/, "") : "sticker") || "sticker";
 
   function toB64(blob) {
@@ -822,8 +908,14 @@
     const picInput = h("input", { type: "file", accept: "image/*,video/*", multiple: true, style: "display:none" });
     const addInput = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" });
     const picBtn = h("button", { class: "big", textContent: "Choose photo, GIF or video" });
-    const picInfo = h("div", { class: "muted", style: "margin-top:8px" });
-    const picTip = h("div", { class: "muted", style: "margin-top:8px" }, "Tip: pick several photos at once to make a slideshow.");
+    const picInfo = h("div", { class: "muted picinfo", style: "margin-top:8px" });
+    const picTip = h("div", { class: "muted pictip", style: "margin-top:8px" }, "Tip: pick several photos at once to make a slideshow.");
+    // First screen: what the app does, the one thing to do first, and your latest stickers.
+    const hero = h("div", { class: "hero" }, h("div", { class: "art" }, ic("sticker")), h("h2", null, "Make a sticker with sound"),
+      h("p", null, "Pick a photo, GIF or video. Then add a sound, or keep it silent."));
+    const recentStrip = h("div", { class: "rstrip" });
+    const recentAll = h("button", { class: "link" }, "See all");
+    const recentBox = h("div", { class: "recent", style: "display:none" }, h("div", { class: "rh" }, h("b", null, "Your latest stickers"), recentAll), recentStrip);
     // Slideshow: the photos in order. Tap one to frame it; the square shows the one you are framing.
     const slideCanvas = h("canvas", { class: "slc", style: "display:none" });
     // The photo with its moving parts, while the preview plays.
@@ -836,7 +928,7 @@
     const slideTools = h("div", { class: "row sltools" }, slideLabel, slideLeft, slideRight, slideDel);
     const slideBox = h("div", { style: "display:none" }, slideStrip, slideTools);
     const toSlidesLink = h("button", { class: "link", style: "display:none" }, ic("plus"), "Add more photos for a slideshow");
-    const remixLink = h("button", { class: "link", style: "display:none;margin-top:6px" }, ic("remix"), "Remix a sticker from this chat");
+    const remixLink = h("button", { class: "link remix", style: "display:none;margin-top:6px" }, ic("remix"), "Remix a sticker from this chat");
     const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
     // A GIF previews on a canvas from its decoded frames, so speed and direction show live.
     const gifCanvas = h("canvas", { class: "gifc", style: "display:none" });
@@ -933,12 +1025,15 @@
         h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, dirBtns.map((x) => x.b)), speedNote),
     };
     const TABS = [["slides", "Slides"], ["trim", "Trim"], ["crop", "Crop"], ["cut", "Cut out"], ["parts", "Parts"], ["filters", "Filters"], ["animate", "Animate"], ["text", "Text"], ["speed", "Speed"]];
-    const tabBtns = Object.fromEntries(TABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.tab = id; refresh(); if (id === "filters") drawTiles(); } })]));
+    const TAB_ICON = { slides: "slides", trim: "trim", crop: "crop", cut: "scissors", parts: "parts", filters: "filters", animate: "animate", text: "text", speed: "gauge" };
+    const tabBtns = Object.fromEntries(TABS.map(([id, label]) => [id, h("button", { class: "tab", onclick: () => { S.tab = id; refresh(); if (id === "filters") drawTiles(); } }, ic(TAB_ICON[id]), label)]));
     const fxSummary = h("span", { class: "muted grow" });
     const fxReset = h("button", { class: "link", textContent: "Reset effects" });
     // Right under the square: preview play button, the active effects and «Reset».
     const fxBar = h("div", { class: "fxbar" }, playFab, fxSummary, fxReset);
-    const framing = h("div", { style: "display:none" }, cropBox, fxBar, slideBox, toSlidesLink, h("div", { class: "tabs" }, Object.values(tabBtns)), Object.values(panes));
+    // The square and its ▶ stay at the top while you scroll through the effects below them.
+    const stage = h("div", { class: "stage" }, cropBox, fxBar);
+    const framing = h("div", { style: "display:none" }, stage, slideBox, toSlidesLink, h("div", { class: "tabs" }, Object.values(tabBtns)), Object.values(panes));
     picBtn.addEventListener("click", () => picInput.click());
     // Several photos at once make a slideshow (videos and sounds among them are left out).
     const pickFiles = (fs) => {
@@ -960,7 +1055,29 @@
       if (fs.length) addSlides(fs);
     });
     vTrim.onChange(refresh);
-    const picSection = h("section", null, h("h2", null, h("span", { class: "n" }, "1"), "Picture & effects"), picBtn, picTip, remixLink, picInfo, framing, picInput, addInput);
+    // «Your latest stickers» on the first screen: tap one to open it in My stickers.
+    const RECENT = { done: false, urls: [], gen: 0 };
+    async function loadRecent() {
+      RECENT.done = true;
+      const gen = ++RECENT.gen;
+      let items = [];
+      try { items = WAAS.lib ? await WAAS.lib.list() : []; } catch (e) { log("warn", "ui:recent", e); }
+      if (gen !== RECENT.gen) return;
+      RECENT.urls.forEach((u) => URL.revokeObjectURL(u));
+      RECENT.urls = [];
+      const list = items.filter((it) => it.thumb).slice(0, 10);
+      recentBox.style.display = list.length && !S.visual ? "" : "none";
+      recentStrip.replaceChildren(...list.map((it) => {
+        const u = URL.createObjectURL(it.thumb);
+        RECENT.urls.push(u);
+        const b = h("button", { class: "rtile", "aria-label": "Sticker from " + fmtDate(it.created) }, h("img", { src: u, alt: "" }));
+        b.addEventListener("click", () => { openLibrary("mine"); openDetail(it.id); });
+        return b;
+      }));
+    }
+    recentAll.addEventListener("click", () => openLibrary("mine"));
+    const picHead = h("div", { class: "pichead" }, picBtn, picInfo);
+    const picSection = h("section", { class: "picsec" }, hero, h("h2", null, h("span", { class: "n" }, "1"), "Picture & effects"), picHead, remixLink, picTip, recentBox, framing, picInput, addInput);
 
     // ---------------------------------------------------------------- effects: state and live preview
     const fxNow = () => FX.forKind(S.fx, S.visual ? S.visual.kind : "image");
@@ -987,11 +1104,13 @@
       refresh();
     }
     fxReset.addEventListener("click", () => {
+      noteNow(); // a change made just before stays one Undo away
       S.fx = FX.normalize({});
       if (S.parts.length) { S.parts = []; PT.sel = -1; PT.mode = null; PT.overKey = ""; }
       if (S.visual && S.visual.kind === "slides") for (const x of S.visual.slides) x.parts = [];
       topInput.value = botInput.value = "";
       drawCap(); renderPreview(); refresh();
+      ptoast("Effects reset", true);
     });
     const onText = () => {
       S.fx = FX.normalize({ ...S.fx, top: topInput.value, bottom: botInput.value });
@@ -1448,6 +1567,7 @@
       requestAnimationFrame(() => { const th = slideStrip.children[j]; if (th) th.scrollIntoView({ block: "nearest", inline: "nearest" }); });
     }
     function removeSlide() {
+      noteNow();
       const v = S.visual;
       stopAll();
       v.slides.splice(v.sel, 1);
@@ -1461,10 +1581,11 @@
         picImg.src = x.url;
         S.tab = "crop";
         requestAnimationFrame(() => { applyCrop(); drawCap(); tilesSoon(); });
-        ptoast("One photo left: it's a photo sticker now");
+        ptoast("One photo left: it's a photo sticker now", true);
       } else {
         v.sel = Math.min(v.sel, v.slides.length - 1);
         showSlide(v.sel, false);
+        ptoast("Photo removed", true);
       }
       refresh();
     }
@@ -1822,7 +1943,7 @@
         CUT.working = false; CUT.progress = "";
         refresh();
       }
-      if (ok) ptoast("Background removed. Undo brings the photo back.");
+      if (ok) ptoast("Background removed", true);
     }
     // GIFs and videos: a mask for every frame (of a video, the trimmed part), made on the phone in small
     // batches. The file itself stays as it is (a video keeps its sound and can be trimmed again); the
@@ -1892,7 +2013,7 @@
         CUT.working = false; CUT.progress = "";
         refresh();
       }
-      if (ok) ptoast(rest ? "The rest of the trim is cut out too." : "Background removed. Undo brings the original back.");
+      if (ok) ptoast(rest ? "The rest of the trim is cut out too" : "Background removed", true);
       else if (stopped) ptoast("Stopped: nothing was changed.");
     }
     cutStop.addEventListener("click", () => { if (CUT.working && G.abort) G.abort.abort(); });
@@ -2449,7 +2570,7 @@
       try {
         await smart().download((f) => { SM.pct = f; smartCardRefresh(); });
         SM.st = "ready";
-        ptoast("✨ Smart select is ready: tap what should move.");
+        ptoast("Smart select is ready: tap what should move");
         smartWarm();
       } catch (e) {
         SM.st = "error"; SM.msg = String(e.message || e);
@@ -2665,11 +2786,12 @@
     const pResetShape = h("button", { class: "link", onclick: () => { if (PT.mode === "shape") partTool("shape"); setPart({ strokes: [], mask: null, pts: null, joint: null }); } }, ic("reset"), "Back to the plain oval");
     const pRemove = h("button", { class: "btn", onclick: () => {
       if (PT.sel < 0) return;
+      noteNow();
       S.parts.splice(PT.sel, 1);
       PT.sel = Math.min(PT.sel, S.parts.length - 1);
       PT.mode = null;
       partsChanged(); refresh();
-      ptoast("Part removed. Undo brings it back.");
+      ptoast("Part removed", true);
     } }, "Remove this part");
     pAmtIn.addEventListener("input", () => setPart({ amt: +pAmtIn.value / 100 }));
     pSpeedIn.addEventListener("input", () => setPart({ speed: +pSpeedIn.value / 2 }));
@@ -2816,7 +2938,7 @@
     const sndPlay = h("button", { class: "playfab", title: "Play the sticker's sound", "aria-label": "Play the sticker's sound" }, ic("play"));
     const sfxSummary = h("span", { class: "muted grow" });
     const sfxReset = h("button", { class: "link", textContent: "Reset sound effects" });
-    sfxReset.addEventListener("click", () => { S.afx = AFX.normalize({}); gapIn.value = String(Math.round(AFX.DEFAULTS.gap * 100)); refresh(); });
+    sfxReset.addEventListener("click", () => { noteNow(); S.afx = AFX.normalize({}); gapIn.value = String(Math.round(AFX.DEFAULTS.gap * 100)); refresh(); ptoast("Sound effects reset", true); });
     const sfxBar = h("div", { class: "fxbar", style: "margin-top:12px" }, sndPlay, sfxSummary, sfxReset);
     const fmtX = (v) => (v === 0.5 ? "½" : v === 0.75 ? "¾" : v === 1.25 ? "1¼" : v === 1.5 ? "1½" : String(v)) + "×";
     // Speed
@@ -2863,7 +2985,8 @@
         h("div", { class: "muted", style: "margin-top:10px" }, "«Louder» evens out and boosts quiet sounds without distorting them.")),
     };
     const STABS = [["trim", "Trim"], ["speed", "Speed"], ["loop", "Loop"], ["pitch", "Pitch"], ["effects", "Effects"], ["overlap", "Overlap"], ["volume", "Volume"]];
-    const sTabBtns = Object.fromEntries(STABS.map(([id, label]) => [id, h("button", { class: "tab", textContent: label, onclick: () => { S.stab = id; refresh(); } })]));
+    const STAB_ICON = { trim: "trim", speed: "gauge", loop: "repeat", pitch: "music", effects: "waves", overlap: "layers", volume: "speaker" };
+    const sTabBtns = Object.fromEntries(STABS.map(([id, label]) => [id, h("button", { class: "tab", onclick: () => { S.stab = id; refresh(); } }, ic(STAB_ICON[id]), label)]));
     const sfxBox = h("div", { style: "display:none" }, sfxBar, h("div", { class: "tabs stabs" }, Object.values(sTabBtns)), Object.values(sPanes));
 
     // ---- extra sounds: a second channel of short sounds over the background, each starting at its own moment
@@ -3026,7 +3149,10 @@
         let at = clampAt(d.at0 + (dx / d.W) * LAY.L);
         const snapT = (10 / d.W) * LAY.L;
         const marks = [0, LAY.cursor, ...S.layers.filter((y) => y !== x).map((y) => y.at + y.len)];
-        for (const m of marks) if (Math.abs(at - m) < snapT) { at = m; break; }
+        let snapped = null;
+        for (const m of marks) if (Math.abs(at - m) < snapT) { at = m; snapped = m; break; }
+        if (snapped !== null && d.snapped !== snapped) buzz("tick");
+        d.snapped = snapped;
         x.at = r2(clampAt(at));
       } else LAY.cursor = r2(clampAt(((ev.clientX - d.left) / d.W) * LAY.L));
       drawLayers();
@@ -3105,9 +3231,10 @@
     lsRemove.addEventListener("click", () => {
       const x = selLayer();
       if (!x) return;
+      noteNow();
       S.layers = S.layers.filter((y) => y !== x);
       LAY.sel = null;
-      ptoast("Sound removed. Undo brings it back.");
+      ptoast("Sound removed", true);
       refresh();
     });
     lsVol.addEventListener("input", () => { const x = selLayer(); if (x) { x.vol = +lsVol.value / 100; refresh(); } });
@@ -3178,7 +3305,7 @@
       requestAnimationFrame(drawLayers);
     }
 
-    const soundSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "2"), "Sound"),
+    const soundSection = h("section", { style: "display:none" }, h("h2", null, h("span", { class: "n" }, "2"), "Sound"),
       h("div", { class: "seg srcseg" }, ownBtn, fileBtn, micBtn, webBtn, noneBtn),
       h("div", { style: "margin-top:12px" }, ownNote, searchBox, recBox),
       h("div", { class: "fileui0" }), silentBox, sfxBox, layBox, soundSummary, audInput);
@@ -3622,9 +3749,9 @@
     const saveMeta = () => store.set(META_KEY, { pack: packInput.value, author: authorInput.value });
     packInput.addEventListener("change", saveMeta);
     authorInput.addEventListener("change", saveMeta);
-    const accurateChk = h("input", { type: "checkbox", checked: !!store.get("waas-accurate", false), style: "width:20px;height:20px" });
+    const accurateChk = h("input", { type: "checkbox", checked: !!store.get("waas-accurate", false), "aria-label": "Accurate video frames" });
     accurateChk.addEventListener("change", () => store.set("waas-accurate", accurateChk.checked));
-    const createBtn = h("button", { class: "big", textContent: "Create sticker" });
+    const createBtn = h("button", { class: "big", id: "create", textContent: "Create sticker" });
     const cancelBtn = h("button", { class: "big alt", textContent: "Cancel", style: "display:none;margin-top:10px" });
     const barIn = h("div");
     const bar = h("div", { class: "bar", style: "display:none" }, barIn);
@@ -3636,11 +3763,23 @@
     const resInfo = h("div", { class: "muted", style: "margin-top:8px" });
     const staleNote = h("div", { class: "note stale", style: "display:none;margin-top:8px" }, "You changed something: tap «Create sticker» again to update it.");
     const result = h("div", { class: "result", style: "display:none" }, resImg, h("div", { class: "row", style: "justify-content:center" }, playBoth), resInfo, staleNote, resAudio);
-    const createSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "3"), "Create"),
-      h("details", null, h("summary", null, "Pack name, author and options"),
-        h("label", { class: "f" }, "Pack name"), packInput, h("label", { class: "f" }, "Author"), authorInput,
-        h("label", { class: "row", style: "margin-top:12px" }, accurateChk,
-          h("span", null, "Accurate video frames (slower)", h("div", { class: "muted" }, "Reads every frame one by one. Use it if a video sticker looks jerky.")))),
+    // «Sticker details»: a row that opens to the pack name, author and the slow-but-exact video option.
+    const metaSub = h("small");
+    const metaSync = () => {
+      const pk = packInput.value.trim(), au = authorInput.value.trim();
+      metaSub.textContent = pk || au ? [pk ? "«" + pk + "»" : "", au].filter(Boolean).join(" · ") : "Pack name, author and options";
+    };
+    packInput.addEventListener("input", metaSync);
+    authorInput.addEventListener("input", metaSync);
+    metaSync();
+    const metaBox = h("details", { class: "meta" },
+      h("summary", null, ic("tag"), h("span", { class: "grow" }, "Sticker details", metaSub), lab(h("span", { class: "chev" }), "down")),
+      h("div", { class: "in" },
+        h("label", { class: "f", style: "margin-top:0" }, "Pack name"), packInput, h("label", { class: "f" }, "Author"), authorInput,
+        h("label", { class: "row", style: "margin-top:14px;flex-wrap:nowrap;align-items:flex-start" },
+          h("span", { class: "grow" }, "Accurate video frames (slower)", h("div", { class: "muted" }, "Reads every frame one by one. Use it if a video sticker looks jerky.")), accurateChk)));
+    const createSection = h("section", { style: "display:none" }, h("h2", null, h("span", { class: "n" }, "3"), "Create"),
+      metaBox,
       createBtn, cancelBtn, missing, bar, status, result);
 
     const setStatus = (txt, frac, isErr) => {
@@ -3697,10 +3836,12 @@
         saveMeta();
         showResult(res, key);
         setStatus("Sticker ready. Check it, then send it below.", 1);
+        buzz("success");
         setTimeout(() => sendSection.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
         keepInLibrary(res);
       } catch (e) {
         setStatus(e.name === "AbortError" ? "Cancelled." : "Error: " + friendly(e), 0, e.name !== "AbortError");
+        if (e.name !== "AbortError") buzz("error");
       }
       refresh();
     });
@@ -3717,16 +3858,19 @@
 
     // ---------------------------------------------------------------- 4. send
     const chatName = h("span");
-    const sendOpenBtn = h("button", { class: "big" }, "Send to open chat ", chatName);
-    const sendFwdBtn = h("button", { class: "big alt", textContent: "Send to «You», then choose chats…" });
-    const sendSelfBtn = h("button", { class: "big alt", textContent: "Only save to «You» chat" });
-    const saveBtn = h("button", { class: "big alt", textContent: "Save files to Downloads" });
+    // A row of the send list: a round icon, what it does (and a second line), a chevron.
+    const sendRow = (icn, txt, sub, main) => h("button", { class: "srow" + (main ? " main" : "") },
+      h("span", { class: "si" }, ic(icn)), h("span", { class: "tl" }, txt, sub ? h("small", null, sub) : null), lab(h("span", { class: "chev" }), "right"));
+    const sendOpenBtn = sendRow("send", h("span", null, "Send to open chat ", chatName), null, true);
+    const sendFwdBtn = sendRow("forward", "Send to «You», then choose chats…", "Opens WhatsApp's Forward window");
+    const sendSelfBtn = sendRow("person", "Only save to «You» chat", "Keep it to send later");
+    const saveBtn = sendRow("save", "Save files to Downloads", "The sticker and its sound, as files");
     const sendStatus = h("div", { class: "status" });
     const waNote = h("div", { class: "note" });
-    const sendSection = h("section", { class: "off" }, h("h2", null, h("span", { class: "n" }, "4"), "Send"),
-      waNote, h("div", { class: "stack" }, sendOpenBtn, sendFwdBtn, sendSelfBtn, saveBtn), sendStatus,
-      h("div", { class: "muted", style: "margin-top:10px" },
-        "Tip: to keep a sticker for later, send it to «You», then long-press it in WhatsApp and add it to favourites."));
+    const sendSection = h("section", { style: "display:none" }, h("h2", null, h("span", { class: "n" }, "4"), "Send"),
+      waNote, h("div", { class: "slist", style: "margin-top:2px" }, sendOpenBtn, sendFwdBtn, sendSelfBtn, saveBtn), sendStatus,
+      h("div", { class: "muted tip" }, ic("info"),
+        h("span", null, "To keep a sticker for later, send it to «You», then long-press it in WhatsApp and add it to favourites.")));
 
     const activeChatName = () => {
       try {
@@ -3753,7 +3897,8 @@
         statusEl.className = "status err";
         return false;
       }
-      statusEl.textContent = forward ? "Sent. Pick the chats in WhatsApp's Forward window." : "Sent ✓";
+      statusEl.textContent = forward ? "Sent. Pick the chats in WhatsApp's Forward window." : "Sent";
+      buzz("success");
       if (res.libId) {
         if (S.lib.last === res.libId) S.lib.lastSent = true;
         WAAS.lib.markSent(res.libId).catch((e) => log("warn", "ui:lib-sent", e));
@@ -3817,11 +3962,17 @@
     const toastEl = h("div", { class: "toast", role: "status" });
     let toastTimer = 0;
     // Short message inside the panel (the Android toast is for when the panel closes).
-    const ptoast = (txt) => {
-      toastEl.textContent = txt;
+    // withUndo: the message carries an «Undo» button (and stays a little longer).
+    const ptoast = (txt, withUndo) => {
+      if (withUndo) {
+        const u = h("button", { class: "tu" }, "Undo");
+        u.addEventListener("click", () => { toastEl.classList.remove("on"); step(-1); });
+        toastEl.replaceChildren(h("span", { class: "grow" }, txt), u);
+      } else toastEl.textContent = txt;
+      toastEl.classList.toggle("act", !!withUndo);
       toastEl.classList.add("on");
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toastEl.classList.remove("on"), 1800);
+      toastTimer = setTimeout(() => toastEl.classList.remove("on", "act"), withUndo ? 4500 : 1800);
     };
     // Bottom bar: the next step stays in reach while you scroll through the options.
     const dockTxt = h("div", { class: "txt" });
@@ -3838,6 +3989,11 @@
     const sheet = h("div", { class: "sheet" }, header, body, libView, dock, toastEl);
     root.append(sheet);
     closeBtn.addEventListener("click", () => hide());
+    // A light tick when you pick something (a choice, a switch, a tool, a filter).
+    sheet.addEventListener("click", (ev) => {
+      const b = ev.target.closest && ev.target.closest(".seg button, .tgl, .chipb, .tab, .tile, .slth");
+      if (b && !b.disabled) buzz("tick");
+    });
     logBtn.addEventListener("click", () => shareLog());
     sheet.addEventListener("pointerdown", (ev) => {
       if (menu.style.display === "none") return;
@@ -3886,6 +4042,7 @@
       libView.replaceChildren();
       libView.style.display = "none";
       body.style.display = "";
+      RECENT.done = false;
       setHeader();
       refresh();
     }
@@ -3986,7 +4143,7 @@
           refresh();
           noteNow();
           body.scrollTop = 0;
-          ptoast(had ? "Opened. Undo brings back what you had." : "Opened for editing");
+          ptoast("Opened for editing", had);
         } catch (e) {
           log("warn", "ui:lib-edit", e);
           if (LIB.open) { st.className = "status err"; st.textContent = "Could not open it: " + friendly(e); busyAll(false); }
@@ -4158,7 +4315,7 @@
         noteNow();
         body.scrollTop = 0;
         log("info", "ui:remix", { sound: !!files.ogg, webpBytes: files.webp.size, kind: S.visual && S.visual.kind });
-        ptoast(had ? "Ready to remix. Undo brings back what you had." : "Ready to remix");
+        ptoast("Ready to remix", had);
       } catch (e) {
         log("warn", "ui:remix", e);
         ptoast("Could not open it: " + friendly(e));
@@ -4214,7 +4371,10 @@
     };
     for (const tb of sheet.querySelectorAll(".tabs")) tb.addEventListener("scroll", fadeTabs, { passive: true });
     let scrollRaf = 0;
-    body.addEventListener("scroll", () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateDock(); sheet.classList.toggle("scrolled", body.scrollTop > 4); }); }, { passive: true });
+    body.addEventListener("scroll", () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateDock(); sheet.classList.toggle("scrolled", body.scrollTop > 4);
+      // The square is pinned at the top: a thin line under it says so.
+      const sr = stage.getBoundingClientRect(), br = body.getBoundingClientRect();
+      sheet.classList.toggle("stuck", !!stage.offsetParent && body.scrollTop > 4 && Math.abs(sr.top - br.top) < 1.5); }); }, { passive: true });
     libView.addEventListener("scroll", () => sheet.classList.toggle("scrolled", libView.scrollTop > 4), { passive: true });
     // Segmented controls: the raised thumb slides under the chosen button. Switches tell screen readers their state.
     const syncSegs = () => {
@@ -4430,7 +4590,12 @@
       const busy = G.busy;
       const v = S.visual;
       picBtn.disabled = busy;
-      picBtn.textContent = v ? (v.kind === "slides" ? "Choose other pictures" : "Change picture") : "Choose photo, GIF or video";
+      picBtn.textContent = v ? "Change" : "Choose photo, GIF or video";
+      picBtn.title = v ? (v.kind === "slides" ? "Choose other pictures" : "Change picture") : "";
+      picSection.classList.toggle("has", !!v);
+      hero.style.display = v ? "none" : "";
+      if (v) recentBox.style.display = "none";
+      else if (!RECENT.done) loadRecent();
       picTip.style.display = v ? "none" : "";
       slideBox.style.display = v && v.kind === "slides" ? "" : "none";
       toSlidesLink.style.display = v && v.kind === "image" ? "" : "none";
@@ -4493,7 +4658,7 @@
         renderPreview();
       }
 
-      soundSection.classList.toggle("off", !v);
+      soundSection.style.display = v ? "" : "none";
       const ownOk = !!(v && v.kind === "video" && S.videoAudio);
       ownBtn.disabled = busy || !ownOk;
       fileBtn.disabled = micBtn.disabled = busy && !R.mr;
@@ -4543,16 +4708,20 @@
       }
       soundSummary.textContent = p.missing || p.silent ? "" : `Sticker length: ${fmtT(stickerLength(p))}` + (!isStill(p.visual.kind) && Math.abs(p.visual.disp - p.audio.dur) > 0.05 ? ` (picture ${fmtT(p.visual.disp)}, sound ${fmtT(p.audio.dur)})` : "");
 
-      createSection.classList.toggle("off", !!p.missing && !S.result);
+      createSection.style.display = v || S.result ? "" : "none";
       missing.textContent = p.missing && v ? p.missing : p.silent && v ? "No sound: it will be a regular sticker." : "";
       const stale = !!S.result && S.resultKey !== paramsKey();
       createBtn.disabled = busy || !!p.missing;
-      createBtn.textContent = S.result ? (stale ? "Create sticker again" : "✓ Created — create again") : "Create sticker";
+      if (createBtn.dataset.t !== (S.result ? (stale ? "again" : "done") : "new")) {
+        createBtn.dataset.t = S.result ? (stale ? "again" : "done") : "new";
+        lab(createBtn, S.result && !stale ? "check" : null, S.result ? (stale ? "Create sticker again" : "Created — create again") : "Create sticker");
+      }
+      createBtn.classList.toggle("done", !!S.result && !stale);
       cancelBtn.style.display = busy && G.abort && WAAS.activeRun && /^create/.test(WAAS.activeRun) ? "" : "none";
       staleNote.style.display = stale ? "" : "none";
       result.style.opacity = stale ? ".5" : "";
 
-      sendSection.classList.toggle("off", !S.result);
+      sendSection.style.display = S.result ? "" : "none";
       const chat = activeChatName();
       chatName.textContent = chat ? "(" + chat.slice(0, 28) + ")" : "";
       sendOpenBtn.disabled = busy || !S.result || !WAAS.waReady || !chat;
@@ -4576,6 +4745,7 @@
     let visible = false;
     function show() {
       fit();
+      RECENT.done = false;
       host.style.display = "";
       visible = true;
       refresh();

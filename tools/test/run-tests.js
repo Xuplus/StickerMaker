@@ -417,6 +417,14 @@ async function effectsUiTests(browser, base) {
   await page.waitForTimeout(300);
   const pv = await page.evaluate(() => { const img = WAAS.ui._root.querySelector(".crop img"); return { filter: img.style.filter, transform: img.style.transform, summary: WAAS.ui._root.querySelector(".fxbar").textContent }; });
   check("effects ui: the square previews the filter and the motion", /grayscale\(1\)/.test(pv.filter) && /translate/.test(pv.transform) && /B&W · Shake/.test(pv.summary), JSON.stringify(pv));
+  // «Reset effects» says so, with an Undo button right in the message.
+  check("effects ui: picking an option gives a light tick", (await page.evaluate(() => window.__haptics || [])).includes("tick"), "");
+  await page.locator("#waas-root .fxbar").first().getByRole("button", { name: "Reset effects" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.fx.filter === "none" && WAAS.ui._root.querySelector(".toast.on .tu"), null, { timeout: 5000 });
+  await page.locator("#waas-root .toast .tu").click();
+  await page.waitForFunction(() => WAAS.ui._state.fx.filter === "bw" && WAAS.ui._state.fx.motion === "shake", null, { timeout: 10000 }).catch(() => {});
+  const undone = await page.evaluate(() => ({ filter: WAAS.ui._state.fx.filter, motion: WAAS.ui._state.fx.motion }));
+  check("effects ui: Undo in the «Effects reset» message brings them back", undone.filter === "bw" && undone.motion === "shake", JSON.stringify(undone));
   await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Text" }).click();
   await page.locator('#waas-root input[placeholder="Top text"]').fill("me when");
   await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
@@ -596,6 +604,13 @@ async function uiTests(browser, base) {
 
   await page.evaluate(() => WAAS.ui.show());
   await page.screenshot({ path: path.join(OUT, "ui-1-empty.png") });
+  // First screen: what to do first, nothing that can't be used yet.
+  const first = await page.evaluate(() => {
+    const R = WAAS.ui._root, secs = [...R.querySelectorAll("section")];
+    return { hero: !!R.querySelector(".hero") && R.querySelector(".hero").offsetParent !== null, shown: secs.filter((x) => x.offsetParent !== null).length,
+      title: R.querySelector(".hero h2").textContent };
+  });
+  check("ui: the first screen explains the app and shows only the first step", first.hero && first.shown === 1 && /sticker with sound/.test(first.title), JSON.stringify(first));
 
   // Picture: video with sound
   await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "clip.mp4"));
@@ -603,6 +618,8 @@ async function uiTests(browser, base) {
   await page.waitForTimeout(500);
   const mode = await page.evaluate(() => WAAS.ui._state.audioMode);
   check("ui: video with sound selects «Video's sound»", mode === "own", mode);
+  const steps = await page.evaluate(() => ({ shown: [...WAAS.ui._root.querySelectorAll("section")].map((x) => x.offsetParent !== null), hero: WAAS.ui._root.querySelector(".hero").offsetParent !== null }));
+  check("ui: with a picture, Sound and Create appear; Send waits for the sticker", !steps.hero && steps.shown.join() === "true,true,true,false", JSON.stringify(steps));
   await page.screenshot({ path: path.join(OUT, "ui-2-video.png"), fullPage: false });
 
   // Fake WhatsApp so the send buttons can be exercised.
@@ -616,6 +633,8 @@ async function uiTests(browser, base) {
   await page.locator("#waas-root .body").getByRole("button", { name: "Create sticker" }).click();
   await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 240000 });
   check("ui: create from video", true, `${Date.now() - t0} ms`);
+  const made = await page.evaluate(() => ({ send: [...WAAS.ui._root.querySelectorAll("section")][3].offsetParent !== null, buzz: (window.__haptics || []).slice(), rows: WAAS.ui._root.querySelectorAll(".slist .srow").length }));
+  check("ui: once created, the Send list appears and the phone confirms with a short vibration", made.send && made.rows === 4 && made.buzz.includes("success"), JSON.stringify(made));
   await page.evaluate(() => WAAS.ui._root.querySelector(".result").scrollIntoView());
   await page.screenshot({ path: path.join(OUT, "ui-3-created.png") });
 
@@ -681,7 +700,9 @@ async function themeTests(browser, base) {
 
   // Shorten the clip so both cuts are away from the edges.
   await page.evaluate(() => WAAS.ui._vTrim.setRange(1, 4));
-  await page.evaluate(() => WAAS.ui._root.querySelector(".track").scrollIntoView({ block: "center" }));
+  // Below the square, which stays pinned at the top while you scroll the effects.
+  // (The panel is zoomed: on-screen sizes are scaled, scroll positions are not.)
+  await page.evaluate(() => { const b = WAAS.ui._root.querySelector(".body"), br = b.getBoundingClientRect(), z = br.height / b.clientHeight, r = WAAS.ui._root.querySelector(".track").getBoundingClientRect(); b.scrollTop += (r.top - (br.top + br.height * 0.6)) / z; });
   const knob = page.locator("#waas-root .cut .knob").first();
   const kb = await knob.boundingBox();
   const tb = await page.locator("#waas-root .track").first().boundingBox();
@@ -763,7 +784,7 @@ async function undoTests(browser, base) {
     await page.waitForTimeout(150);
     await page.waitForFunction(() => { const H = WAAS.ui._history; return !H.restoring && H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 15000 });
   };
-  const undo = page.getByRole("button", { name: "Undo" }), redo = page.getByRole("button", { name: "Redo" });
+  const undo = page.locator("#waas-root header").getByRole("button", { name: "Undo" }), redo = page.locator("#waas-root header").getByRole("button", { name: "Redo" });
   check("undo: nothing to undo at first", await undo.isDisabled(), "");
   await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
   await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
@@ -879,7 +900,7 @@ async function libraryTests(browser, base) {
   await page.waitForSelector("#waas-root .ltile");
   const tiles = await page.locator("#waas-root .ltile").count();
   const head = await page.locator("#waas-root h1").innerText();
-  const undoHidden = await page.getByRole("button", { name: "Undo" }).isHidden();
+  const undoHidden = await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).isHidden();
   check("library: grid shows every sticker, header becomes «My stickers»", tiles === 2 && head === "My stickers" && undoHidden, JSON.stringify({ tiles, head, undoHidden }));
   await page.screenshot({ path: path.join(OUT, "lib-1-grid.png") });
   await page.locator("#waas-root .ltile").nth(1).click();
@@ -918,7 +939,7 @@ async function libraryTests(browser, base) {
   });
   check("library: edit again restores picture, effects and sound trim, shown as created",
     ed.filter === "noir" && ed.kind === "image" && ed.trim && ed.trim.join() === "0.5,2" && /Created/.test(ed.created), JSON.stringify(ed));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(700);
   const back = await page.evaluate(() => WAAS.ui._snapshot().fx.filter);
   check("library: undo after «Edit again» brings back what you had", back === "sepia", back);
@@ -997,7 +1018,7 @@ async function silentTests(browser, base) {
   const r2 = await make();
   check("silent: «6 s» makes a 6 s moving sticker (and the preview follows)", !r2.ogg && r2.animated && r2.anim && Math.abs(r2.dur - 6) < 0.05 && Math.abs(pvL - 6) < 0.01, JSON.stringify({ r2, pvL }));
   await page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo", exact: true }).click();
   await page.waitForTimeout(300);
   const lenUndo = await page.evaluate(() => WAAS.ui._state.silentLen);
   check("silent: undo brings back the previous length", lenUndo === 0, String(lenUndo));
@@ -1106,7 +1127,7 @@ async function slidePartsTests(browser, base) {
   await page.locator("#waas-root .tab", { hasText: "Parts" }).click();
   await page.getByRole("button", { name: "Remove this part" }).click();
   await settled();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo", exact: true }).click();
   await page.waitForTimeout(400);
   const undone = await page.evaluate(() => ({ n: WAAS.ui._state.parts.length, toast: WAAS.ui._root.querySelector(".toast").textContent }));
   check("slideparts: undo brings back a removed part (as «moving parts»)", undone.n === 1 && /moving parts/.test(undone.toast), JSON.stringify(undone));
@@ -1187,7 +1208,7 @@ async function slideTests(browser, base) {
   await page.getByRole("button", { name: "Remove this photo" }).click();
   await page.waitForTimeout(700);
   const n2 = await page.evaluate(() => WAAS.ui._state.visual.slides.length);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(700);
   const n3 = await page.evaluate(() => ({ n: WAAS.ui._state.visual.slides.length, names: WAAS.ui._state.visual.slides.map((x) => x.file.name), trans: WAAS.ui._state.slideOpts.trans }));
   check("slides: undo brings a removed photo back in its place", n2 === 2 && n3.n === 3 && n3.names.join() === "wide.png,face.png,lr.png" && n3.trans === "slide", JSON.stringify({ n2, n3 }));
@@ -1285,7 +1306,7 @@ async function layerTests(browser, base) {
   await settled();
   const at3 = await page.evaluate(() => WAAS.ui._state.layers[0].at);
   check("layers: dragging a sound moves it (stops at the start)", at3 === 0, String(at3));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(700);
   const at4 = await page.evaluate(() => WAAS.ui._state.layers.map((x) => x.at));
   check("layers: undo puts it back where it was", at4.length === 1 && Math.abs(at4[0] - at2.at) < 0.001, JSON.stringify(at4));
@@ -1310,7 +1331,7 @@ async function layerTests(browser, base) {
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await settled();
   const n1 = await page.evaluate(() => WAAS.ui._state.layers.length);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(700);
   const n2 = await page.evaluate(() => WAAS.ui._state.layers.length);
   check("layers: remove, and undo brings it back", n1 === 1 && n2 === 2, JSON.stringify({ n1, n2 }));
@@ -1411,7 +1432,7 @@ async function remixTests(browser, base) {
   await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result !== window.__prev && WAAS.ui._state.result.libId, null, { timeout: 240000 });
   const n = await page.evaluate(async () => (await WAAS.lib.list()).length);
   check("remix: the remix can be created and is kept as a new sticker", n === 2, String(n));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(900);
   const back = await page.evaluate(() => ({ filter: WAAS.ui._state.fx.filter, name: WAAS.ui._state.visual.file.name }));
   check("remix: undo brings back what you had before", back.filter === "sepia" && back.name === "anim.gif", JSON.stringify(back));
@@ -1493,11 +1514,11 @@ async function cutoutTests(browser, base) {
   await settled();
   const v3 = await vis(), p3 = await pix();
   check("cut-out: no outline and no shadow is the bare cut-out", v3.isBase && p3.white < 0.002 && p3.shade < 0.002, JSON.stringify({ v3, p3 }));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForFunction(() => WAAS.ui._state.visual?.edge?.shadow && !WAAS.ui._history.restoring, null, { timeout: 30000 });
   const v4 = await vis(), t4 = await toast();
   check("cut-out: undo brings the shadow back", v4.edge.outline === "none" && v4.edge.shadow && /Undone: outline and shadow/.test(t4), JSON.stringify({ v4, t4 }));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForFunction(() => WAAS.ui._state.visual?.edge?.outline === "thick" && !WAAS.ui._history.restoring, null, { timeout: 30000 });
   check("cut-out: and the thick outline", (await pix()).w === p2.w, "");
 
@@ -1520,7 +1541,7 @@ async function cutoutTests(browser, base) {
   await settled();
   const pane5 = await page.locator("#waas-root .pane:visible").first().innerText();
   check("cut-out: «Back to the original photo» puts the photo back", /Remove the background/.test(pane5), pane5.slice(0, 80));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForFunction(() => { const e = WAAS.ui._state.visual?.edge; return e && e.outline === "thick" && !WAAS.ui._history.restoring; }, null, { timeout: 30000 });
   check("cut-out: undo goes back to the cut-out", /Undone: cut-out/.test(await toast()), await toast());
   await page.getByRole("button", { name: /Back to the original photo/ }).click();
@@ -1622,7 +1643,7 @@ async function cutoutMovingTests(browser, base) {
   await page.waitForFunction(() => WAAS.ui._state.visual.matte.outline === "thick", null, { timeout: 10000 });
   await settled();
   check("cut-out moving: outline changes at once, without asking the app again", (await maskCalls()) === n1, "");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForFunction(() => WAAS.ui._state.visual?.matte?.outline === "thin" && !WAAS.ui._history.restoring, null, { timeout: 30000 });
   check("cut-out moving: undo the outline", /Undone: outline and shadow/.test(await toast()), await toast());
 
@@ -1637,7 +1658,7 @@ async function cutoutMovingTests(browser, base) {
   await settled();
   const g2 = await shown();
   check("cut-out moving: «Back to the original GIF» shows it whole again", g2.corner === 255 && g2.side === 255 && g2.crop.z === 1 && /Remove the background/.test(await pane().innerText()), JSON.stringify(g2));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForFunction(() => WAAS.ui._state.visual?.matte && !WAAS.ui._history.restoring, null, { timeout: 30000 });
   await page.waitForTimeout(200);
   const g3 = await shown();
@@ -1918,7 +1939,7 @@ async function partsTests(browser, base) {
   await settled();
 
   // Undo puts the part back as it was.
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForFunction(() => WAAS.ui._state.parts[0]?.when === "steady" && !WAAS.ui._history.restoring, null, { timeout: 10000 });
   check("parts: undo brings back the previous timing", /Undone: moving parts/.test(await toast()), await toast());
 
@@ -1984,7 +2005,7 @@ async function partsTests(browser, base) {
   const two = await parts(), pane2 = await pane().innerText();
   check("parts: a second part, selected", two.length === 2 && /2 · Jiggle/.test(pane2) && (await page.evaluate(() => WAAS.ui._parts.PT.sel)) === 1, pane2.slice(0, 80));
   await pane().getByRole("button", { name: "Remove this part" }).click();
-  check("parts: «Remove this part» removes it", (await parts()).length === 1 && /Undo brings it back/.test(await toast()), await toast());
+  check("parts: «Remove this part» removes it", (await parts()).length === 1 && /Part removed/.test(await toast()) && await page.locator("#waas-root .toast .tu").isVisible(), await toast());
   await settled();
 
   // A see-through picture with an outline: the part stays on the same spot of the picture.
@@ -2172,7 +2193,7 @@ async function smartTests(browser, base) {
   const pOval = (await parts()).at(-1);
   check("smart: «Back to the plain oval» drops the shape", !pOval.mask && !pOval.joint && !pOval.pts, JSON.stringify(pOval).slice(0, 160));
   await settled();
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.locator("#waas-root header").getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(200);
   check("smart: undo brings the shape back", !!(await parts()).at(-1).mask, "");
   // The sticker is made with the shaped part.

@@ -35,13 +35,13 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
 
 ## Make a sticker
 
-1. Tap the green **speaker button**.
-2. **Picture:** choose a photo, GIF or video. Pick **several photos at once** for a slideshow (see below). With a chat open in WhatsApp, **↻ Remix a sticker from this chat** starts from a sticker someone sent (see *Remix* below). The square is your sticker:
+1. Tap the green **speaker button**. The panel opens on a short welcome: **Choose photo, GIF or video**, **Remix a sticker from this chat** (when a chat is open in WhatsApp) and *Your latest stickers* (tap one to open it in My stickers). The next steps appear as you reach them: *Sound* and *Create* once you have a picture, *Send* once the sticker is made.
+2. **Picture:** choose a photo, GIF or video. Pick **several photos at once** for a slideshow (see below). With a chat open in WhatsApp, **Remix a sticker from this chat** starts from a sticker someone sent (see *Remix* below). Once chosen, its name shows at the top with a small **Change** button. The square is your sticker:
    - pinch to zoom and drag to move the picture inside it;
    - double-tap, or use the *Fit whole picture* / *Fill the square* buttons, to switch between showing everything (transparent edges) and filling the square;
    - for a video, choose the part you want on the strip of frames under the picture (see *Trimming* below).
 
-   **Effects** (tabs under the square; the square previews them live, ▶ plays the preview, *Reset effects* undoes everything):
+   **Effects** (the tools under the square, all in view at once: tap one to open its options; a dot marks the ones in use. The square previews them live and stays at the top of the screen while you scroll through the options; ▶ plays the preview, *Reset effects* undoes everything, and its message has an **Undo** button):
    - **Crop:** *Mirror* and *Upside down*, as well as Fit / Fill.
    - **Cut out** (photos): **✂ Remove the background** keeps the person, pet or thing in front and makes the rest see-through, like a real sticker. It runs on the phone (Google's ML Kit through Google Play services); the photo is not uploaded. The first time, Play services downloads the tool (a few MB), and the tab shows the progress. Then choose a **White outline** (None, Thin or Thick) and a **Shadow**; both follow the shape. *Back to the original photo* undoes the cut-out. A picture that is already see-through (a PNG, a sticker) gets the outline and shadow straight away.
    - **Cut out** (GIFs and videos): the same, frame by frame. The panel sends the frames to the app in small batches (a GIF: every frame, or about 12 a second for long fast GIFs; a video: only the trimmed part, 5–12 frames a second, about 60 at most, blended in between; a frame that repeats the one before reuses its mask) and shows *Frame 12 of 48 · about 20 s left*, with *Cancel*; after the first time the tab says about how long it will take before you start. The GIF or video itself is kept as it is, with a mask per frame on top, so a video keeps its own sound and can still be trimmed. Outline and shadow change instantly. If a new trim reaches parts that were not cut out yet, the *Trim* and *Cut out* tabs say so and **✂ Cut out the rest** does just those. *Back to the original GIF/video* removes the cut-out; Undo and My stickers keep it.
@@ -76,7 +76,7 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - *None* (or no sound at all) makes a regular, silent sticker. *How long it lasts* sets its length (*Auto* picks one). A photo without moving parts or an *Animate* effect becomes a still sticker; a video plays without its sound.
    - *Search* finds meme sounds on [myinstants.com](https://www.myinstants.com) without downloading anything yourself: ▶ to listen, **Use** to pick one.
 
-   **Sound effects** (tabs under the sound; ▶ next to them plays the processed sound, *Reset sound effects* undoes everything):
+   **Sound effects** (the tools under the sound; ▶ next to them plays the processed sound, *Reset sound effects* undoes everything):
    - **Trim:** see *Trimming* below. **⟷ Match picture length** makes the sound exactly as long as the video clip or GIF.
    - **Speed:** ½× to 3×; Forward, Reverse or Boomerang. *Keep the voice pitch* changes only the speed; without it, faster sounds higher and slower sounds deeper, like a tape.
    - **Loop** (with a GIF or video):
@@ -95,14 +95,16 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices:
    - Drag a sound along the line to move it; it snaps to the start, the marker and the ends of the other sounds. Tap one to select it: ◀ ▶ nudge it by 0.05 s, *Move to the marker*, *Volume* (0–200%), *▶ Hear it* (plays from just before), *Remove*.
    - Overlapping sounds stack in rows. *Background volume* turns the background down under them. Up to 12 extra sounds.
    **Trimming** (video and sound): each cut is a thin line over the strip, so you can see exactly where it falls. Drag it by the green knob *under* the strip, so your finger never covers it; the time shows above the line while you drag. The knob follows your finger without jumping, wherever you grab it. For fine steps, use **−** / **+** next to *start* and *end* (0.05 s each; hold to keep going). Tapping the strip away from the cuts moves the play position.
-4. **Create:** the app picks the best size and frame rate that fit WhatsApp's 1 MB limit. Tap **Play with sound** to preview.
-5. **Send:**
+4. **Create:** the app picks the best size and frame rate that fit WhatsApp's 1 MB limit. Tap **Play with sound** to preview. **Sticker details** (above the button) holds the pack name, the author and *Accurate video frames* (slower; use it if a video sticker looks jerky).
+5. **Send** (appears once the sticker is made, as a list):
    - **Send to open chat:** first open the chat in WhatsApp (close the panel with ×), then come back.
    - **Send to «You», then choose chats…:** opens WhatsApp's Forward window so you can pick several chats.
    - **Only save to «You» chat**
    - **Save files to Downloads** saves the `.webp` sticker and `.ogg` sound (if it has one) to `Downloads/AudioStickers`.
 
-**Undo / Redo** (the arrows at the top of the panel) go back and forward through your changes: picture, framing, effects, sound, trims, extra sounds, cut-out, moving parts. A short message says what was undone.
+**Undo / Redo** (the arrows at the top of the panel) go back and forward through your changes: picture, framing, effects, sound, trims, extra sounds, cut-out, moving parts. A short message says what was undone. Messages about something you removed or reset (*Effects reset*, *Part removed*, *Background removed*…) have their own **Undo** button.
+
+The phone gives a light tick when you pick an option, and a short buzz when a sticker is ready or sent (if *touch feedback* is on in the phone's settings).
 
 **My stickers** (the grid button at the top): every sticker you create is kept on the phone, newest first, with what it was made from.
 - Tap one to play it, send it again (to the open chat or to several chats), save its files, or **Edit again**: it opens in the panel exactly as you left it. Creating it again right after a change updates the same entry, unless it was already sent.

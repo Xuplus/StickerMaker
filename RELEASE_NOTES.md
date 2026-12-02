@@ -1,5 +1,6 @@
-- **A fresh, calmer look.** The panel now has a light grey background with white cards (black and dark grey at night), clearer text, and more room between things. It's the first step of a bigger redesign.
-- **Real switches.** On/off options like *Mirror*, *Upside down*, *Shadow*, the fades, *Keep the voice pitch* and *Louder* are now switches, so you can see at a glance what's on.
-- **Choosers that slide.** Picking *Video / File / Record / Search / None*, *Fit / Fill*, a speed or a direction moves a highlight to your choice.
-- **One set of icons.** Buttons use the same clean drawn icons everywhere, instead of emoji that looked different on every phone.
-- Bigger buttons that are easier to hit, a gentle press effect on every button, and easier-to-read warnings.
+- **A friendlier first screen.** The panel opens with one clear thing to do, *Choose photo, GIF or video*, plus *Remix* (when a chat is open) and your latest stickers. The other steps appear as you get to them, and *Send* appears once your sticker is made.
+- **All the effects at a glance.** The effects and sound effects are now a grid of icons. Nothing is hidden off the side of the screen any more, and a dot shows which ones you're using.
+- **The preview stays in view.** While you scroll through an effect's options, the sticker square stays at the top of the screen, so you can see every change.
+- **Undo right in the message.** *Effects reset*, *Part removed*, *Background removed* and similar messages have an **Undo** button.
+- **A tidier Create and Send.** Pack name and author are tucked into a *Sticker details* row. Sending is a simple list: open chat, choose chats, save to «You», or save the files.
+- **A gentle buzz.** You'll feel a light tick when you pick an option, and a short buzz when your sticker is ready or sent.

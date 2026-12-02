@@ -1005,6 +1005,17 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show() }
         }
 
+        /** Things the panel's Settings page asks the app to do: "pageWidth" (the width chooser) or "reload" (WhatsApp). */
+        @JavascriptInterface
+        fun appAction(name: String) {
+            runOnUiThread {
+                when (name) {
+                    "pageWidth" -> chooseLayout()
+                    "reload" -> web.reload()
+                }
+            }
+        }
+
         /** A short vibration that confirms a touch: "tick" (a choice), "success", "error" or "tap".
          *  It follows the phone's own touch-feedback setting. */
         @JavascriptInterface
