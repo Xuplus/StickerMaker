@@ -18,6 +18,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -1002,6 +1003,19 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun toast(text: String) {
             runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show() }
+        }
+
+        /** A short vibration that confirms a touch: "tick" (a choice), "success", "error" or "tap".
+         *  It follows the phone's own touch-feedback setting. */
+        @JavascriptInterface
+        fun haptic(kind: String) {
+            val c = when (kind) {
+                "success" -> HapticFeedbackConstants.CONFIRM
+                "error" -> HapticFeedbackConstants.REJECT
+                "tick" -> HapticFeedbackConstants.CLOCK_TICK
+                else -> HapticFeedbackConstants.KEYBOARD_TAP
+            }
+            runOnUiThread { web.performHapticFeedback(c) }
         }
 
         /** Hides the floating button while the panel is open (it would cover the panel's buttons). */

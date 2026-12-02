@@ -93,6 +93,7 @@
       },
       takeShared() { return "[]"; },
       panelVisible() {},
+      haptic(kind) { (window.__haptics = window.__haptics || []).push(kind); },
       toast() {},
     };
   }

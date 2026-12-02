@@ -14,207 +14,318 @@
 
   const CSS = `
   :host { all: initial; }
-  * { box-sizing: border-box; font-family: system-ui, Roboto, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
-  .sheet { --bg:#ffffff; --fg:#111b21; --muted:#667781; --card:#f0f2f5; --line:#d1d7db; --accent:#00a884; --accent-fg:#fff;
-           --err:#d13b3b; --warn:#b77d00; --sel:rgba(0,168,132,.28); --chk1:#c8c8c8; --chk2:#eeeeee; --dim:rgba(240,242,245,.74);
-           --wave:#54656f; --shadow:0 6px 24px rgba(11,20,26,.18);
-           position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font-size: 15px; color-scheme: light; }
-  .sheet.dark { --bg:#0b141a; --fg:#e9edef; --muted:#8696a0; --card:#1a252d; --line:#2f3d46; --accent:#00a884; --accent-fg:#06110c;
-           --err:#f15c6d; --warn:#e0b44c; --sel:rgba(0,168,132,.32); --chk1:#2f3d46; --chk2:#202c33; --dim:rgba(11,20,26,.72);
-           --wave:#aebac1; --shadow:0 6px 24px rgba(0,0,0,.55); color-scheme: dark; }
-  header { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 4px 0 14px; border-bottom: 1px solid var(--line); flex: none; position: relative; }
-  header h1 { font-size: 16px; font-weight: 700; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ibtn:disabled { opacity: .3; background: none; }
-  .chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: var(--card); color: var(--muted); white-space: nowrap; margin-right: 4px; }
-  .chip.ok { color: var(--accent); }
-  .x, .ibtn { border: none; background: none; color: var(--fg); font-size: 24px; line-height: 1; width: 40px; height: 40px; border-radius: 20px; padding: 0;
-           display: inline-flex; align-items: center; justify-content: center; flex: none; }
-  .x:active, .ibtn:active, .ibtn.open { background: var(--card); }
-  svg.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .menu { position: absolute; top: 46px; right: 44px; z-index: 5; min-width: 220px; padding: 6px; border-radius: 14px; background: var(--bg);
-          border: 1px solid var(--line); box-shadow: var(--shadow); }
-  .menu .mt { font-size: 12px; color: var(--muted); padding: 6px 10px 4px; }
-  .menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 10px; border: none; border-radius: 10px; background: none; color: var(--fg); font-size: 15px; text-align: left; }
-  .menu button.on { background: var(--sel); font-weight: 600; }
-  .menu button .ck { margin-left: auto; color: var(--accent); visibility: hidden; }
-  .menu button.on .ck { visibility: visible; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, Roboto, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+  /* Design tokens. Grouped look: a grey page with white cards (black page, dark grey cards at night).
+     --fill is the quiet background of secondary controls; --accent the one colour that means «act here». */
+  .sheet { --page:#f2f2f7; --card:#ffffff; --elev:#ffffff; --fill:rgba(118,118,128,.12); --fill2:rgba(118,118,128,.22); --swoff:rgba(120,120,128,.24);
+           --fg:#111214; --muted:#6c6c70; --line:rgba(60,60,67,.16); --accent:#008069; --accent-fg:#ffffff; --tint:rgba(0,128,105,.11);
+           --err:#d70015; --warn:#8a5300; --warn-bg:#fff3dc; --sel:rgba(0,128,105,.14); --chk1:#d4d4d8; --chk2:#f1f1f3; --dim:rgba(242,242,247,.78);
+           --wave:#6c6c70; --shadow:0 10px 30px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08); --hud:rgba(28,28,30,.92); --bg:var(--card);
+           position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--page); color: var(--fg); font-size: 16px; line-height: 1.35; color-scheme: light; }
+  .sheet.dark { --page:#000000; --card:#1c1c1e; --elev:#636366; --fill:rgba(118,118,128,.24); --fill2:rgba(118,118,128,.36); --swoff:rgba(120,120,128,.36);
+           --fg:#f5f5f7; --muted:#98989f; --line:rgba(84,84,88,.6); --accent:#21c063; --accent-fg:#04140b; --tint:rgba(33,192,99,.16);
+           --err:#ff6961; --warn:#ffd08a; --warn-bg:rgba(255,159,10,.16); --sel:rgba(33,192,99,.2); --chk1:#2c2c2e; --chk2:#1c1c1e; --dim:rgba(0,0,0,.66);
+           --wave:#aeaeb2; --shadow:0 10px 30px rgba(0,0,0,.6); --hud:rgba(58,58,60,.95); color-scheme: dark; }
+
+  /* Navigation bar: the separator only appears once the content scrolls under it. */
+  header { display: flex; align-items: center; gap: 0; height: 54px; padding: 0 4px 0 16px; flex: none; position: relative; background: var(--page);
+           box-shadow: 0 .5px 0 transparent; transition: box-shadow .2s; }
+  .sheet.scrolled header { box-shadow: 0 .5px 0 var(--line); }
+  header h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header.sub { padding-left: 4px; }
-  .lgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .ltile { position: relative; aspect-ratio: 1; border: none; border-radius: 12px; padding: 6px; overflow: hidden;
+  .x, .ibtn { border: none; background: none; color: var(--accent); font-size: 24px; line-height: 1; width: 44px; height: 44px; border-radius: 22px; padding: 0;
+           display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .x:active, .ibtn:active, .ibtn.open { background: var(--fill); }
+  .ibtn:disabled { opacity: .3; background: none; }
+  .x .ic { width: 30px; height: 30px; padding: 8px; border-radius: 50%; background: var(--fill); color: var(--muted); stroke-width: 2.6; }
+  svg.ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button svg.ic { pointer-events: none; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: var(--fill); color: var(--muted); white-space: nowrap; margin-right: 4px; }
+  .chip.ok { color: var(--accent); }
+
+  /* Pop-up menu (⋮): a floating card of rows. */
+  .menu { position: absolute; top: 50px; right: 48px; z-index: 5; min-width: 248px; padding: 6px 0; border-radius: 16px; background: var(--card);
+          box-shadow: var(--shadow); transform-origin: top right; animation: pop .18s cubic-bezier(.2,.8,.3,1); }
+  .sheet.dark .menu { background: #2c2c2e; }
+  .menu .mt { font-size: 13px; color: var(--muted); padding: 8px 16px 4px; }
+  .menu button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 46px; padding: 10px 16px; border: none; border-radius: 0; background: none; color: var(--fg); font-size: 16px; text-align: left; }
+  .menu button:active { background: var(--fill); transform: none; }
+  .menu button .ic { color: var(--muted); }
+  .menu button.on { font-weight: 600; }
+  .menu button .ck { margin-left: auto; color: var(--accent); visibility: hidden; display: inline-flex; }
+  .menu button.on .ck { visibility: visible; }
+  .menu hr { border: none; border-top: .5px solid var(--line); margin: 6px 0; }
+  .menu .ver { font-size: 13px; color: var(--muted); padding: 6px 16px 8px; }
+  @keyframes pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  /* My stickers */
+  .lgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .ltile { position: relative; aspect-ratio: 1; border: none; border-radius: 16px; padding: 8px; overflow: hidden;
            background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 16px 16px; }
   .ltile img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .ltile .snd { position: absolute; left: 5px; top: 5px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
+  .ltile .snd { position: absolute; left: 6px; top: 6px; display: inline-flex; align-items: center; padding: 3px 5px; border-radius: 9px; background: rgba(0,0,0,.55); color: #fff; }
+  .ltile .snd .ic { width: 14px; height: 14px; }
   .ltile .spin { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
-  .ltabs { margin: 0 0 12px; }
-  .ltile .len { position: absolute; right: 5px; bottom: 5px; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
-  .lhead { margin: 2px 0 10px; }
-  .empty { text-align: center; padding: 48px 16px 20px; }
-  .empty .ic { width: 52px; height: 52px; color: var(--muted); }
-  .empty b { display: block; margin: 10px 0 6px; font-size: 17px; }
+  .ltabs { margin: 0 0 14px; }
+  .ltile .len { position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 9px; background: rgba(0,0,0,.55); color: #fff; font-variant-numeric: tabular-nums; }
+  .lhead { margin: 2px 4px 10px; }
+  .empty { text-align: center; padding: 56px 20px 24px; }
+  .empty .ic { width: 56px; height: 56px; color: var(--muted); stroke-width: 1.6; }
+  .empty b { display: block; margin: 14px 0 6px; font-size: 20px; font-weight: 700; }
   .danger { color: var(--err) !important; }
-  .confirm { display: flex; align-items: center; gap: 8px; text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--card); font-size: 14px; }
-  .menu hr { border: none; border-top: 1px solid var(--line); margin: 6px 4px; }
-  .menu .ver { font-size: 12px; color: var(--muted); padding: 4px 10px 6px; }
-  .toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 6; max-width: 86%; padding: 9px 16px; border-radius: 20px;
-           background: var(--fg); color: var(--bg); font-size: 14px; box-shadow: var(--shadow); pointer-events: none; opacity: 0; transition: opacity .2s; text-align: center; }
-  .toast.on { opacity: 1; }
-  .body { flex: 1; overflow-y: auto; padding: 10px 12px 28px; overscroll-behavior: contain; }
-  section { background: var(--card); border-radius: 14px; padding: 14px; margin: 0 0 12px; }
+  .confirm { display: flex; align-items: center; gap: 8px; text-align: left; padding: 12px 14px; border-radius: 14px; background: var(--card); font-size: 15px; animation: fadein .2s; }
+
+  /* Short message, like a heads-up display. */
+  .toast { position: absolute; left: 50%; bottom: 92px; transform: translate(-50%, 8px); z-index: 6; max-width: 88%; padding: 11px 18px; border-radius: 16px;
+           background: var(--hud); color: #fff; font-size: 15px; font-weight: 500; box-shadow: var(--shadow); pointer-events: none; opacity: 0;
+           transition: opacity .2s, transform .25s cubic-bezier(.2,.8,.3,1); text-align: center; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* Page and cards */
+  .body { flex: 1; overflow-y: auto; padding: 6px 16px 32px; overscroll-behavior: contain; }
+  section { background: var(--card); border-radius: 20px; padding: 16px; margin: 0 0 16px; transition: opacity .25s; }
   section.off { opacity: .45; pointer-events: none; }
-  h2 { margin: 0 0 10px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
-  h2 .n { display: inline-flex; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); align-items: center; justify-content: center; font-size: 13px; }
-  .muted { color: var(--muted); font-size: 13px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  h2 { margin: 0 0 12px; font-size: 20px; font-weight: 700; letter-spacing: -.015em; display: flex; align-items: center; gap: 10px; }
+  h2 .n { display: inline-flex; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); align-items: center; justify-content: center;
+          font-size: 13px; font-weight: 700; letter-spacing: 0; flex: none; }
+  section.off h2 .n { background: var(--fill2); color: var(--muted); }
+  .muted { color: var(--muted); font-size: 14px; line-height: 1.4; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
   .grow { flex: 1; }
-  button { font: inherit; cursor: pointer; }
-  button:disabled { opacity: .45; cursor: default; }
-  .big { width: 100%; padding: 14px 16px; border-radius: 26px; border: none; background: var(--accent); color: var(--accent-fg); font-weight: 600; font-size: 16px; }
-  .big.alt { background: var(--bg); color: var(--fg); border: 1px solid var(--line); }
-  .btn { padding: 9px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px; }
-  .btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-  .rec { width: 72px; height: 72px; border-radius: 50%; border: 4px solid var(--line); background: #e53935; color: #fff; font-size: 13px; font-weight: 700; }
-  .rec.live { background: var(--bg); color: #e53935; border-color: #e53935; animation: pulse 1s infinite; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(229,57,53,.2); } }
-  .seg { display: flex; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; width: 100%; }
-  .seg button { flex: 1; border: none; padding: 10px 6px; background: var(--bg); color: var(--fg); font-size: 14px; }
-  .seg button.on { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .pane { margin-top: 14px; animation: fadein .2s ease-out; }
+  .stack > * + * { margin-top: 10px; }
+
+  /* Buttons. One filled button for the main action; tinted for the next most likely; grey for the rest. */
+  button { font: inherit; cursor: pointer; transition: transform .14s ease, opacity .15s, background-color .2s, color .2s, box-shadow .2s; }
+  button:active:not(:disabled) { transform: scale(.97); }
+  button:disabled { opacity: .4; cursor: default; }
+  .big { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; padding: 12px 18px; border-radius: 16px; border: none;
+         background: var(--accent); color: var(--accent-fg); font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
+  .big .ic { width: 22px; height: 22px; }
+  .big.alt { background: var(--tint); color: var(--accent); border: none; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 16px; border-radius: 20px; border: none;
+         background: var(--fill); color: var(--fg); font-size: 15px; font-weight: 500; }
+  .btn .ic { width: 18px; height: 18px; }
+  .btn.on { background: var(--accent); color: var(--accent-fg); }
+  .link { display: inline-flex; align-items: center; gap: 6px; border: none; background: none; color: var(--accent); font-size: 15px; font-weight: 500; padding: 10px 0; min-height: 40px; text-align: left; }
+  .link .ic { width: 18px; height: 18px; }
+  .ok { color: var(--accent); }
+  .rec { width: 72px; height: 72px; border-radius: 50%; border: none; background: #ff3b30; color: #fff; font-size: 13px; font-weight: 700; letter-spacing: .04em;
+         box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--fill2); flex: none; }
+  .rec.live { border-radius: 22px; transform: scale(.86); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 3px var(--card), 0 0 0 10px rgba(255,59,48,.28); } }
+
+  /* Segmented control: a grey track with a raised thumb that slides to the choice. */
+  .seg { position: relative; display: flex; width: 100%; padding: 2px; border-radius: 11px; background: var(--fill); overflow: hidden; }
+  .seg::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 0; width: var(--sw, 0); transform: translateX(var(--sx, 0)); border-radius: 9px; background: var(--elev);
+          box-shadow: 0 3px 8px rgba(0,0,0,.12), 0 1px 1px rgba(0,0,0,.06); opacity: var(--so, 0); transition: transform .3s cubic-bezier(.3,.8,.25,1), width .3s cubic-bezier(.3,.8,.25,1), opacity .15s; }
+  .seg.still::before { transition: none; }
+  .seg button { position: relative; z-index: 1; flex: 1; min-width: 0; min-height: 36px; border: none; border-radius: 9px; padding: 7px 4px; background: none; color: var(--fg); font-size: 14px; font-weight: 500;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seg button:active:not(:disabled) { transform: none; opacity: .6; }
+  .seg button.on { font-weight: 650; }
+  .seg:not(.synced) button.on { background: var(--elev); box-shadow: 0 3px 8px rgba(0,0,0,.12); }
   .seg button:disabled { opacity: .35; }
-  video { display: block; width: 100%; max-height: 300px; background: #000; border-radius: 10px; }
-  .preview { display: block; margin: 0 auto; width: 200px; height: 200px; object-fit: contain; border-radius: 10px;
+  .seg.sm button { font-size: 13px; padding: 7px 2px; }
+
+  /* On/off options: a row with a switch. */
+  .tlist { margin-top: 6px; }
+  .tgl { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 8px 0; border: none; border-radius: 0; background: none; color: var(--fg); font-size: 16px; text-align: left; }
+  .tgl + .tgl { box-shadow: 0 -.5px 0 var(--line); }
+  .tgl:active:not(:disabled) { transform: none; }
+  .tgl > .ic { color: var(--accent); width: 22px; height: 22px; }
+  .tgl .tl { flex: 1; min-width: 0; }
+  .tgl .tl small { display: block; color: var(--muted); font-size: 13px; margin-top: 1px; }
+  .tgl .sw { position: relative; flex: none; width: 51px; height: 31px; border-radius: 16px; background: var(--swoff); transition: background-color .25s; }
+  .tgl .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+          box-shadow: 0 3px 8px rgba(0,0,0,.15), 0 1px 1px rgba(0,0,0,.08); transition: transform .3s cubic-bezier(.3,.8,.25,1); }
+  .tgl.on .sw { background: var(--accent); }
+  .sheet.dark .tgl.on .sw { background: #30d158; }
+  .tgl.on .sw::after { transform: translateX(20px); }
+  .tgl:active:not(:disabled) .sw::after { width: 33px; }
+  .tgl.on:active:not(:disabled) .sw::after { transform: translateX(14px); }
+  input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 51px !important; height: 31px !important; margin: 0; border-radius: 16px;
+          background: var(--swoff); transition: background-color .25s; cursor: pointer; }
+  input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
+          box-shadow: 0 3px 8px rgba(0,0,0,.15); transition: transform .3s cubic-bezier(.3,.8,.25,1); }
+  input[type=checkbox]:checked { background: var(--accent); }
+  input[type=checkbox]:checked::after { transform: translateX(20px); }
+
+  video { display: block; width: 100%; max-height: 300px; background: #000; border-radius: 12px; }
+  .preview { display: block; margin: 0 auto; width: 200px; height: 200px; object-fit: contain; border-radius: 18px;
              background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 20px 20px; }
+
   /* Trimmer: the cut is a thin line over the strip; you hold the knob under the strip, so the finger never hides the cut. */
-  .track { position: relative; height: 52px; margin: 14px 16px 34px; background: var(--line); border-radius: 6px; touch-action: none; user-select: none; }
-  .track.audio { height: 60px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
-  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 6px; }
+  .track { position: relative; height: 52px; margin: 16px 16px 34px; background: var(--fill2); border-radius: 8px; touch-action: none; user-select: none; }
+  .track.audio { height: 60px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .track canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 8px; }
   .track .dim { position: absolute; top: 0; bottom: 0; background: var(--dim); pointer-events: none; }
-  .track .dim.l { left: 0; border-radius: 6px 0 0 6px; }
-  .track .dim.r { right: 0; border-radius: 0 6px 6px 0; }
-  .track .selr { position: absolute; top: -2px; bottom: -2px; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); pointer-events: none; }
+  .track .dim.l { left: 0; border-radius: 8px 0 0 8px; }
+  .track .dim.r { right: 0; border-radius: 0 8px 8px 0; }
+  .track .selr { position: absolute; top: -2px; bottom: -2px; border-top: 3px solid var(--accent); border-bottom: 3px solid var(--accent); pointer-events: none; }
   .track .ph { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); border-radius: 1px; pointer-events: none; }
   .track .cut { position: absolute; top: -6px; bottom: -6px; width: 0; pointer-events: none; }
-  .track .cut::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1.5px; width: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
-  .track .knob { position: absolute; top: calc(100% + 2px); left: -15px; width: 30px; height: 24px; border-radius: 0 0 12px 12px; background: var(--accent); pointer-events: auto;
-          display: flex; align-items: center; justify-content: center; gap: 3px; }
+  .track .cut::before { content: ""; position: absolute; top: 0; bottom: 0; left: -2px; width: 4px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.2); }
+  .track .knob { position: absolute; top: calc(100% + 2px); left: -16px; width: 32px; height: 26px; border-radius: 0 0 13px 13px; background: var(--accent); pointer-events: auto;
+          display: flex; align-items: center; justify-content: center; gap: 3px; box-shadow: 0 2px 6px rgba(0,0,0,.18); }
   .track .knob i { width: 2px; height: 10px; border-radius: 1px; background: var(--accent-fg); opacity: .8; }
-  .track .bubble { position: absolute; bottom: calc(100% + 6px); left: 0; transform: translateX(-50%); padding: 3px 8px; border-radius: 8px; background: var(--fg); color: var(--bg);
+  .track .bubble { position: absolute; bottom: calc(100% + 6px); left: 0; transform: translateX(-50%); padding: 4px 9px; border-radius: 9px; background: var(--hud); color: #fff;
           font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity .15s; }
   .track .cut.drag .bubble { opacity: 1; }
-  .track .cut.drag::before { width: 3px; background: var(--fg); }
+  .track .cut.drag::before { width: 4px; background: var(--fg); }
   .trow { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
   .stp { display: flex; align-items: center; gap: 2px; }
-  .stp button { width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 18px; line-height: 1; padding: 0; touch-action: manipulation; }
-  .tv { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; line-height: 1.15; }
+  .stp button { width: 36px; height: 36px; border-radius: 18px; border: none; background: var(--fill); color: var(--fg); font-size: 20px; line-height: 1; padding: 0; touch-action: manipulation; }
+  .tv { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; font-size: 15px; line-height: 1.15; }
   .tv small { display: block; font-size: 11px; color: var(--muted); }
-  .tv.mid { font-weight: 600; }
-  input[type=text] { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
-  label.f { display: block; margin: 8px 0 4px; font-size: 13px; color: var(--muted); }
-  select { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
-  details { margin: 6px 0 10px; }
-  summary { color: var(--muted); font-size: 14px; padding: 6px 0; }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 12px; }
-  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-  .status { font-size: 14px; margin: 8px 0 0; min-height: 20px; }
+  .tv.mid { font-weight: 650; }
+
+  /* Text fields */
+  input[type=text], input[type=search], select { width: 100%; min-height: 44px; padding: 10px 14px; border-radius: 12px; border: none; background: var(--fill); color: var(--fg);
+          font: inherit; font-size: 16px; outline: none; transition: box-shadow .15s; }
+  input[type=search] { flex: 1; min-width: 0; border-radius: 22px; }
+  input[type=text]:focus, input[type=search]:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
+  input::placeholder { color: var(--muted); }
+  label.f { display: block; margin: 12px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  details { margin: 0 0 12px; }
+  summary { color: var(--accent); font-size: 15px; font-weight: 500; padding: 8px 0; list-style-position: inside; }
+  .bar { height: 6px; background: var(--fill2); border-radius: 3px; overflow: hidden; margin-top: 12px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .25s; }
+  .status { font-size: 15px; margin: 10px 0 0; min-height: 20px; }
+  .status:empty { margin: 0; min-height: 0; }
   .status.err { color: var(--err); font-weight: 600; }
   .muted.err { color: var(--err); }
-  .result { text-align: center; margin-top: 12px; }
-  .stack > * + * { margin-top: 10px; }
-  .note { color: var(--warn); font-size: 13px; }
-  .crop { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1 / 1; margin: 12px auto 6px; overflow: hidden; border-radius: 14px;
+  .result { text-align: center; margin-top: 14px; animation: fadein .25s ease-out; }
+  .result .muted { margin-top: 4px; }
+  /* Things to watch out for: a soft amber callout. */
+  .note { color: var(--warn); background: var(--warn-bg); font-size: 14px; line-height: 1.4; padding: 10px 12px; border-radius: 12px; }
+  .note:empty { display: none; }
+
+  /* The square: what is inside it is the sticker. */
+  .crop { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1 / 1; margin: 4px auto 8px; overflow: hidden; border-radius: 22px;
           touch-action: none; user-select: none; background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 20px 20px;
           box-shadow: inset 0 0 0 2px var(--accent); }
   .crop > canvas.slc { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-  .slstrip { display: flex; gap: 6px; overflow-x: auto; padding: 8px 2px 2px; scrollbar-width: none; }
-  .slstrip::-webkit-scrollbar { display: none; }
-  .slth { position: relative; flex: none; width: 56px; height: 56px; padding: 0; border-radius: 10px; border: 2px solid transparent; overflow: hidden; background: var(--card); }
-  .slth.on { border-color: var(--accent); }
-  .slth img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-  .slth .mv { position: absolute; right: 3px; bottom: 3px; font-size: 11px; line-height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); }
-  .slth .no { position: absolute; left: 3px; top: 3px; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: rgba(0,0,0,.62); color: #fff; }
-  .slth.add { border: 1.5px dashed var(--line); color: var(--muted); font-size: 26px; background: none; }
-  .sltools { margin: 6px 0 2px; flex-wrap: nowrap; }
-  .lay { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .lay h3 { font-size: 15px; margin: 0; flex: 1; }
-  .ltrack { position: relative; margin-top: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); touch-action: none; user-select: none; overflow: hidden; height: 38px; cursor: pointer; }
-  .ltrack > canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: .32; }
-  .lclip { position: absolute; height: 24px; min-width: 12px; border-radius: 6px; padding: 0 6px; background: var(--accent); color: var(--accent-fg); font-size: 11px; line-height: 24px;
-           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
-  .lclip.sel { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); z-index: 1; }
-  .lclip.out { opacity: .35; }
-  .lcur { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; }
-  .lcur::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top-color: var(--fg); }
-  .lplay { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--err); pointer-events: none; display: none; }
-  .lscale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .lsel { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
-  .lsel .name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .nudge { display: flex; align-items: center; gap: 6px; }
-  .nudge .btn { padding: 6px 12px; }
-  .nudge .val { min-width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
-  .sltools .btn { padding: 6px 12px; flex: none; }
   .crop > video, .crop > img, .crop > canvas.gifc { position: absolute; display: block; max-width: none; max-height: none; border-radius: 0; background: transparent; pointer-events: none; }
   .crop .grid { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s;
           background:
             linear-gradient(to right, transparent calc(33.333% - 1px), rgba(255,255,255,.85) calc(33.333% - 1px), rgba(255,255,255,.85) 33.333%, transparent 33.333%, transparent calc(66.666% - 1px), rgba(255,255,255,.85) calc(66.666% - 1px), rgba(255,255,255,.85) 66.666%, transparent 66.666%),
             linear-gradient(to bottom, transparent calc(33.333% - 1px), rgba(255,255,255,.85) calc(33.333% - 1px), rgba(255,255,255,.85) 33.333%, transparent 33.333%, transparent calc(66.666% - 1px), rgba(255,255,255,.85) calc(66.666% - 1px), rgba(255,255,255,.85) 66.666%, transparent 66.666%); }
   .crop.active .grid { opacity: 1; }
-  .crop .hint { position: absolute; left: 10px; right: 10px; bottom: 10px; text-align: center; font-size: 12px; color: #fff; background: rgba(0,0,0,.5);
-          border-radius: 10px; padding: 5px 8px; pointer-events: none; transition: opacity .4s; }
-  .crop .zoom { position: absolute; top: 10px; left: 10px; font-size: 12px; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 2px 8px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+  .crop .hint { position: absolute; left: 12px; right: 12px; bottom: 12px; text-align: center; font-size: 13px; color: #fff; background: rgba(0,0,0,.5);
+          -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-radius: 12px; padding: 6px 10px; pointer-events: none; transition: opacity .4s; }
+  .crop .zoom { position: absolute; top: 12px; left: 12px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 3px 9px; pointer-events: none; opacity: 0; transition: opacity .2s; }
   .crop.active .zoom { opacity: 1; }
-  .nowrap { flex-wrap: nowrap; }
   .crop .cap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-  .crop .phint { top: 10px; bottom: auto; }
-  .crop .pdone { position: absolute; right: 10px; bottom: 10px; padding: 8px 16px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-  .crop .psize { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
-  .crop .psize button { padding: 8px 11px; border-radius: 18px; border: none; background: rgba(0,0,0,.62); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
+  .crop .phint { top: 12px; bottom: auto; }
+  .crop .pdone, .crop .psize button, .crop .pzoom { display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 8px 14px; border-radius: 19px; border: none;
+          font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+  .crop .pdone .ic, .crop .psize .ic, .crop .pzoom .ic { width: 17px; height: 17px; stroke-width: 2.4; }
+  .crop .pdone { position: absolute; right: 12px; bottom: 12px; background: var(--accent); color: var(--accent-fg); }
+  .crop .psize { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; }
+  .crop .psize button, .crop .pzoom { background: rgba(0,0,0,.55); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  .crop .psize button { padding: 8px 11px; }
   .crop .psize button:disabled { opacity: .35; }
-  .crop .pzoom { position: absolute; left: 10px; bottom: 10px; padding: 8px 12px; border-radius: 18px; border: none; background: rgba(0,0,0,.62); color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
-  .smartcard { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
-  .smartcard > b { display: block; margin-bottom: 4px; }
+  .crop .pzoom { position: absolute; left: 12px; bottom: 12px; padding: 8px 12px; }
+  .nowrap { flex-wrap: nowrap; }
+
+  /* Slideshow strip */
+  .slstrip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 2px 2px; scrollbar-width: none; }
+  .slstrip::-webkit-scrollbar { display: none; }
+  .slth { position: relative; flex: none; width: 58px; height: 58px; padding: 0; border-radius: 12px; border: none; overflow: hidden; background: var(--fill); }
+  .slth.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+  .slth img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .slth .mv { position: absolute; right: 3px; bottom: 3px; display: inline-flex; padding: 1px 3px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); }
+  .slth .mv .ic { width: 14px; height: 14px; }
+  .slth .no { position: absolute; left: 3px; top: 3px; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; }
+  .slth.add { box-shadow: inset 0 0 0 1.5px var(--fill2); color: var(--accent); background: none; display: inline-flex; align-items: center; justify-content: center; }
+  .sltools { margin: 8px 0 2px; flex-wrap: nowrap; }
+  .sltools .btn { padding: 6px 12px; flex: none; }
+
+  /* Extra sounds */
+  .lay { margin-top: 18px; padding-top: 14px; border-top: .5px solid var(--line); }
+  .lay h3 { font-size: 17px; font-weight: 650; margin: 0; flex: 1; }
+  .ltrack { position: relative; margin-top: 10px; border-radius: 12px; background: var(--fill); touch-action: none; user-select: none; overflow: hidden; height: 40px; cursor: pointer; }
+  .ltrack > canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; opacity: .32; }
+  .lclip { position: absolute; height: 24px; min-width: 12px; border-radius: 7px; padding: 0 7px; background: var(--accent); color: var(--accent-fg); font-size: 11px; font-weight: 600; line-height: 24px;
+           white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .lclip.sel { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--fg); z-index: 1; }
+  .lclip.out { opacity: .35; }
+  .lcur { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fg); pointer-events: none; }
+  .lcur::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top-color: var(--fg); }
+  .lplay { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--err); pointer-events: none; display: none; }
+  .lscale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .lsel { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--fill); animation: fadein .2s ease-out; }
+  .lsel .btn { background: var(--card); }
+  .lsel .name { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nudge { display: flex; align-items: center; gap: 6px; }
+  .nudge .btn { padding: 6px 12px; }
+  .nudge .val { min-width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
+
+  .smartcard { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--tint); }
+  .smartcard > b { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .smartcard > b .ic { width: 18px; height: 18px; color: var(--accent); }
   .smartcard .bar { margin-top: 8px; }
-  .playfab { flex: none; width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-fg); font-size: 16px; padding: 0; }
-  .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 12px -14px 0; padding: 2px 14px 4px; scrollbar-width: none; }
+
+  /* Under the square: ▶, what is applied, reset. */
+  .playfab { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-fg); font-size: 16px; padding: 0;
+          box-shadow: 0 2px 8px rgba(0,0,0,.14); }
+  .playfab .ic { width: 20px; height: 20px; }
+  .fxbar { display: flex; align-items: center; gap: 12px; min-height: 48px; max-width: 340px; margin: 0 auto; font-size: 13px; }
+  .fxbar .link { padding: 4px 0; }
+  .fxbar .val { font-variant-numeric: tabular-nums; }
+
+  /* Effect tabs */
+  .tabs { display: flex; gap: 8px; overflow-x: auto; margin: 14px -16px 0; padding: 2px 16px 4px; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
   .tabs.fl { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px); }
   .tabs.fr { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 36px); }
   .tabs.fl.fr { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px, #000 calc(100% - 36px), transparent 100%); }
-  .dock { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--bg); }
-  .dock .big { width: auto; flex: none; padding: 11px 20px; font-size: 15px; }
-  .dock .txt { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
-  .dock .txt b { display: block; color: var(--fg); font-size: 14px; }
-  .dock .bar { margin-top: 6px; }
-  .tab { flex: none; position: relative; padding: 9px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px; }
-  .tab.on { background: var(--fg); border-color: var(--fg); color: var(--bg); font-weight: 600; }
-  .tab.has::after { content: ""; position: absolute; top: 5px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-  .pane { margin-top: 12px; }
-  .tiles { display: flex; gap: 10px; overflow-x: auto; margin: 0 -14px; padding: 4px 14px 6px; scrollbar-width: none; }
+  .tab { flex: none; position: relative; min-height: 38px; padding: 8px 16px; border-radius: 19px; border: none; background: var(--fill); color: var(--fg); font-size: 15px; font-weight: 500; }
+  .tab.on { background: var(--fg); color: var(--card); font-weight: 650; }
+  .tab.has::after { content: ""; position: absolute; top: 4px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card); }
+
+  /* Choices: filter tiles and chips */
+  .tiles { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 6px 16px 6px; scrollbar-width: none; }
   .tiles::-webkit-scrollbar { display: none; }
-  .tile { flex: none; width: 74px; border: none; background: none; padding: 0; color: var(--fg); font-size: 12px; text-align: center; }
-  .tile canvas { display: block; width: 74px; height: 74px; border-radius: 14px; margin: 0 0 5px; box-shadow: inset 0 0 0 1px var(--line);
-          background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 12px 12px; }
-  .tile.on canvas { box-shadow: 0 0 0 3px var(--accent); }
-  .tile.on { color: var(--accent); font-weight: 700; }
+  .tile { flex: none; width: 76px; border: none; background: none; padding: 0; color: var(--fg); font-size: 13px; text-align: center; }
+  .tile canvas { display: block; width: 76px; height: 76px; border-radius: 16px; margin: 0 0 6px; box-shadow: inset 0 0 0 1px var(--line);
+          background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 12px 12px; transition: box-shadow .2s; }
+  .tile.on canvas { box-shadow: 0 0 0 2px var(--card), 0 0 0 4.5px var(--accent); }
+  .tile.on { color: var(--accent); font-weight: 650; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chipb { padding: 9px 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 14px; }
-  .chipb.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
-  .chipb .ic { display: inline-block; min-width: 1.1em; margin-right: 5px; text-align: center; }
-  .fxbar { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 340px; margin: 0 auto; font-size: 13px; }
-  .fxbar .link { padding: 4px 0; }
-  .seg.sm button { font-size: 13px; padding: 10px 2px; }
-  input[type=range].range { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 6px 0 2px; padding: 0; border: none; background: transparent; }
-  input[type=range].range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--p, 0%), var(--line) var(--p, 0%)); }
-  input[type=range].range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; background: var(--accent); border: 3px solid var(--card, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-  .fxbar .val { font-variant-numeric: tabular-nums; }
-  input[type=search] { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
-  .results { margin-top: 8px; max-height: 320px; overflow-y: auto; border-radius: 10px; }
-  .res { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
-  .res.sel { background: var(--sel); border-radius: 10px; }
+  .chipb { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 15px; border-radius: 20px; border: none; background: var(--fill); color: var(--fg); font-size: 15px; font-weight: 500; }
+  .chipb.on { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  .chipb .ic { width: 18px; height: 18px; }
+  .chipb > span.ic { display: inline-block; width: auto; min-width: 1.1em; text-align: center; }
+  input[type=range].range { -webkit-appearance: none; appearance: none; width: 100%; height: 32px; margin: 4px 0 2px; padding: 0; border: none; background: transparent; }
+  input[type=range].range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--p, 0%), var(--fill2) var(--p, 0%)); }
+  input[type=range].range::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -12px; border-radius: 50%; background: #fff; border: none;
+          box-shadow: 0 3px 8px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); }
+
+  /* Sound search */
+  .results { margin-top: 10px; max-height: 340px; overflow-y: auto; border-radius: 14px; background: var(--fill); }
+  .res { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; }
+  .res + .res { box-shadow: 0 -.5px 0 var(--line); }
+  .res.sel { background: var(--sel); }
   .res .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
   .res .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .res .play { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 15px; flex: none; }
-  .res .use { padding: 8px 14px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-weight: 600; flex: none; }
-  .ok { color: var(--accent); }
+  .res .play { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--card); color: var(--accent); font-size: 15px; flex: none; }
+  .res .play .ic { width: 18px; height: 18px; }
+  .res .use { min-height: 36px; padding: 6px 16px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-weight: 600; flex: none; }
+
+  /* Bottom bar: the next step stays in reach. */
+  .dock { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--card); box-shadow: 0 -.5px 0 var(--line); animation: rise .25s cubic-bezier(.2,.8,.3,1); }
+  .sheet.dark .dock { background: #1c1c1e; }
+  .dock .big { width: auto; flex: none; min-height: 44px; padding: 9px 22px; font-size: 16px; border-radius: 22px; }
+  .dock .txt { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+  .dock .txt b { display: block; color: var(--fg); font-size: 15px; font-weight: 650; }
+  .dock .bar { margin-top: 6px; }
+  @keyframes rise { from { transform: translateY(100%); } to { transform: none; } }
+
   footer.foot { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 0; }
-  .link { border: none; background: none; color: var(--accent); font-size: 14px; padding: 8px 0; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
   `;
 
   function h(tag, props, ...children) {
@@ -273,7 +384,65 @@
     back: () => icon("M15 5l-7 7 7 7"),
     update: () => icon("M12 4v11", "M7 10l5 5 5-5", "M5 20h14"),
     log: () => icon("M7 3h7l5 5v13H7z", "M14 3v5h5", "M10 13h6M10 17h6"),
+    // One drawn set for every button (no emoji: they look different on every phone).
+    play: () => icon({ d: "M8 5.6v12.8a1 1 0 0 0 1.5.86l10.4-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z", fill: true }),
+    pause: () => icon({ d: "M7 5h3.2v14H7zM13.8 5H17v14h-3.2z", fill: true }),
+    stop: () => icon({ d: "M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z", fill: true }),
+    close: () => icon("M7 7l10 10M17 7L7 17"),
+    check: () => icon("M5 12.5l4.5 4.5L19 7.5"),
+    plus: () => icon("M12 5v14M5 12h14"),
+    minus: () => icon("M5 12h14"),
+    left: () => icon("M15 5l-7 7 7 7"),
+    right: () => icon("M9 5l7 7-7 7"),
+    down: () => icon("M6 9l6 6 6-6"),
+    scissors: () => icon("M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z", "M6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z", "M8.2 7.3L20 18.5", "M8.2 16.7L20 5.5"),
+    sparkles: () => icon("M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z", "M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"),
+    brush: () => icon("M19 3.5a1.9 1.9 0 0 1 2.7 2.7L12.5 15.4l-2.9-2.9z", "M9.3 13.3c-2.6 0-4.1 1.7-4.1 3.6S4.3 20 3 20.6c1.1.5 2.7.6 4.2.6 2.9 0 5-1.9 5-4.6"),
+    eraser: () => icon("M8 20h12", "M4.6 15.4l9.2-9.2a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11.6 18H7.2z", "M9 11l5 5"),
+    reset: () => icon("M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9", "M4.5 4.5V9H9"),
+    remix: () => icon("M4.5 11a7.5 7.5 0 0 1 13.2-4.2L19.5 9", "M19.5 4.5V9H15", "M19.5 13a7.5 7.5 0 0 1-13.2 4.2L4.5 15", "M4.5 19.5V15H9"),
+    zoomOut: () => icon("M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z", "M20 20l-4.8-4.8", "M7.5 10.5h6"),
+    hand: () => icon("M8 12.5V5.8a1.4 1.4 0 0 1 2.8 0V11", "M10.8 11V4.4a1.4 1.4 0 0 1 2.8 0V11", "M13.6 11V5.8a1.4 1.4 0 0 1 2.8 0v4.7",
+      "M16.4 10.5V8.6a1.4 1.4 0 0 1 2.8 0v5.9A6.5 6.5 0 0 1 12.7 21h-.9a6 6 0 0 1-4.7-2.3l-3-3.8a1.5 1.5 0 0 1 2.3-1.9L8 14.6"),
+    mirror: () => icon("M12 3v18", "M9 7.5L4 12l5 4.5z", "M15 7.5l5 4.5-5 4.5z"),
+    flip: () => icon("M3 12h18", "M7.5 9L12 4l4.5 5z", "M7.5 15l4.5 5 4.5-5z"),
+    shadow: () => icon({ d: "M14 8.5a6 6 0 1 1 0 12a6 6 0 1 1 0-12z", fill: true }, "M10 3.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12z"),
+    music: () => icon("M9 18V5.5l11-2v12.5", "M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6z", "M17 13a3 3 0 1 0 0 6a3 3 0 1 0 0-6z"),
+    rise: () => icon("M3 17l6-6 4 4 8-8", "M15 7h6v6"),
+    swap: () => icon("M7 4L3 8l4 4", "M3 8h14", "M17 20l4-4-4-4", "M21 16H7"),
+    squash: () => icon("M12 3v6", "M9 6l3 3 3-3", "M12 21v-6", "M9 18l3-3 3 3", "M4 12h16"),
+    speaker: () => icon("M4 9.5h3.5L12.5 5v14l-5-4.5H4z", "M16 9a4.5 4.5 0 0 1 0 6", "M18.8 6.5a8 8 0 0 1 0 11"),
+    louder: () => icon("M3 9.5h3.5L11.5 5v14l-5-4.5H3z", "M18 8.5v7M14.5 12h7"),
+    fadeIn: () => icon("M4 19h16", "M4 19L20 6v13"),
+    fadeOut: () => icon("M4 19h16", "M4 6l16 13H4z"),
+    fadeBW: () => icon("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", { d: "M12 3.5v17a8.5 8.5 0 0 0 0-17z", fill: true }),
+    length: () => icon("M3.5 12h17", "M7 8.5L3.5 12 7 15.5", "M17 8.5l3.5 3.5-3.5 3.5"),
+    photo: () => icon("M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z", "M3.5 16l4.5-4.5 4 4 3-3 5.5 5.5", "M15.5 8a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z"),
+    send: () => icon("M20.5 3.5L3.5 10.6l6.8 3.1 3.1 6.8z", "M10.3 13.7l10.2-10.2"),
+    forward: () => icon("M14 5l7 7-7 7", "M21 12H10a6.5 6.5 0 0 0-6.5 6.5V20"),
+    save: () => icon("M12 3.5v11", "M7.5 10l4.5 4.5 4.5-4.5", "M4.5 16v2.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V16"),
+    person: () => icon("M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z", "M4.5 20.5a7.5 7.5 0 0 1 15 0"),
+    edit: () => icon("M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8z", "M13.8 6l4.2 4.2"),
+    trash: () => icon("M4 7h16", "M9.5 7V4.5h5V7", "M6 7l1 13h10l1-13", "M10 11v5.5M14 11v5.5"),
+    info: () => icon("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M12 11v5.5", { d: "M12 7a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z", fill: true }),
+    // Motions (picture effects and moving parts)
+    none: () => icon("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M6 18l12-12"),
+    shake: () => icon("M3 12l2.5-6 3 12 3-12 3 12 3-12L20 12h1"),
+    pulse: () => icon("M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z", "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z"),
+    spin: () => icon("M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9", "M19.5 4.5V9H15"),
+    wobble: () => icon("M2.5 12c2.4-6 4.8-6 7.2 0s4.8 6 7.2 0c1.1-2.6 2.6-3.6 4.6-3.6"),
+    bounce: () => icon("M12 3v9", "M8.5 6.5L12 3l3.5 3.5", "M5 18.5c0-1.6 3.1-2.8 7-2.8s7 1.2 7 2.8-3.1 2.8-7 2.8-7-1.2-7-2.8z"),
+    zoom: () => icon("M14.5 3.5h6v6", "M9.5 20.5h-6v-6", "M20.5 3.5L14 10", "M3.5 20.5L10 14"),
+    swing: () => icon("M5 19a9 9 0 0 1 9-14", "M10.5 3.5L14 5l-1.5 3.5", { d: "M5 17.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z", fill: true }),
+    stretch: () => icon("M12 3.5v17", "M8.5 7L12 3.5 15.5 7", "M8.5 17l3.5 3.5 3.5-3.5"),
+    wave: () => icon("M2.5 9c2.4-3 4.8-3 7.2 0s4.8 3 7.2 0c1.1-1.4 2.6-2 4.6-2", "M2.5 15c2.4-3 4.8-3 7.2 0s4.8 3 7.2 0c1.1-1.4 2.6-2 4.6-2"),
   };
+  // Motion id → its icon (picture effects and moving parts share the names).
+  const MOTION_ICON = { none: "none", shake: "shake", pulse: "pulse", spin: "spin", wobble: "wobble", bounce: "bounce", zoom: "zoom",
+    jiggle: "wobble", swing: "swing", stretch: "stretch", wave: "wave", acted: "hand" };
+  const ic = (name) => (name && ICONS[name] ? ICONS[name]() : null);
+  // A button's icon and text together (setting textContent would drop the icon).
+  const lab = (b, name, txt) => { b.replaceChildren(...[ic(name), txt].filter((x) => x != null && x !== "")); return b; };
   const THEME_NAMES = { auto: "Auto (follow the phone)", light: "Light", dark: "Dark" };
   const isVideoFile = (f) => /^video\//i.test(f.type || "") || /\.(mp4|m4v|mov|webm|mkv|3gp|avi)$/i.test(f.name || "");
   const isAudioFile = (f) => /^audio\//i.test(f.type || "") || /\.(mp3|m4a|aac|ogg|opus|wav|flac|amr|weba)$/i.test(f.name || "");
@@ -384,7 +553,7 @@
       const hS = mkCut("Start of the clip"), hE = mkCut("End of the clip");
       const ph = h("div", { class: "ph" });
       const track = h("div", { class: "track" + (isVideo ? "" : " audio") }, strip, dimL, dimR, selBar, ph, hS, hE);
-      const playBtn = h("button", { class: "btn", textContent: "▶ Play clip" });
+      const playBtn = lab(h("button", { class: "btn" }), "play", "Play clip");
       const tv = (label, cls) => { const v = h("span"); return { v, el: h("div", { class: "tv" + (cls ? " " + cls : "") }, v, h("small", null, label)) }; };
       const startVal = tv("start"), endVal = tv("end"), lenVal = tv("clip", "mid");
       const t = { start: 0, end: 0, playhead: 0, stopAt: null, dur: 0, offset: 0, url: null, peaks: null, peakMax: 1 };
@@ -562,14 +731,14 @@
         layout();
         if (t.stopAt != null && media.currentTime >= t.offset + t.stopAt) { stop(); return; }
         if (!media.paused) raf = requestAnimationFrame(tick);
-        else playBtn.textContent = "▶ Play clip";
+        else lab(playBtn, "play", "Play clip");
       };
       function stop() {
         if (opts.onStop) opts.onStop();
         cancelAnimationFrame(raf);
         if (!media.paused) media.pause();
         t.stopAt = null;
-        playBtn.textContent = "▶ Play clip";
+        lab(playBtn, "play", "Play clip");
       }
       const play = (from, to) => {
         stop();
@@ -581,8 +750,8 @@
         const rate = opts.rate ? opts.rate() : 1;
         media.preservesPitch = rate === 1 || !!(opts.keepPitch && opts.keepPitch());
         media.playbackRate = rate;
-        playBtn.textContent = "■ Stop";
-        return media.play().then(() => { raf = requestAnimationFrame(tick); }).catch((e) => { playBtn.textContent = "▶ Play clip"; log("warn", "ui:play", e); });
+        lab(playBtn, "stop", "Stop");
+        return media.play().then(() => { raf = requestAnimationFrame(tick); }).catch((e) => { lab(playBtn, "play", "Play clip"); log("warn", "ui:play", e); });
       };
       playBtn.addEventListener("click", () => { if (!media.paused) stop(); else play(t.start, t.end); });
 
@@ -661,13 +830,13 @@
     let warpCanvas = h("canvas", { class: "slc", style: "display:none" });
     const slideStrip = h("div", { class: "slstrip" });
     const slideLabel = h("span", { class: "muted grow" });
-    const slideLeft = h("button", { class: "btn", title: "Move earlier", "aria-label": "Move earlier" }, "◀");
-    const slideRight = h("button", { class: "btn", title: "Move later", "aria-label": "Move later" }, "▶");
+    const slideLeft = h("button", { class: "btn", title: "Move earlier", "aria-label": "Move earlier" }, ic("left"));
+    const slideRight = h("button", { class: "btn", title: "Move later", "aria-label": "Move later" }, ic("right"));
     const slideDel = h("button", { class: "btn", title: "Remove this photo", "aria-label": "Remove this photo" }, "Remove");
     const slideTools = h("div", { class: "row sltools" }, slideLabel, slideLeft, slideRight, slideDel);
     const slideBox = h("div", { style: "display:none" }, slideStrip, slideTools);
-    const toSlidesLink = h("button", { class: "link", style: "display:none" }, "＋ Add more photos for a slideshow");
-    const remixLink = h("button", { class: "link", style: "display:none;margin-top:6px" }, "↻ Remix a sticker from this chat");
+    const toSlidesLink = h("button", { class: "link", style: "display:none" }, ic("plus"), "Add more photos for a slideshow");
+    const remixLink = h("button", { class: "link", style: "display:none;margin-top:6px" }, ic("remix"), "Remix a sticker from this chat");
     const picImg = h("img", { alt: "picture", draggable: false, style: "display:none" });
     // A GIF previews on a canvas from its decoded frames, so speed and direction show live.
     const gifCanvas = h("canvas", { class: "gifc", style: "display:none" });
@@ -681,25 +850,27 @@
     const partCanvas = h("canvas", { class: "cap", style: "display:none" });
     const partHint = h("div", { class: "hint phint", style: "display:none" });
     // Ends «Add a part», «Act it out» or the brush, right on the square (their buttons may be scrolled away).
-    const partDone = h("button", { class: "pdone", style: "display:none" }, "✓ Done");
+    const partDone = h("button", { class: "pdone", style: "display:none" }, ic("check"), "Done");
     // Smart select, on the square: step between the shapes found (hand → arm → person) and take back a tap.
-    const pUndoTap = h("button", { title: "Take back the last tap", "aria-label": "Take back the last tap" }, "↶");
-    const pSmaller = h("button", { title: "A smaller shape", "aria-label": "Smaller shape" }, "− Smaller");
-    const pBigger = h("button", { title: "A bigger shape", "aria-label": "Bigger shape" }, "Bigger ＋");
+    const pUndoTap = h("button", { title: "Take back the last tap", "aria-label": "Take back the last tap" }, ic("undo"));
+    const pSmaller = h("button", { title: "A smaller shape", "aria-label": "Smaller shape" }, ic("minus"), "Smaller");
+    const pBigger = h("button", { title: "A bigger shape", "aria-label": "Bigger shape" }, ic("plus"), "Bigger");
     const partSize = h("div", { class: "psize", style: "display:none" }, pUndoTap, pSmaller, pBigger);
     // Zoomed in while editing parts: how close, and the way back to the whole square.
     const pZoom = h("button", { class: "pzoom", style: "display:none", title: "Zoom out", "aria-label": "Zoom out" });
-    const playFab = h("button", { class: "playfab", textContent: "▶", title: "Preview", "aria-label": "Preview" });
+    const playFab = h("button", { class: "playfab", title: "Preview", "aria-label": "Preview" }, ic("play"));
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
     const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, matteCanvas, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, pZoom, partDone);
     const fitBtn = h("button", { textContent: "Fit whole picture" });
     const fillBtn = h("button", { textContent: "Fill the square" });
-    const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, icon ? h("span", { class: "ic" }, icon) : null, label);
+    const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, ICONS[icon] ? ic(icon) : icon ? h("span", { class: "ic" }, icon) : null, label);
+    // On/off option: a row with a switch (refresh toggles «on»; aria-pressed follows it).
+    const toggleBtn = (icon, label, onclick) => h("button", { class: "tgl", onclick, "aria-pressed": "false" }, ic(icon), h("span", { class: "tl" }, label), h("span", { class: "sw" }));
 
     // Crop tab: framing and flips.
-    const mirrorBtn = chipBtn("⇆", "Mirror", () => setFx({ mirror: !S.fx.mirror }));
-    const flipBtn = chipBtn("⇅", "Upside down", () => setFx({ flipV: !S.fx.flipV }));
+    const mirrorBtn = toggleBtn("mirror", "Mirror", () => setFx({ mirror: !S.fx.mirror }));
+    const flipBtn = toggleBtn("flip", "Upside down", () => setFx({ flipV: !S.fx.flipV }));
     // Filters tab: one tile per filter, showing the picture with that filter.
     const tiles = FX.FILTERS.map((f) => {
       const c = h("canvas", { width: 148, height: 148 });
@@ -707,9 +878,9 @@
       return { f, b, c };
     });
     // Animate tab: one motion, any fades.
-    const motionBtns = FX.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(m.icon, m.label, () => setFx({ motion: m.id })) }));
+    const motionBtns = FX.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(MOTION_ICON[m.id] || m.icon, m.label, () => setFx({ motion: m.id })) }));
     const fadeBtns = [["fadeIn", "Fade in"], ["fadeOut", "Fade out"], ["fadeBW", "Fade to B&W"]]
-      .map(([k, label]) => ({ k, b: chipBtn(null, label, () => setFx({ [k]: !S.fx[k] })) }));
+      .map(([k, label]) => ({ k, b: toggleBtn(k, label, () => setFx({ [k]: !S.fx[k] })) }));
     const pulseNote = h("div", { class: "muted", style: "margin-top:8px" });
     // Text tab: classic meme captions.
     const topInput = h("input", { type: "text", maxLength: FX.MAX_TEXT, placeholder: "Top text", enterKeyHint: "next" });
@@ -733,14 +904,14 @@
     const cutRest = h("button", { class: "btn", style: "display:none;margin-top:10px" });
     const trimCutNote = h("div", { class: "note", style: "display:none;margin-top:10px" });
     const trimCutRest = h("button", { class: "btn", style: "margin-top:8px" });
-    const cutBtn = h("button", { class: "big alt" }, "✂ Remove the background");
+    const cutBtn = h("button", { class: "big alt" }, ic("scissors"), "Remove the background");
     const cutNote = h("div", { class: "muted", style: "margin-top:8px" });
     const outlineBtns = FX.OUTLINES.map((o) => ({ id: o.id, b: h("button", { textContent: o.label, onclick: () => setEdge({ outline: o.id }) }) }));
-    const shadowBtn = chipBtn("◐", "Shadow", () => setEdge({ shadow: !curEdge().shadow }));
+    const shadowBtn = toggleBtn("shadow", "Shadow", () => setEdge({ shadow: !curEdge().shadow }));
     const edgeBox = h("div", null,
       h("label", { class: "f", style: "margin-top:0" }, "White outline"), h("div", { class: "seg" }, outlineBtns.map((x) => x.b)),
-      h("div", { class: "chips", style: "margin-top:10px" }, shadowBtn));
-    const origLink = h("button", { class: "link", style: "margin-top:6px" }, "↺ Back to the original photo");
+      h("div", { class: "tlist", style: "margin-top:6px" }, shadowBtn));
+    const origLink = h("button", { class: "link", style: "margin-top:6px" }, ic("reset"), "Back to the original photo");
     const panes = {
       cut: h("div", { class: "pane" }, cutBtn, edgeBox, origLink, cutNote, cutStop, cutRest),
       parts: h("div", { class: "pane" }), // filled in «moving parts» below
@@ -749,12 +920,12 @@
         h("label", { class: "f", style: "margin-top:12px" }, "Change photo"), h("div", { class: "seg" }, timingBtns.map((x) => x.b)), slideNote),
       trim: h("div", { class: "pane" }, vTrim.el, trimCutNote),
       crop: h("div", { class: "pane" }, h("div", { class: "seg" }, fitBtn, fillBtn),
-        h("div", { class: "chips", style: "margin-top:10px" }, mirrorBtn, flipBtn),
+        h("div", { class: "tlist" }, mirrorBtn, flipBtn),
         h("div", { class: "muted", style: "margin-top:8px" }, "Pinch to zoom and drag the picture inside the square. Anything outside the picture stays transparent.")),
       filters: h("div", { class: "pane" }, h("div", { class: "tiles" }, tiles.map((x) => x.b))),
       animate: h("div", { class: "pane" },
         h("label", { class: "f", style: "margin-top:0" }, "Motion"), h("div", { class: "chips" }, motionBtns.map((x) => x.b)), pulseNote,
-        h("label", { class: "f", style: "margin-top:12px" }, "Fades (combine any)"), h("div", { class: "chips" }, fadeBtns.map((x) => x.b))),
+        h("label", { class: "f", style: "margin-top:16px" }, "Fades (combine any)"), h("div", { class: "tlist" }, fadeBtns.map((x) => x.b))),
       text: h("div", { class: "pane" }, topInput, h("div", { style: "height:8px" }), botInput,
         h("div", { class: "muted", style: "margin-top:8px" }, "White capitals with a black outline, the classic meme style. Long text shrinks to fit.")),
       speed: h("div", { class: "pane" },
@@ -952,7 +1123,7 @@
       el.style.opacity = String(st.alpha);
       capCanvas.style.opacity = String(st.alpha);
       const playing = PV.playing || (S.visual.kind === "video" && !vTrim.media.paused);
-      playFab.textContent = PV.starting ? "…" : playing ? "❚❚" : "▶";
+      if (playFab.dataset.st !== (PV.starting ? "w" : playing ? "p" : "s")) { playFab.dataset.st = PV.starting ? "w" : playing ? "p" : "s"; if (PV.starting) playFab.textContent = "…"; else lab(playFab, playing ? "pause" : "play"); }
       playFab.style.display = PV.canPlay || playing ? "" : "none";
       cropHint.style.display = FX.hasText(S.fx) || editingParts() ? "none" : "";
       drawParts();
@@ -977,7 +1148,7 @@
       const zoomed = !!PT.vz && editingParts();
       pZoom.style.display = zoomed ? "" : "none";
       if (zoomed) {
-        pZoom.textContent = `🔍 ${PT.vz.k < 9.95 ? PT.vz.k.toFixed(1) : Math.round(PT.vz.k)}× · Zoom out`;
+        lab(pZoom, "zoomOut", `${PT.vz.k < 9.95 ? PT.vz.k.toFixed(1) : Math.round(PT.vz.k)}× · Zoom out`);
         pZoom.style.bottom = partSize.style.display === "none" ? "" : "56px";
       }
     }
@@ -1437,11 +1608,11 @@
       if (key === stripKey) return;
       stripKey = key;
       const items = v.slides.map((x, i) => {
-        const b = h("button", { class: "slth" + (i === v.sel ? " on" : ""), "aria-label": `Photo ${i + 1}`, disabled: G.busy }, h("img", { src: x.url, alt: "" }), h("span", { class: "no" }, String(i + 1)), moving[i] ? h("span", { class: "mv", title: "Has moving parts" }, "〰") : null);
+        const b = h("button", { class: "slth" + (i === v.sel ? " on" : ""), "aria-label": `Photo ${i + 1}`, disabled: G.busy }, h("img", { src: x.url, alt: "" }), h("span", { class: "no" }, String(i + 1)), moving[i] ? h("span", { class: "mv", title: "Has moving parts" }, ic("wave")) : null);
         b.addEventListener("click", () => selectSlide(i));
         return b;
       });
-      const add = h("button", { class: "slth add", title: "Add photos", "aria-label": "Add photos", disabled: G.busy || v.slides.length >= WAAS.slides.MAX }, "+");
+      const add = h("button", { class: "slth add", title: "Add photos", "aria-label": "Add photos", disabled: G.busy || v.slides.length >= WAAS.slides.MAX }, ic("plus"));
       add.addEventListener("click", () => addInput.click());
       slideStrip.replaceChildren(...items, add);
       slideLabel.textContent = `${S.tab === "parts" ? "Moving parts of" : "Framing"} photo ${v.sel + 1} of ${v.slides.length}`;
@@ -1758,20 +1929,20 @@
       trimCutNote.style.display = short ? "" : "none";
       cutRest.style.display = short ? "" : "none";
       if (short) {
-        const txt = `✂ Cut out the rest (${fmtT(gapS)})`;
+        const txt = `Cut out the rest (${fmtT(gapS)})`;
         trimCutNote.replaceChildren(`${fmtT(gapS)} of this trim is not cut out yet: it would borrow the outline of a nearby moment.`, h("br"), trimCutRest);
-        trimCutRest.textContent = cutRest.textContent = txt;
+        lab(trimCutRest, "scissors", txt); lab(cutRest, "scissors", txt);
         trimCutRest.disabled = cutRest.disabled = G.busy;
       }
       if (!isMoving(v)) { cutStop.style.display = "none"; return; }
       const mt = v.matte, busy = G.busy, what = movingName(v);
       cutBtn.style.display = !mt && canCutMoving() ? "" : "none";
       cutBtn.disabled = busy;
-      cutBtn.textContent = CUT.working ? "Removing the background…" : "✂ Remove the background";
+      lab(cutBtn, CUT.working ? null : "scissors", CUT.working ? "Removing the background…" : "Remove the background");
       cutStop.style.display = CUT.working ? "" : "none";
       edgeBox.style.display = mt ? "" : "none";
       origLink.style.display = mt ? "" : "none";
-      origLink.textContent = `↺ Back to the original ${what}`;
+      lab(origLink, "reset", `Back to the original ${what}`);
       origLink.disabled = busy;
       const ce = curEdge();
       for (const x of outlineBtns) { x.b.classList.toggle("on", ce.outline === x.id); x.b.disabled = busy; }
@@ -1790,10 +1961,10 @@
       const e = v.edge, isCut = !!(e && e.orig), clear = !!(v.alpha || e), busy = G.busy;
       cutBtn.style.display = !clear && canCut() ? "" : "none";
       cutBtn.disabled = busy;
-      cutBtn.textContent = CUT.working ? "Removing the background…" : "✂ Remove the background";
+      lab(cutBtn, CUT.working ? null : "scissors", CUT.working ? "Removing the background…" : "Remove the background");
       edgeBox.style.display = clear ? "" : "none";
       origLink.style.display = isCut ? "" : "none";
-      origLink.textContent = "↺ Back to the original photo";
+      lab(origLink, "reset", "Back to the original photo");
       origLink.disabled = busy;
       const ce = curEdge();
       for (const x of outlineBtns) { x.b.classList.toggle("on", ce.outline === x.id); x.b.disabled = busy; }
@@ -2430,7 +2601,7 @@
     const smartBarIn = h("div"), smartBar = h("div", { class: "bar", style: "display:none" }, smartBarIn);
     const smartGet = h("button", { class: "btn", onclick: () => { if (SM.broken && SM.st === "ready") { SM.broken = ""; SM.failKey = ""; smart().stop(); refresh(); smartWarm(); } else smartDownload(); } });
     const smartLater = h("button", { class: "link", onclick: () => { SM.later = true; store.set("waas-smart-later", true); refresh(); } }, "Not now");
-    const smartCard = h("div", { class: "smartcard", style: "display:none" }, h("b", null, "✨ Smart select"), smartText, smartBar,
+    const smartCard = h("div", { class: "smartcard", style: "display:none" }, h("b", null, ic("sparkles"), "Smart select"), smartText, smartBar,
       h("div", { class: "row", style: "margin-top:8px" }, smartGet, h("span", { class: "grow" }), smartLater));
     const smartLink = h("button", { class: "link", style: "display:none;margin-top:6px", onclick: () => { SM.later = false; store.set("waas-smart-later", false); refresh(); } },
       "✨ Smart select: parts that take the exact shape");
@@ -2470,9 +2641,9 @@
     pZoom.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     pZoom.addEventListener("click", (ev) => { ev.stopPropagation(); zoomOut(); });
     partDone.addEventListener("click", (ev) => { ev.stopPropagation(); partTool(PT.mode); });
-    const addPartBtn = chipBtn("＋", "Add a part", () => partTool("place"));
+    const addPartBtn = chipBtn("plus", "Add a part", () => partTool("place"));
     const partIntro = h("div", { class: "muted", style: "margin-top:8px" });
-    const pMotionBtns = PARTS.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(m.icon, m.label, () => setPart({ motion: m.id }, true)) }));
+    const pMotionBtns = PARTS.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(MOTION_ICON[m.id] || m.icon, m.label, () => setPart({ motion: m.id }, true)) }));
     const pMotionNote = h("div", { class: "muted", style: "margin-top:6px" });
     const pWhenBtns = PARTS.WHENS.map((w) => ({ id: w.id, b: chipBtn(null, w.label, () => setPart({ when: w.id }, true)) }));
     const pWhenNote = h("div", { class: "muted", style: "margin-top:6px" });
@@ -2484,14 +2655,14 @@
     const pSpeedIn = slider(PARTS.SPEED_MIN * 2, PARTS.SPEED_MAX * 2, 1), pSpeedVal = h("span", { class: "val" });
     const pSpeedBox = h("div", null, h("label", { class: "f" }, "Speed: ", pSpeedVal), pSpeedIn);
     const pSoftIn = slider(10, 100, 5), pSoftVal = h("span", { class: "val" });
-    const pOppBtn = chipBtn("⇄", "Opposite timing", () => setPart({ opp: !selPart().opp }));
-    const pSquashBtn = chipBtn("↧", "Shorter instead", () => setPart({ squash: !selPart().squash }));
-    const pActBtn = chipBtn("✋", "Act it out", () => partTool("act"));
-    const pPaintBtn = chipBtn("🖌", "Paint more", () => partTool("paint"));
-    const pEraseBtn = chipBtn("⌫", "Paint less", () => partTool("erase"));
-    const pSmartBtn = chipBtn("✨", "Smart shape", () => (PT.mode === "shape" ? partTool("shape") : smartShapeFor()));
+    const pOppBtn = toggleBtn("swap", "Opposite timing", () => setPart({ opp: !selPart().opp }));
+    const pSquashBtn = toggleBtn("squash", "Shorter instead", () => setPart({ squash: !selPart().squash }));
+    const pActBtn = chipBtn("hand", "Act it out", () => partTool("act"));
+    const pPaintBtn = chipBtn("brush", "Paint more", () => partTool("paint"));
+    const pEraseBtn = chipBtn("eraser", "Paint less", () => partTool("erase"));
+    const pSmartBtn = chipBtn("sparkles", "Smart shape", () => (PT.mode === "shape" ? partTool("shape") : smartShapeFor()));
     const pToolNote = h("div", { class: "muted", style: "margin-top:6px" });
-    const pResetShape = h("button", { class: "link", onclick: () => { if (PT.mode === "shape") partTool("shape"); setPart({ strokes: [], mask: null, pts: null, joint: null }); } }, "↺ Back to the plain oval");
+    const pResetShape = h("button", { class: "link", onclick: () => { if (PT.mode === "shape") partTool("shape"); setPart({ strokes: [], mask: null, pts: null, joint: null }); } }, ic("reset"), "Back to the plain oval");
     const pRemove = h("button", { class: "btn", onclick: () => {
       if (PT.sel < 0) return;
       S.parts.splice(PT.sel, 1);
@@ -2507,7 +2678,7 @@
       h("label", { class: "f", style: "margin-top:12px" }, "Motion"), h("div", { class: "chips" }, pMotionBtns.map((x) => x.b)), pMotionNote,
       pWhenBox, pAmtBox, pSpeedBox,
       h("label", { class: "f" }, "Soft edge: ", pSoftVal), pSoftIn,
-      h("div", { class: "chips", style: "margin-top:10px" }, pOppBtn, pSquashBtn),
+      h("div", { class: "tlist", style: "margin-top:8px" }, pOppBtn, pSquashBtn),
       h("label", { class: "f", style: "margin-top:14px" }, "Fine-tune"),
       h("div", { class: "chips" }, pSmartBtn, pActBtn, pPaintBtn, pEraseBtn), pToolNote,
       h("div", { class: "row" }, pResetShape, h("span", { class: "grow" }), pRemove));
@@ -2642,7 +2813,7 @@
       log("info", "ui:sound-effects", { [Object.keys(patch)[0]]: Object.values(patch)[0] });
       refresh();
     };
-    const sndPlay = h("button", { class: "playfab", textContent: "▶", title: "Play the sticker's sound", "aria-label": "Play the sticker's sound" });
+    const sndPlay = h("button", { class: "playfab", title: "Play the sticker's sound", "aria-label": "Play the sticker's sound" }, ic("play"));
     const sfxSummary = h("span", { class: "muted grow" });
     const sfxReset = h("button", { class: "link", textContent: "Reset sound effects" });
     sfxReset.addEventListener("click", () => { S.afx = AFX.normalize({}); gapIn.value = String(Math.round(AFX.DEFAULTS.gap * 100)); refresh(); });
@@ -2651,7 +2822,7 @@
     // Speed
     const aSpeedBtns = AFX.SPEEDS.map((v) => ({ v, b: h("button", { textContent: fmtX(v), onclick: () => setAfx({ speed: v }) }) }));
     const aDirBtns = AFX.DIRS.map((d) => ({ id: d.id, b: h("button", { textContent: d.label, onclick: () => setAfx({ dir: d.id }) }) }));
-    const keepBtn = chipBtn("♪", "Keep the voice pitch", () => setAfx({ keepPitch: !S.afx.keepPitch }));
+    const keepBtn = toggleBtn("music", "Keep the voice pitch", () => setAfx({ keepPitch: !S.afx.keepPitch }));
     const aSpeedCtl = h("div", null,
       h("label", { class: "f", style: "margin-top:0" }, "Speed"), h("div", { class: "seg sm" }, aSpeedBtns.map((x) => x.b)),
       h("label", { class: "f", style: "margin-top:12px" }, "Direction"), h("div", { class: "seg" }, aDirBtns.map((x) => x.b)));
@@ -2670,25 +2841,25 @@
     const gapVal = h("span", { class: "val" });
     gapIn.addEventListener("input", () => { S.afx = AFX.normalize({ ...S.afx, gap: +gapIn.value / 100 }); refresh(); });
     gapIn.addEventListener("change", () => log("info", "ui:sound-effects", { gap: S.afx.gap }));
-    const riseBtn = chipBtn("↗", "Each copy higher", () => setAfx({ rising: !S.afx.rising }));
+    const riseBtn = toggleBtn("rise", "Each copy higher", () => setAfx({ rising: !S.afx.rising }));
     const gapBox = h("div", null,
       h("label", { class: "f", style: "margin-top:12px" }, "Time between copies: ", gapVal), gapIn,
       h("div", { class: "row nowrap muted", style: "margin-top:0;justify-content:space-between;font-size:12px" }, h("span", null, "Close together"), h("span", null, "One after another")),
-      h("div", { class: "chips", style: "margin-top:10px" }, riseBtn));
+      h("div", { class: "tlist", style: "margin-top:8px" }, riseBtn));
     const overlapNote = h("div", { class: "muted", style: "margin-top:10px" });
     // Volume
     const volBtns = [["fadeIn", "Fade in"], ["fadeOut", "Fade out"], ["louder", "Louder"]]
-      .map(([k, label]) => ({ k, b: chipBtn(null, label, () => setAfx({ [k]: !S.afx[k] })) }));
+      .map(([k, label]) => ({ k, b: toggleBtn(k, label, () => setAfx({ [k]: !S.afx[k] })) }));
     const sPanes = {
       trim: h("div", { class: "pane" }, h("div", { class: "fileui" }, audPick, audInfo, aWrap)),
-      speed: h("div", { class: "pane" }, aSpeedCtl, h("div", { class: "chips", style: "margin-top:12px" }, keepBtn), aSpeedNote),
+      speed: h("div", { class: "pane" }, aSpeedCtl, h("div", { class: "tlist", style: "margin-top:10px" }, keepBtn), aSpeedNote),
       loop: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Loop the sound over the picture"),
         h("div", { class: "seg" }, loopBtns.map((x) => x.b)), loopNote, fitWrap),
       pitch: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Voice"), h("div", { class: "seg sm" }, pitchBtns.map((x) => x.b)),
         h("div", { class: "muted", style: "margin-top:10px" }, "Changes how high or deep it sounds without changing its length.")),
       effects: h("div", { class: "pane" }, h("div", { class: "chips" }, aFilterBtns.map((x) => x.b)), aFilterNote),
       overlap: h("div", { class: "pane" }, h("label", { class: "f", style: "margin-top:0" }, "Overlapping copies"), h("div", { class: "seg" }, copyBtns.map((x) => x.b)), gapBox, overlapNote),
-      volume: h("div", { class: "pane" }, h("div", { class: "chips" }, volBtns.map((x) => x.b)),
+      volume: h("div", { class: "pane" }, h("div", { class: "tlist", style: "margin-top:0" }, volBtns.map((x) => x.b)),
         h("div", { class: "muted", style: "margin-top:10px" }, "«Louder» evens out and boosts quiet sounds without distorting them.")),
     };
     const STABS = [["trim", "Trim"], ["speed", "Speed"], ["loop", "Loop"], ["pitch", "Pitch"], ["effects", "Effects"], ["overlap", "Overlap"], ["volume", "Volume"]];
@@ -2723,12 +2894,12 @@
     const lsName = h("span", { class: "name grow" });
     const lsClose = h("button", { class: "link", textContent: "Done" });
     const lsAt = h("span", { class: "val" });
-    const lsEarlier = h("button", { class: "btn", textContent: "◀", title: "Start this sound earlier", "aria-label": "Start this sound earlier" });
-    const lsLater = h("button", { class: "btn", textContent: "▶", title: "Start this sound later", "aria-label": "Start this sound later" });
+    const lsEarlier = h("button", { class: "btn", title: "Start this sound earlier", "aria-label": "Start this sound earlier" }, ic("left"));
+    const lsLater = h("button", { class: "btn", title: "Start this sound later", "aria-label": "Start this sound later" }, ic("right"));
     const lsToMarker = h("button", { class: "link", textContent: "Move to the marker" });
     const lsVol = h("input", { type: "range", class: "range", min: "0", max: "200", step: "5", value: "100" });
     const lsVolVal = h("span", { class: "val" });
-    const lsHear = h("button", { class: "btn", textContent: "▶ Hear it" });
+    const lsHear = lab(h("button", { class: "btn" }), "play", "Hear it");
     const lsRemove = h("button", { class: "btn", textContent: "Remove" });
     const lsNote = h("div", { class: "muted", style: "margin-top:6px" });
     const laySelBox = h("div", { class: "lsel", style: "display:none" },
@@ -2951,7 +3122,7 @@
       lsHear.textContent = "…";
       const snd = await sound();
       SP.starting = false;
-      lsHear.textContent = "▶ Hear it";
+      lab(lsHear, "play", "Hear it");
       if (tok !== SP.tok || !snd || !snd.pcm) return;
       const off = Math.max(0, x.at - 0.4);
       playPcm(snd.pcm.subarray(Math.min(snd.pcm.length - 1, Math.round(off * AFX.SR))), "sound", snd.key);
@@ -2968,7 +3139,7 @@
       layHelp.className = LAY.msg && /^Could not|up to/.test(LAY.msg) || nOut ? "note" : "muted";
       layHelp.style.marginTop = "6px";
       layAddRow.style.display = LAY.adding || x ? "none" : "";
-      layAddBtn.textContent = `＋ Add a sound at ${fmtT(Math.min(LAY.cursor, L))}`;
+      lab(layAddBtn, "plus", `Add a sound at ${fmtT(Math.min(LAY.cursor, L))}`);
       layAddBtn.disabled = busy || S.layers.length >= MAX_LAYERS;
       layFrom.style.display = LAY.adding ? "" : "none";
       layFromTxt.textContent = `Add a sound at ${fmtT(Math.min(LAY.cursor, L))} from`;
@@ -3024,7 +3195,7 @@
     function soundBtn() {
       layHeadKick();
       const on = AU.kind === "sound";
-      sndPlay.textContent = SP.starting ? "…" : on ? "■" : "▶";
+      if (sndPlay.dataset.st !== (SP.starting ? "w" : on ? "p" : "s")) { sndPlay.dataset.st = SP.starting ? "w" : on ? "p" : "s"; if (SP.starting) sndPlay.textContent = "…"; else lab(sndPlay, on ? "stop" : "play"); }
     }
     sndPlay.addEventListener("click", async () => {
       if (AU.kind === "sound" || SP.starting) { SP.tok++; SP.starting = false; stopPcm(); return; }
@@ -3110,7 +3281,7 @@
     const API = "https://www.myinstants.com/api/v1/instants/";
     const SR = { q: "", page: 0, next: false, loading: false, loaded: false, items: [], selected: null, files: new Map(), playing: null };
     const preview = h("audio", { preload: "auto" });
-    preview.addEventListener("ended", () => { if (SR.playing) { SR.playing.textContent = "▶"; SR.playing = null; } });
+    preview.addEventListener("ended", () => { if (SR.playing) { lab(SR.playing, "play"); SR.playing = null; } });
 
     async function soundFile(item) {
       if (SR.files.has(item.sound)) return SR.files.get(item.sound);
@@ -3125,14 +3296,14 @@
     }
 
     function renderResult(item) {
-      const play = h("button", { class: "play", textContent: "▶", title: "Listen" });
+      const play = h("button", { class: "play", title: "Listen", "aria-label": "Listen" }, ic("play"));
       const use = h("button", { class: "use", textContent: "Use" });
       const row = h("div", { class: "res" + (SR.selected === item.sound ? " sel" : "") },
         h("span", { class: "dot", style: "background:#" + (/^[0-9a-f]{6}$/i.test(item.color || "") ? item.color : "00a884") }),
         play, h("span", { class: "name", textContent: item.name || "(no name)" }), use);
       play.addEventListener("click", async () => {
-        if (SR.playing === play) { preview.pause(); play.textContent = "▶"; SR.playing = null; return; }
-        if (SR.playing) SR.playing.textContent = "▶";
+        if (SR.playing === play) { preview.pause(); lab(play, "play"); SR.playing = null; return; }
+        if (SR.playing) lab(SR.playing, "play");
         SR.playing = play;
         play.textContent = "…";
         try {
@@ -3142,9 +3313,9 @@
           preview._url = URL.createObjectURL(f);
           preview.src = preview._url;
           await preview.play();
-          play.textContent = "■";
+          lab(play, "stop");
         } catch (e) {
-          play.textContent = "▶";
+          lab(play, "play");
           SR.playing = null;
           searchInfo.textContent = "Could not play it: " + e.message;
         }
@@ -3461,7 +3632,7 @@
     const missing = h("div", { class: "muted", style: "margin-top:8px" });
     const resImg = h("img", { class: "preview", alt: "sticker preview" });
     const resAudio = h("audio", { preload: "auto" });
-    const playBoth = h("button", { class: "btn", textContent: "▶ Play with sound" });
+    const playBoth = lab(h("button", { class: "btn" }), "play", "Play with sound");
     const resInfo = h("div", { class: "muted", style: "margin-top:8px" });
     const staleNote = h("div", { class: "note stale", style: "display:none;margin-top:8px" }, "You changed something: tap «Create sticker» again to update it.");
     const result = h("div", { class: "result", style: "display:none" }, resImg, h("div", { class: "row", style: "justify-content:center" }, playBoth), resInfo, staleNote, resAudio);
@@ -3618,7 +3789,7 @@
     saveBtn.addEventListener("click", () => { if (S.result) saveFiles(S.result, baseName(S.visual && S.visual.file) + (S.result.ogg ? "-sound" : "-sticker"), sendStatus); });
 
     // ---------------------------------------------------------------- frame
-    const closeBtn = h("button", { class: "x", textContent: "×", title: "Close", "aria-label": "Close" });
+    const closeBtn = h("button", { class: "x", title: "Close", "aria-label": "Close" }, ic("close"));
     const logBtn = h("button", { class: "link", textContent: "Share debug log" });
     // Header: undo, redo, my stickers, and a menu with the theme and the rest.
     const undoBtn = h("button", { class: "ibtn", title: "Undo", "aria-label": "Undo", disabled: true }, ICONS.undo());
@@ -3626,7 +3797,7 @@
     const libBtn = h("button", { class: "ibtn", title: "My stickers", "aria-label": "My stickers" }, ICONS.library());
     const menuBtn = h("button", { class: "ibtn", title: "More options", "aria-label": "More options" }, ICONS.more());
     const themeItems = (WAAS.theme ? WAAS.theme.MODES : []).map((m) => {
-      const b = h("button", { "data-mode": m }, ICONS[m](), h("span", null, THEME_NAMES[m]), h("span", { class: "ck" }, "✓"));
+      const b = h("button", { "data-mode": m }, ICONS[m](), h("span", null, THEME_NAMES[m]), h("span", { class: "ck" }, ic("check")));
       b.addEventListener("click", () => { WAAS.theme.set(m); closeMenu(); });
       return { m, b };
     });
@@ -3772,7 +3943,7 @@
       const res = { webp: rec.webp, ogg: rec.ogg, info: rec.info, libId: rec.id };
       const img = h("img", { class: "preview", src: libUrl(rec.webp), alt: "sticker" });
       const au = rec.ogg ? h("audio", { preload: "auto", src: libUrl(rec.ogg) }) : h("audio");
-      const play = h("button", { class: "btn", style: rec.ogg ? "" : "display:none" }, "▶ Play with sound");
+      const play = h("button", { class: "btn", style: rec.ogg ? "" : "display:none" }, ic("play"), "Play with sound");
       play.addEventListener("click", () => {
         const u = img.src; img.src = ""; img.src = u;
         au.currentTime = 0;
@@ -3876,7 +4047,7 @@
       const tiles = items.map((it) => {
         const spin = h("span", { class: "spin" }, "…");
         const b = h("button", { class: "ltile", "aria-label": (it.sound ? "Sound sticker" : "Sticker") + (it.fromMe ? ", sent by you" : ", received") },
-          spin, it.sound ? h("span", { class: "snd" }, "🔊") : null, it.seconds ? h("span", { class: "len" }, fmtT(it.seconds)) : null);
+          spin, it.sound ? h("span", { class: "snd", title: "With sound" }, ic("speaker")) : null, it.seconds ? h("span", { class: "len" }, fmtT(it.seconds)) : null);
         b.addEventListener("click", () => openChatDetail(it));
         b._load = async () => {
           try {
@@ -3888,7 +4059,7 @@
         return b;
       });
       libView.replaceChildren(libTabs(),
-        h("div", { class: "muted lhead" }, `${items.length} sticker${items.length === 1 ? "" : "s"} in «${chat.slice(0, 28)}»` + (withSound ? ` · 🔊 ${withSound} with sound` : "")),
+        h("div", { class: "muted lhead" }, `${items.length} sticker${items.length === 1 ? "" : "s"} in «${chat.slice(0, 28)}»` + (withSound ? ` · ${withSound} with sound` : "")),
         h("div", { class: "lgrid" }, ...tiles),
         h("div", { class: "muted", style: "margin-top:14px" }, "Tap one to remix it: its picture and sound open in the editor, ready for your own twist. Scroll up in the chat to find older ones."));
       // A few at a time, newest first.
@@ -3906,7 +4077,7 @@
       libView.scrollTop = 0;
       const img = h("img", { class: "preview", alt: "sticker" });
       const au = h("audio", { preload: "auto" });
-      const play = h("button", { class: "btn" }, it.sound ? "▶ Play with sound" : "▶ Play");
+      const play = h("button", { class: "btn" }, ic("play"), it.sound ? "Play with sound" : "Play");
       const st = h("div", { class: "status" }, "Downloading…");
       const remixBtn = h("button", { class: "big" }, "Remix it");
       const keepBtn = h("button", { class: "big alt" }, "Keep in My stickers");
@@ -3950,7 +4121,7 @@
           const side = bmp.width; bmp.close();
           await WAAS.lib.add({ webp: files.webp, ogg: files.ogg, info: { duracion: sec, lado: side, isAnimated: !!it.animated, segundosAudio: Math.max(1, Math.round(sec)), tipo: "remix" }, project: null });
           ptoast("Kept in My stickers");
-          keepBtn.textContent = "✓ In My stickers";
+          lab(keepBtn, "check", "In My stickers");
         } catch (e) {
           keepBtn.disabled = false;
           st.className = "status err";
@@ -4043,7 +4214,26 @@
     };
     for (const tb of sheet.querySelectorAll(".tabs")) tb.addEventListener("scroll", fadeTabs, { passive: true });
     let scrollRaf = 0;
-    body.addEventListener("scroll", () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateDock(); }); }, { passive: true });
+    body.addEventListener("scroll", () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateDock(); sheet.classList.toggle("scrolled", body.scrollTop > 4); }); }, { passive: true });
+    libView.addEventListener("scroll", () => sheet.classList.toggle("scrolled", libView.scrollTop > 4), { passive: true });
+    // Segmented controls: the raised thumb slides under the chosen button. Switches tell screen readers their state.
+    const syncSegs = () => {
+      for (const sg of root.querySelectorAll(".seg")) {
+        if (!sg.offsetParent) continue;
+        const on = sg.querySelector(":scope > button.on");
+        const first = !sg.classList.contains("synced");
+        if (first) sg.classList.add("still");
+        if (on && on.offsetWidth) {
+          sg.style.setProperty("--sx", on.offsetLeft + "px");
+          sg.style.setProperty("--sw", on.offsetWidth + "px");
+          sg.style.setProperty("--so", "1");
+        } else sg.style.setProperty("--so", "0");
+        sg.classList.add("synced");
+        if (first) requestAnimationFrame(() => requestAnimationFrame(() => sg.classList.remove("still")));
+      }
+      for (const b of root.querySelectorAll(".tgl")) b.setAttribute("aria-pressed", b.classList.contains("on") ? "true" : "false");
+    };
+    window.addEventListener("resize", () => requestAnimationFrame(syncSegs));
     if (WAAS.theme) WAAS.theme.onChange(() => { refresh(); requestAnimationFrame(() => { aTrim.drawWave(); vTrim.drawWave(); }); });
 
     // ---------------------------------------------------------------- project: snapshot, undo / redo
@@ -4321,7 +4511,7 @@
       fileUi.style.display = S.audioMode === "file" || showTrim ? "" : "none";
       const L = pictureLen(), k = soundStretch();
       matchBtn.parentNode.style.display = showTrim && L > 0 ? "" : "none";
-      matchBtn.textContent = "⟷ Match picture length (" + fmtT(L) + ")";
+      lab(matchBtn, "length", "Match picture length (" + fmtT(L) + ")");
       matchBtn.disabled = busy;
       const matched = showTrim && L > 0 && Math.abs(aTrim.len * k - L) < 0.02;
       matchInfo.textContent = matched ? "✓ Same length" : showTrim && aTrim.dur * k < L - 0.02 ? `Sound is only ${fmtT(aTrim.dur * k)}` : "";
@@ -4444,6 +4634,7 @@
       refresh();
     }
 
+    refreshers.add(syncSegs); // last: after every other refresher has set «on»
     WAAS.onReady && WAAS.onReady(refresh);
     setInterval(() => { if (visible && !G.busy) refresh(); }, 2000);
 

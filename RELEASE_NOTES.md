@@ -1,3 +1,5 @@
-- **Faster cut-out for GIFs and videos.** A frame that repeats the one before it (a GIF holding a pose, a still moment in a video) reuses its cut-out instead of being done again. Long videos and fast GIFs are done at up to 12 frames a second, and the edge is blended smoothly between them.
-- **Know how long it will take.** After your first cut-out, the *Cut out* tab says about how long the next one will take before you start.
-- The app also checks that the background remover is installed only once, not before every few frames. The log now shows where the time goes, so it can be tuned further.
+- **A fresh, calmer look.** The panel now has a light grey background with white cards (black and dark grey at night), clearer text, and more room between things. It's the first step of a bigger redesign.
+- **Real switches.** On/off options like *Mirror*, *Upside down*, *Shadow*, the fades, *Keep the voice pitch* and *Louder* are now switches, so you can see at a glance what's on.
+- **Choosers that slide.** Picking *Video / File / Record / Search / None*, *Fit / Fill*, a speed or a direction moves a highlight to your choice.
+- **One set of icons.** Buttons use the same clean drawn icons everywhere, instead of emoji that looked different on every phone.
+- Bigger buttons that are easier to hit, a gentle press effect on every button, and easier-to-read warnings.

@@ -758,7 +758,11 @@ async function undoTests(browser, base) {
     const s = WAAS.ui._snapshot();
     return { kind: s.visual && s.visual.kind, filter: s.fx && s.fx.filter, top: s.fx && s.fx.top, audio: !!s.audio, trim: s.audio && s.audio.trim, n: WAAS.ui._history.stack.length, i: WAAS.ui._history.idx };
   });
-  const settle = () => page.waitForTimeout(700);
+  // Waits until the undo history has kept the current state (a fixed sleep is too short on a busy machine).
+  const settle = async () => {
+    await page.waitForTimeout(150);
+    await page.waitForFunction(() => { const H = WAAS.ui._history; return !H.restoring && H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 15000 });
+  };
   const undo = page.getByRole("button", { name: "Undo" }), redo = page.getByRole("button", { name: "Redo" });
   check("undo: nothing to undo at first", await undo.isDisabled(), "");
   await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
@@ -1271,6 +1275,7 @@ async function layerTests(browser, base) {
   const at2 = await page.evaluate(() => ({ at: WAAS.ui._state.layers[0].at, key: WAAS.ui._state.sndKey }));
   check("layers: ▶ nudges it later (and the sound changes)", Math.abs(at2.at - l1.at - 0.05) < 0.001 && at2.key !== key0, JSON.stringify(at2));
   // Drag it to the start.
+  await page.locator("#waas-root .ltrack").scrollIntoViewIfNeeded();
   const cb = await page.locator("#waas-root .lclip").boundingBox();
   await page.mouse.move(cb.x + 4, cb.y + cb.height / 2);
   await page.mouse.down();
@@ -1389,7 +1394,7 @@ async function remixTests(browser, base) {
   await page.locator("#waas-root .ltabs").getByRole("button", { name: "In this chat" }).click();
   await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".lib .ltile img").length === 2, null, { timeout: 30000 });
   const grid = await page.evaluate(() => ({ title: WAAS.ui._root.querySelector("h1").textContent, badges: WAAS.ui._root.querySelectorAll(".lib .ltile .snd").length, head: WAAS.ui._root.querySelector(".lib .lhead").textContent }));
-  check("remix: «In this chat» lists the chat's stickers, newest first, sound ones marked", grid.title === "Stickers in this chat" && grid.badges === 1 && /2 stickers in «Test chat» · 🔊 1 with sound/.test(grid.head), JSON.stringify(grid));
+  check("remix: «In this chat» lists the chat's stickers, newest first, sound ones marked", grid.title === "Stickers in this chat" && grid.badges === 1 && /2 stickers in «Test chat» · 1 with sound/.test(grid.head), JSON.stringify(grid));
   await page.screenshot({ path: path.join(OUT, "remix-1-chat.png") });
   await page.locator("#waas-root .lib .ltile").first().click();
   await page.waitForFunction(() => { const b = [...WAAS.ui._root.querySelectorAll(".lib .big")].find((x) => x.textContent === "Remix it"); return b && !b.disabled; }, null, { timeout: 30000 });
@@ -2163,7 +2168,7 @@ async function smartTests(browser, base) {
   await page.locator("#waas-root .crop .pdone").click();
   await settled();
   // Back to the plain oval, then undo.
-  await pane().getByRole("button", { name: "↺ Back to the plain oval" }).click();
+  await pane().getByRole("button", { name: "Back to the plain oval" }).click();
   const pOval = (await parts()).at(-1);
   check("smart: «Back to the plain oval» drops the shape", !pOval.mask && !pOval.joint && !pOval.pts, JSON.stringify(pOval).slice(0, 160));
   await settled();
