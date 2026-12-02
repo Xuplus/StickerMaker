@@ -1,6 +1,4 @@
-- **A friendlier first screen.** The panel opens with one clear thing to do, *Choose photo, GIF or video*, plus *Remix* (when a chat is open) and your latest stickers. The other steps appear as you get to them, and *Send* appears once your sticker is made.
-- **All the effects at a glance.** The effects and sound effects are now a grid of icons. Nothing is hidden off the side of the screen any more, and a dot shows which ones you're using.
-- **The preview stays in view.** While you scroll through an effect's options, the sticker square stays at the top of the screen, so you can see every change.
-- **Undo right in the message.** *Effects reset*, *Part removed*, *Background removed* and similar messages have an **Undo** button.
-- **A tidier Create and Send.** Pack name and author are tucked into a *Sticker details* row. Sending is a simple list: open chat, choose chats, save to «You», or save the files.
-- **A gentle buzz.** You'll feel a light tick when you pick an option, and a short buzz when your sticker is ready or sent.
+- **A Settings page.** The gear at the top of the panel opens Settings: the theme (Auto, Light or Dark), WhatsApp's page width, Reload WhatsApp, Check for updates, Share debug log and About, all in one place.
+- **A clearer sticker page in My stickers.** A bigger preview, *Send to open chat* as the main button, and the other options in a simple list.
+- **Press and hold for quick actions.** In My stickers, press and hold a sticker to send it, edit it again or delete it without opening it.
+- **Safer delete.** Deleting asks first, at the bottom of the screen, with *Cancel* kept apart from the red *Delete*. Android's back button closes it too.

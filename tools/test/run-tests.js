@@ -738,18 +738,24 @@ async function themeTests(browser, base) {
   check("trim: + moves the end 0.05 s, holding it keeps going", Math.abs(e1 - 4.05) < 0.001 && e2 > e1 + 0.2, JSON.stringify({ e1, e2 }));
   await page.screenshot({ path: path.join(OUT, "ui-15-trim.png") });
 
-  // Theme menu in the header.
-  await page.getByRole("button", { name: "More options" }).click();
-  await page.screenshot({ path: path.join(OUT, "ui-16-theme-menu.png") });
-  await page.locator("#waas-root .menu button", { hasText: "Dark" }).click();
+  // Theme, on the Settings page.
+  await page.getByRole("button", { name: "Settings" }).click();
+  const setPage = await page.evaluate(() => ({ title: WAAS.ui._root.querySelector("h1").textContent, groups: [...WAAS.ui._root.querySelectorAll(".set .gh")].map((x) => x.textContent) }));
+  check("settings: a page with Appearance, WhatsApp, Help and About", setPage.title === "Settings" && setPage.groups.join() === "Appearance,WhatsApp,Help,About", JSON.stringify(setPage));
+  await page.screenshot({ path: path.join(OUT, "ui-16-settings.png") });
+  await page.getByRole("button", { name: /Page width/ }).click();
+  check("settings: «Page width» asks the app for its width chooser", (await page.evaluate(() => window.__appActions || [])).includes("pageWidth"), "");
+  await page.locator("#waas-root .set .seg button", { hasText: "Dark" }).click();
   const dark = await page.evaluate(() => ({
     sheet: WAAS.ui._root.querySelector(".sheet").classList.contains("dark"),
     mm: matchMedia("(prefers-color-scheme: dark)").matches, light: matchMedia("(prefers-color-scheme: light)").matches,
     events: window.__mm.slice(), saved: localStorage.getItem("waas-theme"),
-    menu: WAAS.ui._root.querySelector(".menu").style.display,
+    thumb: WAAS.ui._root.querySelector(".set .seg").style.getPropertyValue("--so"),
   }));
   check("theme: Dark darkens the panel and tells the page (prefers-color-scheme)",
-    dark.sheet && dark.mm && !dark.light && dark.events.join() === "true" && dark.saved === '"dark"' && dark.menu === "none", JSON.stringify(dark));
+    dark.sheet && dark.mm && !dark.light && dark.events.join() === "true" && dark.saved === '"dark"' && dark.thumb === "1", JSON.stringify(dark));
+  await page.evaluate(() => WAAS.ui.back());
+  check("settings: back returns to the editor", await page.evaluate(() => WAAS.ui._root.querySelector(".body:not(.lib):not(.set)").style.display !== "none" && WAAS.ui._root.querySelector("h1").textContent === "Audio sticker"), "");
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(OUT, "ui-17-dark-trim.png") });
   // Light stays light even when the phone is dark; Auto follows it.
@@ -944,10 +950,24 @@ async function libraryTests(browser, base) {
   const back = await page.evaluate(() => WAAS.ui._snapshot().fx.filter);
   check("library: undo after «Edit again» brings back what you had", back === "sepia", back);
 
-  // Delete (with a confirmation).
+  // Press and hold a sticker: its quick actions slide up; Android's back puts them away.
   await lib.click();
+  const tile = await page.locator("#waas-root .ltile").first().boundingBox();
+  await page.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2);
+  await page.mouse.down();
+  await page.waitForFunction(() => WAAS.ui._root.querySelector(".asheet.on"), null, { timeout: 5000 }).catch(() => {});
+  await page.mouse.up();
+  const qa = await page.evaluate(() => ({ items: [...WAAS.ui._root.querySelectorAll(".asheet .asb")].map((b) => b.textContent), detail: !!WAAS.ui._lib.detail }));
+  check("library: press and hold a sticker for Send, Edit again and Delete", qa.items.some((t) => /Edit again/.test(t)) && qa.items.some((t) => /Delete/.test(t)) && qa.items.includes("Cancel") && !qa.detail, JSON.stringify(qa));
+  await page.screenshot({ path: path.join(OUT, "lib-2b-quick.png") });
+  await page.evaluate(() => WAAS.ui.back());
+  await page.waitForTimeout(400);
+  check("library: back closes the quick actions and stays in My stickers", await page.evaluate(() => !WAAS.ui._root.querySelector(".asheet.on") && WAAS.ui._lib.open), "");
+
+  // Delete (with a confirmation).
   await page.locator("#waas-root .ltile").first().click();
   await page.getByRole("button", { name: "Delete from My stickers" }).click();
+  await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(OUT, "lib-3-delete.png") });
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".ltile").length === 1, null, { timeout: 10000 });

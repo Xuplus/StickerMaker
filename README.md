@@ -8,7 +8,7 @@ An Android app for making **WhatsApp stickers with sound** on your phone. Pick a
 
 1. On your phone, open **<https://github.com/Xuplus/StickerMaker/releases/latest/download/AudioStickers.apk>**. If the repository is private, sign in to GitHub in the browser first.
 2. Open the downloaded file. If Android asks, allow your browser to *install unknown apps*, then tap **Install**.
-3. Updates: from version 1.0.11 on, the app checks for a new version by itself (twice a day at most) and offers to install it, with a short *What's new*. You can also check from the panel's **⋮** menu or the long-press menu (**Check for updates**). For older versions, download the same link again and install over the old one. Your WhatsApp link and your stickers are kept.
+3. Updates: from version 1.0.11 on, the app checks for a new version by itself (twice a day at most) and offers to install it, with a short *What's new*. You can also check from the panel's **Settings** page (the gear at the top) or the long-press menu (**Check for updates**). For older versions, download the same link again and install over the old one. Your WhatsApp link and your stickers are kept.
 
 ### Updates while the repository is private
 
@@ -108,9 +108,10 @@ The phone gives a light tick when you pick an option, and a short buzz when a st
 
 **My stickers** (the grid button at the top): every sticker you create is kept on the phone, newest first, with what it was made from.
 - Tap one to play it, send it again (to the open chat or to several chats), save its files, or **Edit again**: it opens in the panel exactly as you left it. Creating it again right after a change updates the same entry, unless it was already sent.
-- *Delete from My stickers* removes it from the list; copies already sent in WhatsApp stay.
+- **Press and hold** a sticker for quick actions: send it to the open chat or to several chats, *Edit again*, or *Delete*.
+- *Delete from My stickers* asks first (at the bottom of the screen, with *Cancel* apart), then removes it from the list; copies already sent in WhatsApp stay.
 
-**Remix:** the **In this chat** tab of My stickers lists the stickers in the open chat (🔊 marks sound stickers). Tap one to play it with its sound, **Remix it** to open its picture and sound in the panel (then change anything and send your version), or *Keep in My stickers*. Only stickers WhatsApp has loaded show up: scroll up in the chat to load older ones.
+**Remix:** the **In this chat** tab of My stickers lists the stickers in the open chat (a speaker marks sound stickers). Tap one to play it with its sound, **Remix it** to open its picture and sound in the panel (then change anything and send your version), or *Keep in My stickers*. Only stickers WhatsApp has loaded show up: scroll up in the chat to load older ones.
 
 While you scroll through the options, a bar at the bottom keeps the next step in reach: **Create sticker**, the progress while it works, then **Send**.
 
@@ -118,9 +119,9 @@ To reuse a sticker later: send it to «You», then in the normal WhatsApp app lo
 
 You can also share a photo, video or audio from your gallery and choose **Make audio sticker**.
 
-**Theme:** Auto (follows the phone's dark mode), Light or Dark. Change it with the button next to × at the top of the panel, or from the long-press menu. It applies to the panel, the app's status and navigation bars, and WhatsApp itself (as long as WhatsApp's own theme setting is *System default*, which it is unless you changed it).
+**Theme:** Auto (follows the phone's dark mode), Light or Dark. Change it on the panel's **Settings** page (the gear at the top), or from the long-press menu. It applies to the panel, the app's status and navigation bars, and WhatsApp itself (as long as WhatsApp's own theme setting is *System default*, which it is unless you changed it).
 
-**Long-press** the green button for a menu with these options (the panel's **⋮** menu has the theme, *Check for updates* and *Share debug log* too):
+**Long-press** the green button for a menu with these options (the panel's **Settings** page has the theme, *Page width*, *Reload WhatsApp*, *Check for updates*, *Share debug log* and *About* too):
 - **Theme…**
 - **Page width…:** bigger text or more room.
 - **Reload WhatsApp**

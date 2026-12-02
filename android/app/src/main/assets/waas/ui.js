@@ -43,19 +43,34 @@
   .chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: var(--fill); color: var(--muted); white-space: nowrap; margin-right: 4px; }
   .chip.ok { color: var(--accent); }
 
-  /* Pop-up menu (⋮): a floating card of rows. */
-  .menu { position: absolute; top: 50px; right: 48px; z-index: 5; min-width: 248px; padding: 6px 0; border-radius: 16px; background: var(--card);
-          box-shadow: var(--shadow); transform-origin: top right; animation: pop .18s cubic-bezier(.2,.8,.3,1); }
-  .sheet.dark .menu { background: #2c2c2e; }
-  .menu .mt { font-size: 13px; color: var(--muted); padding: 8px 16px 4px; }
-  .menu button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 46px; padding: 10px 16px; border: none; border-radius: 0; background: none; color: var(--fg); font-size: 16px; text-align: left; }
-  .menu button:active { background: var(--fill); transform: none; }
-  .menu button .ic { color: var(--muted); }
-  .menu button.on { font-weight: 600; }
-  .menu button .ck { margin-left: auto; color: var(--accent); visibility: hidden; display: inline-flex; }
-  .menu button.on .ck { visibility: visible; }
-  .menu hr { border: none; border-top: .5px solid var(--line); margin: 6px 0; }
-  .menu .ver { font-size: 13px; color: var(--muted); padding: 6px 16px 8px; }
+  /* Action sheet: choices slide up from the bottom; Cancel sits apart. */
+  .asheet { position: absolute; inset: 0; z-index: 8; }
+  .asback { position: absolute; inset: 0; background: rgba(0,0,0,.38); opacity: 0; transition: opacity .25s; }
+  .asheet.on .asback { opacity: 1; }
+  .aswrap { position: absolute; left: 10px; right: 10px; bottom: 10px; transform: translateY(115%); transition: transform .32s cubic-bezier(.2,.85,.3,1); }
+  .asheet.on .aswrap { transform: none; }
+  .asc, .asb.cancel { background: var(--card); border-radius: 18px; overflow: hidden; }
+  .sheet.dark .asc, .sheet.dark .asb.cancel { background: #2c2c2e; }
+  .ash { padding: 14px 18px 12px; text-align: center; font-size: 13px; color: var(--muted); line-height: 1.35; }
+  .ash b { display: block; color: var(--fg); font-size: 15px; font-weight: 650; margin-bottom: 2px; }
+  .asb { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 56px; padding: 10px 16px; border: none; border-radius: 0; background: none; color: var(--accent); font-size: 17px; font-weight: 500; }
+  .asb .ic { width: 20px; height: 20px; }
+  .asc > * + * { box-shadow: 0 -.5px 0 var(--line); }
+  .asb:active:not(:disabled) { transform: none; background: var(--fill); }
+  .asb.cancel { margin-top: 8px; font-weight: 650; }
+
+  /* Settings */
+  .group { margin: 4px 0 22px; }
+  .group .gh { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin: 0 16px 7px; }
+  .group .gf { margin: 7px 16px 0; font-size: 13px; }
+  .set .slist, .lib .slist { background: var(--card); }
+  .srow.danger .si { color: var(--err); }
+  .preview.big { width: 232px; height: 232px; }
+  .lcard { background: var(--card); border-radius: 22px; padding: 18px 16px 14px; margin-top: 4px; }
+  .set .srow .si, .lib .slist .srow:not(.main) .si { background: var(--fill); }
+  .sitem { padding: 12px 14px; }
+  .sitem.about b { display: block; font-size: 16px; margin-bottom: 4px; }
+  .sitem.about p { margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
   @keyframes pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
   @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
@@ -325,7 +340,7 @@
   @keyframes rise { from { transform: translateY(100%); } to { transform: none; } }
 
   /* Tools: every effect visible at once, as a grid of icons with names (no sideways scrolling). */
-  .tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 4px 6px; overflow: visible; margin: 12px 0 0; padding: 0; -webkit-mask-image: none !important; }
+  .tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 4px 2px; overflow: visible; margin: 12px 0 0; padding: 0; -webkit-mask-image: none !important; }
   .tab { display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 0; padding: 4px 0 2px; border-radius: 14px; background: none; color: var(--muted); font-size: 12.5px; font-weight: 500; }
   .tab .ic { box-sizing: content-box; width: 22px; height: 22px; padding: 10px; border-radius: 16px; background: var(--fill); color: var(--fg); transition: background-color .2s, color .2s; }
   .tab.on { background: none; color: var(--accent); font-weight: 650; }
@@ -3864,7 +3879,7 @@
     const sendOpenBtn = sendRow("send", h("span", null, "Send to open chat ", chatName), null, true);
     const sendFwdBtn = sendRow("forward", "Send to «You», then choose chats…", "Opens WhatsApp's Forward window");
     const sendSelfBtn = sendRow("person", "Only save to «You» chat", "Keep it to send later");
-    const saveBtn = sendRow("save", "Save files to Downloads", "The sticker and its sound, as files");
+    const saveBtn = sendRow("save", "Save files to Downloads", "As files you can share anywhere");
     const sendStatus = h("div", { class: "status" });
     const waNote = h("div", { class: "note" });
     const sendSection = h("section", { style: "display:none" }, h("h2", null, h("span", { class: "n" }, "4"), "Send"),
@@ -3935,30 +3950,19 @@
 
     // ---------------------------------------------------------------- frame
     const closeBtn = h("button", { class: "x", title: "Close", "aria-label": "Close" }, ic("close"));
-    const logBtn = h("button", { class: "link", textContent: "Share debug log" });
-    // Header: undo, redo, my stickers, and a menu with the theme and the rest.
+    // Header: undo, redo, my stickers and settings.
     const undoBtn = h("button", { class: "ibtn", title: "Undo", "aria-label": "Undo", disabled: true }, ICONS.undo());
     const redoBtn = h("button", { class: "ibtn", title: "Redo", "aria-label": "Redo", disabled: true }, ICONS.redo());
     const libBtn = h("button", { class: "ibtn", title: "My stickers", "aria-label": "My stickers" }, ICONS.library());
-    const menuBtn = h("button", { class: "ibtn", title: "More options", "aria-label": "More options" }, ICONS.more());
+    const setBtn = h("button", { class: "ibtn", title: "Settings", "aria-label": "Settings" }, ICONS.gear());
+    // Theme: a sliding chooser on the Settings page.
     const themeItems = (WAAS.theme ? WAAS.theme.MODES : []).map((m) => {
-      const b = h("button", { "data-mode": m }, ICONS[m](), h("span", null, THEME_NAMES[m]), h("span", { class: "ck" }, ic("check")));
-      b.addEventListener("click", () => { WAAS.theme.set(m); closeMenu(); });
+      const b = h("button", { "data-mode": m }, { auto: "Auto", light: "Light", dark: "Dark" }[m] || m);
+      b.addEventListener("click", () => { WAAS.theme.set(m); refresh(); });
       return { m, b };
     });
     const canUpdate = () => !!(bridge() && typeof bridge().checkUpdates === "function");
-    const updBtn = h("button", null, ICONS.update(), h("span", null, "Check for updates"));
-    updBtn.addEventListener("click", () => { closeMenu(); try { bridge().checkUpdates(); } catch (e) { log("warn", "ui:update", e); } });
-    const menuLogBtn = h("button", null, ICONS.log(), h("span", null, "Share debug log"));
-    menuLogBtn.addEventListener("click", () => { closeMenu(); shareLog(); });
-    const menu = h("div", { class: "menu", style: "display:none", role: "menu" },
-      ...(WAAS.theme ? [h("div", { class: "mt" }, "Theme"), ...themeItems.map((x) => x.b), h("hr")] : []),
-      canUpdate() ? updBtn : null, menuLogBtn, h("div", { class: "ver" }, "Audio Stickers " + WAAS.VERSION));
-    const closeMenu = () => { menu.style.display = "none"; menuBtn.classList.remove("open"); };
-    menuBtn.addEventListener("click", () => {
-      const open = menu.style.display === "none";
-      if (open) { menu.style.display = ""; menuBtn.classList.add("open"); } else closeMenu();
-    });
+    const canAct = () => !!(bridge() && typeof bridge().appAction === "function");
     const toastEl = h("div", { class: "toast", role: "status" });
     let toastTimer = 0;
     // Short message inside the panel (the Android toast is for when the panel closes).
@@ -3980,13 +3984,14 @@
     const dockBar = h("div", { class: "bar", style: "display:none" }, dockBarIn);
     const dockBtn = h("button", { class: "big" });
     const dock = h("div", { class: "dock", style: "display:none" }, h("div", { class: "txt" }, dockTxt, dockBar), dockBtn);
-    const body = h("div", { class: "body" }, picSection, soundSection, createSection, sendSection,
-      h("footer", { class: "foot" }, logBtn, h("span", { class: "muted" }, "v" + WAAS.VERSION)));
+    const body = h("div", { class: "body" }, picSection, soundSection, createSection, sendSection);
     const backBtn = h("button", { class: "ibtn", title: "Back", "aria-label": "Back", style: "display:none" }, ICONS.back());
     const titleEl = h("h1", null, "Audio sticker");
     const libView = h("div", { class: "body lib", style: "display:none" });
-    const header = h("header", null, backBtn, titleEl, undoBtn, redoBtn, libBtn, menuBtn, closeBtn, menu);
-    const sheet = h("div", { class: "sheet" }, header, body, libView, dock, toastEl);
+    const setView = h("div", { class: "body set", style: "display:none" });
+    const asheet = h("div", { class: "asheet", style: "display:none" });
+    const header = h("header", null, backBtn, titleEl, undoBtn, redoBtn, libBtn, setBtn, closeBtn);
+    const sheet = h("div", { class: "sheet" }, header, body, libView, setView, dock, toastEl, asheet);
     root.append(sheet);
     closeBtn.addEventListener("click", () => hide());
     // A light tick when you pick something (a choice, a switch, a tool, a filter).
@@ -3994,12 +3999,84 @@
       const b = ev.target.closest && ev.target.closest(".seg button, .tgl, .chipb, .tab, .tile, .slth");
       if (b && !b.disabled) buzz("tick");
     });
-    logBtn.addEventListener("click", () => shareLog());
-    sheet.addEventListener("pointerdown", (ev) => {
-      if (menu.style.display === "none") return;
-      const path = ev.composedPath();
-      if (!path.includes(menu) && !path.includes(menuBtn)) closeMenu();
-    });
+
+    // ---------------------------------------------------------------- action sheet
+    // Choices that slide up from the bottom (to confirm a delete, or a sticker's quick actions), with Cancel
+    // apart from them. Tapping outside or Android's back cancels.
+    const AS = { close: null };
+    function actionSheet(title, msg, actions) {
+      if (AS.close) AS.close();
+      const close = (fn) => {
+        if (AS.close !== doClose) return;
+        AS.close = null;
+        asheet.classList.remove("on");
+        setTimeout(() => { if (!AS.close) { asheet.style.display = "none"; asheet.replaceChildren(); } }, 260);
+        if (fn) fn();
+      };
+      const doClose = () => close();
+      const card = h("div", { class: "asc" }, title || msg ? h("div", { class: "ash" }, title ? h("b", null, title) : null, msg ? h("span", null, msg) : null) : null,
+        ...actions.map((a) => {
+          const b = h("button", { class: "asb" + (a.danger ? " danger" : "") }, ic(a.icon), a.label);
+          b.disabled = !!a.disabled;
+          b.addEventListener("click", () => close(a.run));
+          return b;
+        }));
+      const cancel = h("button", { class: "asb cancel" }, "Cancel");
+      cancel.addEventListener("click", doClose);
+      const back = h("div", { class: "asback" });
+      back.addEventListener("click", doClose);
+      asheet.replaceChildren(back, h("div", { class: "aswrap", role: "dialog", "aria-label": title || "Choose" }, card, cancel));
+      asheet.style.display = "";
+      AS.close = doClose;
+      requestAnimationFrame(() => requestAnimationFrame(() => asheet.classList.add("on")));
+    }
+
+    // ---------------------------------------------------------------- settings
+    // A page like My stickers: theme, WhatsApp's page, updates, the debug log, and about.
+    const SET = { open: false };
+    const setRow = (icn, txt, sub, onclick) => {
+      const b = h("button", { class: "srow" }, h("span", { class: "si" }, ic(icn)), h("span", { class: "tl" }, txt, sub ? h("small", null, sub) : null), lab(h("span", { class: "chev" }), "right"));
+      b.addEventListener("click", onclick);
+      return b;
+    };
+    const group = (title, foot, ...rows) => h("div", { class: "group" }, title ? h("div", { class: "gh" }, title) : null,
+      h("div", { class: "slist" }, ...rows.filter(Boolean)), foot ? h("div", { class: "muted gf" }, foot) : null);
+    function renderSettings() {
+      setView.replaceChildren(
+        WAAS.theme ? group("Appearance", "Auto follows your phone's dark mode. The theme applies to WhatsApp too.",
+          h("div", { class: "sitem" }, h("div", { class: "seg" }, themeItems.map((x) => x.b)))) : null,
+        canAct() ? group("WhatsApp", null,
+          setRow("zoom", "Page width…", "Bigger text, or more room", () => bridge().appAction("pageWidth")),
+          setRow("remix", "Reload WhatsApp", "If WhatsApp stops responding", () => bridge().appAction("reload"))) : null,
+        group("Help", "The debug log helps whoever is helping you if something fails. It has no photos or sounds.",
+          canUpdate() ? setRow("update", "Check for updates", "Audio Stickers " + WAAS.VERSION, () => { try { bridge().checkUpdates(); } catch (e) { log("warn", "ui:update", e); } }) : null,
+          setRow("log", "Share debug log", null, () => shareLog())),
+        group("About", null, h("div", { class: "sitem about" },
+          h("b", null, "Audio Stickers " + WAAS.VERSION),
+          h("p", null, "Makes WhatsApp stickers with sound. Unofficial: it runs WhatsApp Web, so a WhatsApp update can break it."),
+          h("p", null, "Everything is made on your phone. Conversion and sending are adapted from WA-audio-stickers by Shirtep and its English fork by vish-4-1 (PolyForm Noncommercial 1.0.0)."))));
+      refresh();
+    }
+    function openSettings() {
+      vTrim.stop(); aTrim.stop(); stopAll();
+      if (LIB.open) closeLibrary();
+      SET.open = true;
+      body.style.display = "none";
+      setView.style.display = "";
+      setView.scrollTop = 0;
+      renderSettings();
+      setHeader();
+    }
+    function closeSettings() {
+      if (!SET.open) return;
+      SET.open = false;
+      setView.style.display = "none";
+      setView.replaceChildren();
+      body.style.display = "";
+      setHeader();
+      refresh();
+    }
+    setBtn.addEventListener("click", openSettings);
 
     // ---------------------------------------------------------------- my stickers (library)
     // Replaces the editor while open: a grid of everything you made, then one sticker to send again,
@@ -4016,15 +4093,17 @@
       return day + ", " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
     };
     const setHeader = () => {
-      const on = LIB.open;
+      const on = LIB.open || SET.open;
       backBtn.style.display = on ? "" : "none";
       header.classList.toggle("sub", on);
-      titleEl.textContent = !on ? "Audio sticker" : LIB.detail ? "Sticker" : LIB.tab === "chat" ? "Stickers in this chat" : "My stickers";
+      titleEl.textContent = SET.open ? "Settings" : !on ? "Audio sticker" : LIB.detail ? "Sticker" : LIB.tab === "chat" ? "Stickers in this chat" : "My stickers";
       for (const b of [undoBtn, redoBtn, libBtn]) b.style.display = on ? "none" : "";
+      setBtn.style.display = SET.open ? "none" : "";
+      sheet.classList.remove("scrolled");
     };
     function openLibrary(tab) {
       if (tab) LIB.tab = tab;
-      closeMenu();
+      if (SET.open) closeSettings();
       vTrim.stop(); aTrim.stop(); stopAll();
       try { resAudio.pause(); } catch (e) { /* ignore */ }
       LIB.open = true;
@@ -4080,13 +4159,78 @@
         const b = h("button", { class: "ltile", "data-id": it.id, "aria-label": "Sticker, " + fmtT(it.info.duracion) + ", " + fmtDate(it.created) },
           it.thumb ? h("img", { src: libUrl(it.thumb), alt: "" }) : h("span", { class: "muted" }, "?"),
           h("span", { class: "len" }, fmtT(it.info.duracion)));
-        b.addEventListener("click", () => openDetail(it.id));
+        // Tap: open it. Press and hold: its quick actions.
+        let lp = 0, fired = false, x0 = 0, y0 = 0;
+        b.addEventListener("pointerdown", (ev) => {
+          fired = false; x0 = ev.clientX; y0 = ev.clientY;
+          clearTimeout(lp);
+          lp = setTimeout(() => { fired = true; buzz("tick"); quickActions(it.id); }, 480);
+        });
+        b.addEventListener("pointermove", (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) clearTimeout(lp); });
+        for (const e of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(e, () => clearTimeout(lp));
+        b.addEventListener("contextmenu", (ev) => ev.preventDefault());
+        b.addEventListener("click", () => { if (fired) { fired = false; return; } openDetail(it.id); });
         return b;
       });
       libView.replaceChildren(libTabs(),
         h("div", { class: "muted lhead" }, `${use.count} sticker${use.count === 1 ? "" : "s"} · ${fmtB(use.bytes)} on this phone`),
         h("div", { class: "lgrid" }, ...tiles),
-        h("div", { class: "muted", style: "margin-top:14px" }, "Tap a sticker to send it again, change it or delete it."));
+        h("div", { class: "muted", style: "margin-top:14px" }, "Tap a sticker to send it again, change it or delete it. Press and hold one for quick actions."));
+    }
+    // Opens a sticker from My stickers in the editor, exactly as it was left (what you had stays one Undo away).
+    async function editFromLib(rec, onFail) {
+      if (G.busy) return;
+      try {
+        const res = { webp: rec.webp, ogg: rec.ogg, info: rec.info, libId: rec.id };
+        const files = await WAAS.lib.files(rec);
+        const had = !!S.visual;
+        noteNow();
+        closeLibrary();
+        await restore(rec.project, files);
+        showResult(res, paramsKey());
+        const pv = rec.project.visual;
+        S.lib = { last: rec.id, lastSent: (rec.sent || 0) > 0, lastVisual: pv && (pv.file || (pv.slides && pv.slides[0].file)) };
+        setStatus("", 0);
+        refresh();
+        noteNow();
+        body.scrollTop = 0;
+        ptoast("Opened for editing", had);
+      } catch (e) {
+        log("warn", "ui:lib-edit", e);
+        if (LIB.open && onFail) onFail("Could not open it: " + friendly(e));
+        else ptoast("Could not open it: " + friendly(e));
+      }
+    }
+    // Asks first (an action sheet with the red Delete apart from Cancel).
+    function askDelete(rec, onErr) {
+      actionSheet("Delete this sticker?", "It goes from My stickers. Copies already sent in WhatsApp stay.", [
+        { label: "Delete", icon: "trash", danger: true, run: async () => {
+          try {
+            await WAAS.lib.remove(rec.id);
+            if (S.lib.last === rec.id) S.lib = { last: null, lastSent: false, lastVisual: null };
+            if (S.result && S.result.libId === rec.id) delete S.result.libId;
+            buzz("success");
+            ptoast("Deleted");
+            renderGrid();
+          } catch (e) { (onErr || ptoast)("Could not delete: " + friendly(e)); }
+        } },
+      ]);
+    }
+    // Press and hold a sticker in the grid: its quick actions.
+    async function quickActions(id) {
+      let rec;
+      try { rec = await WAAS.lib.get(id); } catch (e) { ptoast(friendly(e)); return; }
+      if (!LIB.open || LIB.detail) return;
+      const res = { webp: rec.webp, ogg: rec.ogg, info: rec.info, libId: rec.id };
+      const chat = activeChatName();
+      const st = h("div");
+      const sent = (ok) => { if (!ok && st.textContent) ptoast(st.textContent); };
+      actionSheet(rec.ogg ? "Sound sticker" : "Sticker", fmtDate(rec.created), [
+        { label: chat ? "Send to " + chat.slice(0, 24) : "Send to open chat", icon: "send", disabled: !WAAS.waReady || !chat, run: async () => sent(await sendSticker(res, "abierto", false, st, false)) },
+        { label: "Send to «You», then choose chats…", icon: "forward", disabled: !WAAS.waReady, run: async () => sent(await sendSticker(res, "propio", true, st, false)) },
+        { label: "Edit again", icon: "edit", disabled: !rec.editable, run: () => editFromLib(rec) },
+        { label: "Delete…", icon: "trash", danger: true, run: () => setTimeout(() => askDelete(rec), 280) },
+      ]);
     }
     async function openDetail(id) {
       const gen = ++LIB.gen;
@@ -4098,7 +4242,7 @@
       libRevoke();
       libView.scrollTop = 0;
       const res = { webp: rec.webp, ogg: rec.ogg, info: rec.info, libId: rec.id };
-      const img = h("img", { class: "preview", src: libUrl(rec.webp), alt: "sticker" });
+      const img = h("img", { class: "preview big", src: libUrl(rec.webp), alt: "sticker" });
       const au = rec.ogg ? h("audio", { preload: "auto", src: libUrl(rec.ogg) }) : h("audio");
       const play = h("button", { class: "btn", style: rec.ogg ? "" : "display:none" }, ic("play"), "Play with sound");
       play.addEventListener("click", () => {
@@ -4108,12 +4252,15 @@
       });
       const i = rec.info;
       const st = h("div", { class: "status" });
+      const fail = (txt) => { st.className = "status err"; st.textContent = txt; };
       const chat = activeChatName();
-      const sOpen = h("button", { class: "big" }, "Send to open chat ", h("span", null, chat ? "(" + chat.slice(0, 28) + ")" : ""));
-      const sFwd = h("button", { class: "big alt" }, "Send to «You», then choose chats…");
-      const edit = h("button", { class: "big alt" }, "Edit again");
-      const save = h("button", { class: "big alt" }, "Save files to Downloads");
-      const del = h("button", { class: "link danger" }, "Delete from My stickers");
+      // One main action (send to the chat you have open), then the rest as a list, and Delete apart.
+      const sOpen = h("button", { class: "big" }, ic("send"), "Send to open chat ", h("span", null, chat ? "(" + chat.slice(0, 28) + ")" : ""));
+      const sFwd = sendRow("forward", "Send to «You», then choose chats…", "Opens WhatsApp's Forward window");
+      const edit = sendRow("edit", "Edit again", "Opens it in the editor as you left it");
+      const save = sendRow("save", "Save files to Downloads", "The sticker" + (rec.ogg ? " and its sound" : "") + ", as files");
+      const del = sendRow("trash", "Delete from My stickers", null);
+      del.classList.add("danger");
       sOpen.disabled = !WAAS.waReady || !chat;
       sFwd.disabled = !WAAS.waReady;
       edit.disabled = !rec.editable;
@@ -4130,51 +4277,19 @@
         busyAll(true);
         st.className = "status";
         st.textContent = "Opening…";
-        try {
-          const files = await WAAS.lib.files(rec);
-          const had = !!S.visual;
-          noteNow(); // what you had stays one «Undo» away
-          closeLibrary();
-          await restore(rec.project, files);
-          showResult(res, paramsKey());
-          const pv = rec.project.visual;
-          S.lib = { last: rec.id, lastSent: (rec.sent || 0) > 0, lastVisual: pv && (pv.file || (pv.slides && pv.slides[0].file)) };
-          setStatus("", 0);
-          refresh();
-          noteNow();
-          body.scrollTop = 0;
-          ptoast("Opened for editing", had);
-        } catch (e) {
-          log("warn", "ui:lib-edit", e);
-          if (LIB.open) { st.className = "status err"; st.textContent = "Could not open it: " + friendly(e); busyAll(false); }
-          else ptoast("Could not open it: " + friendly(e));
-        }
+        await editFromLib(rec, (txt) => { fail(txt); busyAll(false); });
       });
-      del.addEventListener("click", () => {
-        const yes = h("button", { class: "btn danger" }, "Delete");
-        const no = h("button", { class: "btn" }, "Keep");
-        const ask = h("div", { class: "confirm" }, h("span", { class: "grow" }, "Delete this sticker from My stickers? Copies already sent in WhatsApp stay."), yes, no);
-        del.replaceWith(ask);
-        no.addEventListener("click", () => ask.replaceWith(del));
-        yes.addEventListener("click", async () => {
-          try {
-            await WAAS.lib.remove(rec.id);
-            if (S.lib.last === rec.id) S.lib = { last: null, lastSent: false, lastVisual: null };
-            if (S.result && S.result.libId === rec.id) delete S.result.libId;
-            ptoast("Deleted");
-            renderGrid();
-          } catch (e) { st.className = "status err"; st.textContent = "Could not delete: " + friendly(e); }
-        });
-      });
+      del.addEventListener("click", () => askDelete(rec, fail));
       const meta = [fmtDate(rec.created), (rec.sent ? `sent ${rec.sent === 1 ? "once" : rec.sent + " times"}` : "not sent yet")].join(" · ");
       libView.replaceChildren(
-        h("div", { class: "result", style: "margin-top:4px" }, img, h("div", { class: "row", style: "justify-content:center" }, play),
+        h("div", { class: "lcard result" }, img, h("div", { class: "row", style: "justify-content:center" }, play),
           h("div", { class: "muted" }, `${i.isAnimated === false && !rec.ogg ? "Still" : fmtT(i.duracion)} · ${i.lado} px · ${fmtB(rec.webp.size + (rec.ogg ? rec.ogg.size : 0))}${rec.ogg ? "" : " · no sound"}`),
           h("div", { class: "muted" }, meta)),
         au,
         ...notes.map((t) => h("div", { class: "note", style: "margin-top:12px" }, t)),
-        h("div", { class: "stack", style: "margin-top:14px" }, sOpen, sFwd, edit, save), st,
-        h("div", { style: "margin-top:18px;text-align:center" }, del));
+        h("div", { style: "margin-top:16px" }, sOpen),
+        h("div", { class: "slist", style: "margin-top:12px" }, sFwd, edit, save), st,
+        h("div", { class: "slist", style: "margin-top:22px" }, del));
     }
 
     // ---- stickers in the open chat: pick one to remix (its picture and sound open in the editor)
@@ -4322,7 +4437,7 @@
       }
     }
     libBtn.addEventListener("click", () => openLibrary("mine"));
-    backBtn.addEventListener("click", () => (LIB.detail ? renderGrid() : closeLibrary()));
+    backBtn.addEventListener("click", () => (SET.open ? closeSettings() : LIB.detail ? renderGrid() : closeLibrary()));
 
     // Is the element (mostly) out of view inside the scrolling body?
     const offScreen = (el) => {
@@ -4331,7 +4446,7 @@
     };
     let dockMode = "";
     const updateDock = () => {
-      if (LIB.open) { dockMode = ""; dock.style.display = "none"; return; }
+      if (LIB.open || SET.open) { dockMode = ""; dock.style.display = "none"; return; }
       const busy = G.busy && WAAS.activeRun && /^create/.test(WAAS.activeRun);
       const p = S.visual ? params() : { missing: true };
       const stale = !!S.result && S.resultKey !== paramsKey();
@@ -4349,7 +4464,7 @@
         dockBarIn.style.width = barIn.style.width;
       } else if (mode === "send") {
         dockTxt.replaceChildren(h("b", null, "Sticker ready"), "Send it or save it");
-        dockBtn.textContent = "Send ↓";
+        lab(dockBtn, "send", "Send");
       } else {
         dockTxt.replaceChildren(h("b", null, stale ? "You changed something" : "Ready to create"), `Sticker ${fmtT(stickerLength(p))}`);
         dockBtn.textContent = stale ? "Create again" : "Create sticker";
@@ -4376,6 +4491,7 @@
       const sr = stage.getBoundingClientRect(), br = body.getBoundingClientRect();
       sheet.classList.toggle("stuck", !!stage.offsetParent && body.scrollTop > 4 && Math.abs(sr.top - br.top) < 1.5); }); }, { passive: true });
     libView.addEventListener("scroll", () => sheet.classList.toggle("scrolled", libView.scrollTop > 4), { passive: true });
+    setView.addEventListener("scroll", () => sheet.classList.toggle("scrolled", setView.scrollTop > 4), { passive: true });
     // Segmented controls: the raised thumb slides under the chosen button. Switches tell screen readers their state.
     const syncSegs = () => {
       for (const sg of root.querySelectorAll(".seg")) {
@@ -4785,6 +4901,7 @@
       if (!items.length) return;
       show();
       closeLibrary();
+      closeSettings();
       const pics = [];
       for (const it of items) {
         try {
@@ -4811,10 +4928,11 @@
     WAAS.ui = {
       show, hide, shareLog, pullShared,
       toggle: () => (visible ? hide() : show()),
-      // Android back: closes the menu, then the sticker, then My stickers, then the panel.
+      // Android back: closes an action sheet, Settings, then the sticker, then My stickers, then the panel.
       back: () => {
         if (!visible) return false;
-        if (menu.style.display !== "none") closeMenu();
+        if (AS.close) AS.close();
+        else if (SET.open) closeSettings();
         else if (PT.mode && editingParts() && !LIB.open) { if (PT.mode === "shape") endShape(); PT.mode = null; refresh(); drawParts(); renderPreview(); }
         else if (LIB.detail) renderGrid();
         else if (LIB.open) closeLibrary();
