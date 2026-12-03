@@ -11,6 +11,7 @@
 //   box        where the kept things are over all frames (0..1 of the frame), for framing and the outline.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   const log = (...a) => (WAAS.log ? WAAS.log(...a) : undefined);
   const MAX = 512; // longest side of a frame sent to the remover (the sticker is 512 px)
   const BATCH = 4; // frames per call to the app
@@ -24,25 +25,25 @@
 
   // ---------------------------------------------------------------- lookup
   function at(M, t) {
-    const T = M.times, n = T.length;
+    const TM = M.times, n = TM.length;
     if (M.floor) t += 1e-6; // a GIF frame's start, however it was added up
-    if (n <= 1 || t <= T[0]) return 0;
-    if (t >= T[n - 1]) return n - 1;
+    if (n <= 1 || t <= TM[0]) return 0;
+    if (t >= TM[n - 1]) return n - 1;
     let lo = 0, hi = n - 1;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= t) lo = mid; else hi = mid; }
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (TM[mid] <= t) lo = mid; else hi = mid; }
     if (M.floor) return lo;
-    return t - T[lo] <= T[hi] - t ? lo : hi;
+    return t - TM[lo] <= TM[hi] - t ? lo : hi;
   }
   // The mask(s) for time t: [i, j, f] = mask i blended with mask j by f (0..1). Between two masks close
   // enough in time (not across a part that was never cut out) they are blended, so the edge moves smoothly.
   function pick(M, t) {
-    const i = at(M, t), T = M.times;
+    const i = at(M, t), TM = M.times;
     if (M.floor || M.n < 2) return [i, i, 0];
-    const lo = T[i] <= t ? i : i - 1, hi = lo + 1;
+    const lo = TM[i] <= t ? i : i - 1, hi = lo + 1;
     if (lo < 0 || hi >= M.n) return [i, i, 0];
-    const span = T[hi] - T[lo];
+    const span = TM[hi] - TM[lo];
     if (!(span > 0) || span > (M.step || 0.1) * 2.5) return [i, i, 0];
-    return [lo, hi, Math.max(0, Math.min(1, (t - T[lo]) / span))];
+    return [lo, hi, Math.max(0, Math.min(1, (t - TM[lo]) / span))];
   }
   // Parts of [a, b] (video time) with no mask close enough: [[from, to], …].
   function gaps(M, a, b) {
@@ -140,8 +141,8 @@
     const total = Math.ceil(frames.total / every);
     const st = { frames: total, sent: 0, reused: 0, batches: 0, prep: 0, wait: 0, apply: 0, ready: 0, read: 0, model: 0, write: 0 };
     let w = 0, h = 0, data = null, done = 0, idx = 0, lastFp = null;
-    const T = [];
-    const fail = () => { if (signal && signal.aborted) throw new DOMException("Cancelled", "AbortError"); };
+    const TM = [];
+    const fail = () => { if (signal && signal.aborted) throw new DOMException(T("Cancelled"), "AbortError"); };
     // The next batch: up to BATCH frames to send, plus the frames in between that reuse the mask before them.
     // rows: { t, k } (k: which sent frame of this batch, or -1: same as the mask before it).
     const nextBatch = async () => {
@@ -177,7 +178,7 @@
           st.batches++; st.sent += ans.n;
           if (ans.ms) for (const k of ["ready", "read", "model", "write"]) st[k] += ans.ms[k] || 0;
           if (!data) { w = ans.w; h = ans.h; data = new Uint8Array(total * w * h); }
-          if (ans.w !== w || ans.h !== h || buf.length < ans.n * w * h) throw new Error("The app sent masks of the wrong size");
+          if (ans.w !== w || ans.h !== h || buf.length < ans.n * w * h) throw new Error(T("The app sent masks of the wrong size"));
         } else ahead = nextBatch();
         const t1 = performance.now(), sz = w * h;
         for (const row of batch.rows) {
@@ -189,7 +190,7 @@
           } else {
             for (let p = 0; p < sz; p++) data[off + p] = CURVE[buf[row.k * sz + p]];
           }
-          T.push(row.t);
+          TM.push(row.t);
           done++;
         }
         st.apply += performance.now() - t1;
@@ -202,9 +203,9 @@
       if (ahead) ahead.catch(() => {});
       frames.close();
     }
-    if (!done) throw new Error("No frames to cut out");
-    const step = T.length > 1 ? (T[T.length - 1] - T[0]) / (T.length - 1) : 0.1;
-    const M = finish(w, h, T, data.subarray(0, done * w * h), kind === "gif" && every === 1, kind === "gif" ? step : times.length > 1 ? times[1] - times[0] : 0.1);
+    if (!done) throw new Error(T("No frames to cut out"));
+    const step = TM.length > 1 ? (TM[TM.length - 1] - TM[0]) / (TM.length - 1) : 0.1;
+    const M = finish(w, h, TM, data.subarray(0, done * w * h), kind === "gif" && every === 1, kind === "gif" ? step : times.length > 1 ? times[1] - times[0] : 0.1);
     for (const k of Object.keys(st)) st[k] = Math.round(st[k]);
     M.stats = st;
     return M;
@@ -227,7 +228,7 @@
     let bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
     const nl1 = bytes.indexOf(10), nl2 = bytes.indexOf(10, nl1 + 1);
-    if (new TextDecoder().decode(bytes.subarray(0, nl1)) !== MAGIC) throw new Error("Not a cut-out file");
+    if (new TextDecoder().decode(bytes.subarray(0, nl1)) !== MAGIC) throw new Error(T("Not a cut-out file"));
     const hd = JSON.parse(new TextDecoder().decode(bytes.subarray(nl1 + 1, nl2)));
     const M = finish(hd.w, hd.h, hd.times, bytes.slice(nl2 + 1, nl2 + 1 + hd.n * hd.w * hd.h), hd.floor, hd.step);
     byFile.set(file, M);

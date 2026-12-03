@@ -62,9 +62,9 @@ class Updater(
                 return@repeat
             }
             if (code == 404 && token.isEmpty())
-                throw Exception("GitHub answered HTTP 404. The app's GitHub repository is private, so the app can't see new versions by itself (see «Updates» in the README to fix it).")
+                throw Exception(act.tr("GitHub answered HTTP 404. The app's GitHub repository is private, so the app can't see new versions by itself (see «Updates» in the README to fix it).", "GitHub respondió HTTP 404. El repositorio de la app en GitHub es privado, así que la app no puede ver las versiones nuevas por sí sola (mira «Updates» en el README para arreglarlo)."))
             if ((code == 401 || code == 403) && token.isNotEmpty())
-                throw Exception("GitHub refused the app's update token (HTTP $code): it may have expired.")
+                throw Exception(act.tr("GitHub refused the app's update token (HTTP $code): it may have expired.", "GitHub rechazó el token de actualización de la app (HTTP $code): puede que haya caducado."))
             if (code !in 200..299) throw Exception("GitHub answered HTTP $code")
             return c
         }
@@ -93,7 +93,7 @@ class Updater(
     fun check(manual: Boolean) {
         if (busy) return
         busy = true
-        if (manual) toast("Checking for updates…")
+        if (manual) toast(act.tr("Checking for updates…", "Buscando actualizaciones…"))
         net.execute {
             val result = runCatching { fetchRelease() }
             act.runOnUiThread {
@@ -103,8 +103,8 @@ class Updater(
                     prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
                     when {
                         r.build <= installedBuild() -> if (manual) dialog()
-                            .setTitle("You're up to date")
-                            .setMessage("Audio Stickers ${installedName()} is the latest version.")
+                            .setTitle(act.tr("You're up to date", "Tienes la última versión"))
+                            .setMessage(act.tr("Audio Stickers ${installedName()} is the latest version.", "Audio Stickers ${installedName()} es la versión más reciente."))
                             .setPositiveButton("OK", null)
                             .show()
                         !manual && prefs.getLong(KEY_OFFERED, 0) >= r.build -> Unit
@@ -112,10 +112,10 @@ class Updater(
                     }
                 }.onFailure { e ->
                     if (manual) dialog()
-                        .setTitle("Could not check for updates")
-                        .setMessage((e.message ?: e.toString()) + "\n\nYou can also download the latest version from the release page.")
-                        .setPositiveButton("Open release page") { _, _ -> openPage() }
-                        .setNegativeButton("Close", null)
+                        .setTitle(act.tr("Could not check for updates", "No se pudo buscar actualizaciones"))
+                        .setMessage((e.message ?: e.toString()) + act.tr("\n\nYou can also download the latest version from the release page.", "\n\nTambién puedes descargar la última versión desde la página de versiones."))
+                        .setPositiveButton(act.tr("Open release page", "Abrir la página")) { _, _ -> openPage() }
+                        .setNegativeButton(act.tr("Close", "Cerrar"), null)
                         .show()
                 }
             }
@@ -137,25 +137,29 @@ class Updater(
         }
         if (apk == null) throw Exception("The release has no APK")
         // The notes end with install instructions after a «---» line: the dialog only shows what's new.
-        val notes = j.optString("body").replace("\r", "").split("\n---").first().trim()
+        // They are in English, then in Spanish after a «**Español**» line: show the app's language.
+        val both = j.optString("body").replace("\r", "").split("\n---").first().trim()
+        val halves = both.split(Regex("""(?m)^\*\*Español\*\*\s*$"""), 2)
+        val notes = (if (act.spanish() && halves.size > 1) halves[1] else halves[0]).trim()
             .replace(Regex("""(?m)^\s*[-*] """), "• ").replace("**", "").replace("*", "")
         return Release(build, name.removePrefix("Audio Stickers ").trim(), notes, if (token.isNotEmpty()) apk.getString("url") else apk.getString("browser_download_url"), apk.optLong("size"))
     }
 
     private fun offer(r: Release) {
         prefs.edit().putLong(KEY_OFFERED, r.build).apply()
-        val notes = r.notes.ifEmpty { "Improvements and fixes." }
+        val notes = r.notes.ifEmpty { act.tr("Improvements and fixes.", "Mejoras y correcciones.") }
         dialog()
-            .setTitle("Update available: ${r.name}")
-            .setMessage("You have ${installedName()}.\n\nWhat's new:\n$notes\n\nYour stickers in the library are kept. Anything open in the panel and not created yet is lost.")
-            .setPositiveButton("Update") { _, _ -> download(r) }
-            .setNegativeButton("Later", null)
+            .setTitle(act.tr("Update available: ${r.name}", "Actualización disponible: ${r.name}"))
+            .setMessage(act.tr("You have ${installedName()}.\n\nWhat's new:\n$notes\n\nYour stickers in the library are kept. Anything open in the panel and not created yet is lost.",
+                "Tienes la ${installedName()}.\n\nNovedades:\n$notes\n\nTus stickers de la biblioteca se conservan. Lo que esté abierto en el panel y aún no se haya creado se pierde."))
+            .setPositiveButton(act.tr("Update", "Actualizar")) { _, _ -> download(r) }
+            .setNegativeButton(act.tr("Later", "Más tarde"), null)
             .show()
     }
 
     private fun download(r: Release) {
         val bar = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; isIndeterminate = r.size <= 0 }
-        val label = TextView(act).apply { text = "Downloading ${r.name}…" }
+        val label = TextView(act).apply { text = act.tr("Downloading ${r.name}…", "Descargando ${r.name}…") }
         val pad = (20 * act.resources.displayMetrics.density).toInt()
         val box = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
@@ -164,8 +168,8 @@ class Updater(
             addView(bar)
         }
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
-        val d = dialog().setTitle("Updating").setView(box).setCancelable(false)
-            .setNegativeButton("Cancel") { _, _ -> cancelled.set(true) }
+        val d = dialog().setTitle(act.tr("Updating", "Actualizando")).setView(box).setCancelable(false)
+            .setNegativeButton(act.tr("Cancel", "Cancelar")) { _, _ -> cancelled.set(true) }
             .show()
         net.execute {
             val dir = File(act.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
@@ -190,7 +194,7 @@ class Updater(
                         }
                     }
                 }
-                if (total > 0 && got != total) throw Exception("Download incomplete ($got of $total bytes)")
+                if (total > 0 && got != total) throw Exception(act.tr("Download incomplete ($got of $total bytes)", "Descarga incompleta ($got de $total bytes)"))
                 out
             }
             act.runOnUiThread {
@@ -198,10 +202,10 @@ class Updater(
                 res.onSuccess { install(it) }.onFailure { e ->
                     out.delete()
                     if (e is InterruptedException) return@onFailure
-                    dialog().setTitle("Update failed")
-                        .setMessage((e.message ?: e.toString()) + "\n\nYou can download it from the release page instead.")
-                        .setPositiveButton("Open release page") { _, _ -> openPage() }
-                        .setNegativeButton("Close", null)
+                    dialog().setTitle(act.tr("Update failed", "La actualización falló"))
+                        .setMessage((e.message ?: e.toString()) + act.tr("\n\nYou can download it from the release page instead.", "\n\nPuedes descargarla desde la página de versiones."))
+                        .setPositiveButton(act.tr("Open release page", "Abrir la página")) { _, _ -> openPage() }
+                        .setNegativeButton(act.tr("Close", "Cerrar"), null)
                         .show()
                 }
             }
@@ -212,16 +216,17 @@ class Updater(
     fun install(apk: File) {
         if (!act.packageManager.canRequestPackageInstalls()) {
             pendingInstall = apk
-            dialog().setTitle("One more step")
-                .setMessage("Android needs your permission for this app to install its own updates. On the next screen, turn on «Allow from this source», then come back.")
-                .setPositiveButton("Continue") { _, _ ->
+            dialog().setTitle(act.tr("One more step", "Un paso más"))
+                .setMessage(act.tr("Android needs your permission for this app to install its own updates. On the next screen, turn on «Allow from this source», then come back.",
+                    "Android necesita tu permiso para que esta app instale sus propias actualizaciones. En la siguiente pantalla, activa «Permitir desde esta fuente» y vuelve."))
+                .setPositiveButton(act.tr("Continue", "Continuar")) { _, _ ->
                     try {
                         act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}")))
                     } catch (e: Exception) {
-                        toast("Could not open the setting: ${e.message}")
+                        toast(act.tr("Could not open the setting: ", "No se pudo abrir el ajuste: ") + e.message)
                     }
                 }
-                .setNegativeButton("Cancel") { _, _ -> pendingInstall = null }
+                .setNegativeButton(act.tr("Cancel", "Cancelar")) { _, _ -> pendingInstall = null }
                 .show()
             return
         }
@@ -234,7 +239,7 @@ class Updater(
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (e: Exception) {
-            toast("Could not open the installer: ${e.message}")
+            toast(act.tr("Could not open the installer: ", "No se pudo abrir el instalador: ") + e.message)
             openPage()
         }
     }
@@ -246,7 +251,7 @@ class Updater(
     }
 
     private fun openPage() {
-        try { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASE_PAGE))) } catch (e: Exception) { toast("No browser found") }
+        try { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASE_PAGE))) } catch (e: Exception) { toast(act.tr("No browser found", "No hay ningún navegador")) }
     }
 
     private fun toast(t: String) = Toast.makeText(act, t, Toast.LENGTH_SHORT).show()

@@ -1,0 +1,75 @@
+# Audio Stickers (Android)
+
+*[Read in English](README.md)* · La app está en **español e inglés** (mira *Idioma* más abajo).
+
+Una app de Android para hacer **stickers de WhatsApp con sonido** en tu móvil. Elige una foto, un GIF o un vídeo, añade un sonido (el del propio vídeo, un archivo de audio o una grabación) y envíalo como sticker con sonido. El sonido es opcional: sin él tienes un sticker normal (mudo), que también puede moverse. No necesitas el creador de stickers con sonido de WhatsApp.
+
+> No oficial. Funciona abriendo WhatsApp Web dentro de la app, así que puede dejar de funcionar cuando WhatsApp cambie WhatsApp Web.
+
+## Instalar (en el móvil)
+
+1. En tu móvil, abre **<https://github.com/Xuplus/StickerMaker/releases/latest/download/AudioStickers.apk>**. Si el repositorio es privado, inicia sesión antes en GitHub en el navegador.
+2. Abre el archivo descargado. Si Android lo pide, permite que tu navegador *instale apps desconocidas* y toca **Instalar**.
+3. Actualizaciones: la app busca versiones nuevas por sí sola (como mucho dos veces al día) y te ofrece instalarlas, con unas breves *Novedades*. También puedes buscarlas en la página **Ajustes** del panel (el engranaje de arriba) o en el menú de pulsación larga (**Buscar actualizaciones**). Tu vínculo con WhatsApp y tus stickers se conservan.
+
+(Si el repositorio es privado, la app no ve las versiones nuevas por sí sola: la sección *Updates while the repository is private* del [README en inglés](README.md) explica cómo arreglarlo.)
+
+## La primera vez: vincular WhatsApp
+
+La app abre WhatsApp Web, que hay que vincular como uno de tus dispositivos. Una **guía** en la parte de abajo de la pantalla te lleva paso a paso y avanza sola a medida que lo haces (se tarda un minuto):
+
+1. **Paso 1:** toca **Iniciar sesión con número de teléfono** en la página de inicio de sesión (la guía lo rodea en verde; **Tócalo por mí** lo toca por ti).
+2. **Paso 2:** elige tu país, escribe el número de teléfono de tu WhatsApp y toca **Siguiente**.
+3. **Paso 3:** la guía muestra el código de 8 caracteres en grande, con **Copiar código** y **Abrir WhatsApp**. En WhatsApp, toca **⋮ → Dispositivos vinculados → Vincular un dispositivo → Vincular con el número de teléfono** y escribe el código. (WhatsApp también puede mostrar una notificación para introducir el código: tocarla también sirve.) Tu WhatsApp también puede estar en otro móvil: haz lo mismo allí.
+4. Vuelve a la app: tus chats se cargan y la guía dice **WhatsApp está vinculado**.
+
+Puedes hacer pequeña la guía (**˅**) y volver a abrirla con el botón de abajo. Si abres el panel antes de vincular, te lo avisa, y **Enséñame cómo** vuelve a mostrar la guía. Puedes hacer stickers antes de vincular; para enviarlos hace falta. Pellizca para ampliar si la página de WhatsApp se ve pequeña, o cambia el ancho en Ajustes.
+
+## Hacer un sticker
+
+1. Toca el **botón verde** (un sticker con ondas de sonido). El panel sube desde abajo (para cerrarlo, toca ×, usa el botón Atrás de Android o tira hacia abajo de su barra de arriba). Empieza con una bienvenida: **Elegir foto, GIF o vídeo**, **Remezclar un sticker de este chat** (si tienes un chat abierto en WhatsApp) y *Tus últimos stickers*. Los siguientes pasos aparecen cuando llegas a ellos: *Sonido* y *Crear* cuando tienes una imagen, *Enviar* cuando el sticker está hecho.
+2. **Imagen:** elige una foto, un GIF o un vídeo. Elige **varias fotos a la vez** para una presentación. El cuadrado es tu sticker: pellizca para ampliar y arrastra para mover la imagen; doble toque, o *Imagen entera* / *Llenar el cuadrado*, para alternar entre verla entera y llenar el cuadrado. En un vídeo, elige la parte que quieres en la tira de fotogramas.
+
+   **Efectos** (las herramientas bajo el cuadrado, todas a la vista: toca una para ver sus opciones; un punto marca las que usas. El cuadrado los muestra en directo y se queda arriba mientras recorres las opciones; ▶ reproduce la vista previa y *Quitar efectos* lo deshace todo):
+   - **Encuadre:** *Espejo* y *Boca abajo*.
+   - **Recorte:** **Quitar el fondo** deja la persona, mascota o cosa del primer plano y hace transparente el resto, como un sticker de verdad. Funciona en el móvil (ML Kit de Google, con los servicios de Google Play); la foto no se sube. Después elige un **Contorno blanco** y una **Sombra**. En GIF y vídeos se hace fotograma a fotograma, con el progreso y *Cancelar*.
+   - **Partes** (fotos): haz que se mueva *una parte* de la imagen: una barriga que tiembla, una mandíbula que habla, un brazo que saluda, una cabeza que sigue el ritmo. Toca lo que debe moverse, elige el movimiento (Gelatina, Rebotar, Balancear, Latir, Estirar, Temblar, Onda) y cuándo (Constante, Al ritmo, Con el sonido, Con los sonidos extra). La **Selección inteligente** (una descarga de 20 MB, solo una vez) toma la forma exacta de lo que tocas.
+   - **Filtros**, **Animar** (temblar, latir con el sonido, girar, bambolear, rebotar, zoom lento, y fundidos), **Texto** (subtítulos de meme) y **Velocidad** (vídeos y GIF: de ½× a 3×, adelante, al revés o bumerán).
+3. **Sonido:** *Vídeo* (el sonido del clip), *Archivo*, *Grabar*, *Buscar* (sonidos de memes de myinstants.com) o *Ninguno*.
+
+   **Efectos de sonido:** *Cortar*, *Velocidad* (con *Mantener el tono de voz*), *Bucle* (*Repetir* o *Bucle perfecto*), *Tono*, *Efectos* (graves potentes, catedral, eco, robot, 8 bits…), *Superponer* y *Volumen*.
+
+   **Sonidos extra:** pon sonidos cortos encima, cada uno en su momento (un golpe en el remate, una risa al final).
+4. **Crear:** la app elige el tamaño y los fotogramas por segundo que caben en el límite de 1 MB de WhatsApp. **Detalles del sticker** guarda el nombre del paquete, el autor y *Fotogramas de vídeo exactos*.
+5. **Enviar** (aparece cuando el sticker está hecho): **Enviar al chat abierto**, **Enviar a «Tú» y elegir chats…**, **Solo guardar en el chat «Tú»** o **Guardar archivos en Descargas**.
+
+**Deshacer / Rehacer** (las flechas de arriba) recorren tus cambios. Los mensajes de algo que quitaste o restableciste tienen su propio botón **Deshacer**. El móvil da un toque suave al elegir una opción y una vibración corta cuando un sticker está listo o enviado.
+
+**Mis stickers** (el botón de cuadrícula de arriba): cada sticker que creas se guarda en el móvil. Tócalo para reproducirlo, enviarlo otra vez, guardar sus archivos o **Editar de nuevo** tal como lo dejaste. **Mantén pulsado** un sticker para acciones rápidas. Borrar pregunta antes.
+
+**Remezclar:** la pestaña **En este chat** de Mis stickers muestra los stickers del chat abierto; **Remezclar** abre su imagen y su sonido en el panel.
+
+También puedes compartir una foto, un vídeo o un audio desde tu galería y elegir **Hacer sticker con sonido**.
+
+## Ajustes
+
+**Idioma:** Auto (sigue el idioma del móvil), English o Español. Cámbialo en la página **Ajustes** del panel o en el menú de pulsación larga (**Idioma…**). El panel, los menús y mensajes de la app y las *Novedades* de las actualizaciones lo siguen. Al cambiarlo, WhatsApp se recarga (unos segundos); si estás haciendo un sticker, el panel pregunta antes, porque lo que aún no está creado se pierde.
+
+**Tema:** Auto (sigue el modo oscuro del móvil), Claro u Oscuro. Se aplica al panel, a las barras del sistema y al propio WhatsApp.
+
+**Mantén pulsado** el botón verde para un menú con: **Tema…**, **Ancho de la página…**, **Recargar WhatsApp**, **Buscar actualizaciones**, **Compartir registro de depuración** (envíalo a quien te ayude si algo falla), **Acerca de** e **Idioma…**. La página **Ajustes** del panel tiene lo mismo.
+
+## Conviene saber
+
+- **Quien no tenga stickers con sonido** ve «Este mensaje no es compatible con tu versión de WhatsApp» hasta que actualice WhatsApp.
+- **La función se activa localmente.** La app activa los interruptores de stickers con sonido de WhatsApp Web en su propia sesión y envía con el código interno de WhatsApp Web. No es una API oficial: una actualización de WhatsApp puede romperlo, y puede ir en contra de las condiciones de WhatsApp. Úsala bajo tu responsabilidad.
+- **Todo se queda en el móvil.** La conversión, el recorte, la selección inteligente y Mis stickers funcionan en el móvil. La app solo habla con WhatsApp, con myinstants.com al buscar sonidos, con GitHub para las actualizaciones y con Hugging Face una vez si descargas el modelo de la selección inteligente.
+- **Mis stickers vive en el almacenamiento de la app.** Desinstalar la app (o borrar sus datos) lo borra. Actualizar lo conserva.
+
+## Créditos y licencia
+
+La fuente de los subtítulos es [Anton](https://fonts.google.com/specimen/Anton) de Vernon Adams (SIL Open Font License). La selección inteligente usa [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT) con [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) de Meta (Apache 2.0).
+
+La conversión y la integración con WhatsApp Web están adaptadas de [WA-audio-stickers](https://github.com/Shirtep/WA-audio-stickers) de **Shirtep** y su [versión en inglés](https://github.com/vish-4-1/WA-audio-stickers-en) de **vish-4-1**. Ambos tienen la licencia [PolyForm Noncommercial 1.0.0](LICENSE.md), igual que este proyecto: **solo para uso no comercial**.
+
+La parte técnica (cómo funciona, compilar y probar) está en el [README en inglés](README.md).

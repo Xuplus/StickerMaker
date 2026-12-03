@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         const val KEY_LAYOUT = "layoutWidth"
         val LAYOUT_CHOICES = intArrayOf(600, 760, 980)
         val LAYOUT_LABELS = arrayOf("Narrow (600 px, bigger text)", "Medium (760 px)", "Wide (980 px, like a laptop)")
+        val LAYOUT_LABELS_ES = arrayOf("Estrecha (600 px, texto más grande)", "Media (760 px)", "Ancha (980 px, como un portátil)")
         const val DEFAULT_LAYOUT = 760
         // Online meme sounds (MyInstants public API). The bridge only fetches from these prefixes.
         const val SOUNDS_API = "https://www.myinstants.com/api/v1/instants/"
@@ -92,13 +93,19 @@ class MainActivity : ComponentActivity() {
         const val KEY_THEME = "theme"
         val THEMES = arrayOf("auto", "light", "dark")
         val THEME_LABELS = arrayOf("Auto (follow the phone)", "Light", "Dark")
+        val THEME_LABELS_ES = arrayOf("Auto (como el móvil)", "Claro", "Oscuro")
+        // Language of the panel and of the app's own messages: auto (the phone's), English or Spanish.
+        const val KEY_LANG = "language"
+        val LANGS = arrayOf("auto", "en", "es")
+        val LANG_LABELS = arrayOf("Auto (follow the phone)", "English", "Español")
+        val LANG_LABELS_ES = arrayOf("Auto (como el móvil)", "English", "Español")
         // Behind the status bar: WhatsApp Web's background in each theme.
         const val BAR_LIGHT = 0xFFFFFFFF.toInt()
         const val BAR_DARK = 0xFF111B21.toInt()
         // Behind the status and navigation bars while the panel is open: the panel's own background.
         const val PANEL_LIGHT = 0xFFF2F2F7.toInt()
         const val PANEL_DARK = 0xFF000000.toInt()
-        val SCRIPT_FILES = listOf("theme.js", "logger.js", "effects.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "main.js")
+        val SCRIPT_FILES = listOf("i18n.js", "i18n-es.js", "theme.js", "logger.js", "effects.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "link.js", "main.js")
         // Smart select for moving parts: EdgeTAM (Apache-2.0) as ONNX, fp16, from a pinned revision of
         // onnx-community/EdgeTAM-ONNX on Hugging Face. Downloaded once on request, checked byte for byte.
         const val SMART_URL = "https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/9c77c7bff7fd0f3079585fa17af7f730ddc531ed/onnx/"
@@ -178,7 +185,7 @@ class MainActivity : ComponentActivity() {
             setImageResource(R.drawable.ic_fab)
             setBackgroundResource(R.drawable.fab_bg)
             elevation = 8 * resources.displayMetrics.density
-            contentDescription = "Audio sticker"
+            contentDescription = tr("Audio sticker", "Sticker con sonido")
             setOnClickListener { web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.toggle()", null) }
             setOnLongClickListener { showMenu(); true }
         }
@@ -253,17 +260,39 @@ class MainActivity : ComponentActivity() {
         web.evaluateJavascript("window.WAAS && WAAS.theme && WAAS.theme._system(${systemDark()})", null)
     }
 
+    // ------------------------------------------------------------------ language
+
+    private fun langMode(): String = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LANG, "auto").takeIf { it in LANGS } ?: "auto"
+
+    fun spanish(): Boolean = when (langMode()) { "es" -> true; "en" -> false; else -> java.util.Locale.getDefault().language == "es" }
+
+    /** The text in the chosen language. */
+    fun tr(en: String, es: String): String = if (spanish()) es else en
+
+    private fun chooseLanguage() {
+        dialog()
+            .setTitle(tr("Language", "Idioma"))
+            .setSingleChoiceItems(if (spanish()) LANG_LABELS_ES else LANG_LABELS, LANGS.indexOf(langMode())) { d, which ->
+                d.dismiss()
+                if (LANGS[which] == langMode()) return@setSingleChoiceItems
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LANG, LANGS[which]).apply()
+                web.reload() // the panel is built in one language: reload WhatsApp to rebuild it
+            }
+            .setNegativeButton(tr("Cancel", "Cancelar"), null)
+            .show()
+    }
+
     /** Dialogs in the chosen theme. */
     private fun dialog() = AlertDialog.Builder(this, if (isDark()) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
 
     private fun chooseTheme() {
         dialog()
-            .setTitle("Theme")
-            .setSingleChoiceItems(THEME_LABELS, THEMES.indexOf(themeMode())) { d, which ->
+            .setTitle(tr("Theme", "Tema"))
+            .setSingleChoiceItems(if (spanish()) THEME_LABELS_ES else THEME_LABELS, THEMES.indexOf(themeMode())) { d, which ->
                 setThemeMode(THEMES[which], true)
                 d.dismiss()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -476,7 +505,8 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------ long-press menu
 
     private fun showMenu() {
-        val items = arrayOf("Theme…", "Page width…", "Reload WhatsApp", "Check for updates", "Share debug log", "About")
+        val items = if (spanish()) arrayOf("Tema…", "Ancho de la página…", "Recargar WhatsApp", "Buscar actualizaciones", "Compartir registro de depuración", "Acerca de", "Idioma…")
+            else arrayOf("Theme…", "Page width…", "Reload WhatsApp", "Check for updates", "Share debug log", "About", "Language…")
         dialog()
             .setTitle("Audio Stickers ${appVersion()}")
             .setItems(items) { _, which ->
@@ -486,9 +516,15 @@ class MainActivity : ComponentActivity() {
                     2 -> web.reload()
                     3 -> updater.check(manual = true)
                     4 -> web.evaluateJavascript("window.WAAS && WAAS.ui && WAAS.ui.shareLog && WAAS.ui.shareLog()", null)
+                    6 -> chooseLanguage()
                     5 -> dialog()
-                        .setTitle("About")
-                        .setMessage(
+                        .setTitle(tr("About", "Acerca de"))
+                        .setMessage(if (spanish())
+                            "Herramienta no oficial. Abre WhatsApp Web y añade un panel para crear stickers con sonido.\n\n" +
+                                "Toca el botón verde para abrir el panel. Mantenlo pulsado para ver este menú.\n\n" +
+                                "El código de conversión y envío está adaptado de WA-audio-stickers de Shirtep " +
+                                "(PolyForm Noncommercial 1.0.0) y de su versión en inglés de vish-4-1."
+                        else
                             "Unofficial tool. Runs WhatsApp Web and adds a panel to create stickers with sound.\n\n" +
                                 "Tap the green button to open the panel. Long-press it for this menu.\n\n" +
                                 "Conversion and sending code adapted from WA-audio-stickers by Shirtep " +
@@ -504,14 +540,14 @@ class MainActivity : ComponentActivity() {
     private fun chooseLayout() {
         val current = LAYOUT_CHOICES.indexOf(layoutWidth()).coerceAtLeast(0)
         dialog()
-            .setTitle("WhatsApp page width")
-            .setSingleChoiceItems(LAYOUT_LABELS, current) { d, which ->
+            .setTitle(tr("WhatsApp page width", "Ancho de la página de WhatsApp"))
+            .setSingleChoiceItems(if (spanish()) LAYOUT_LABELS_ES else LAYOUT_LABELS, current) { d, which ->
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_LAYOUT, LAYOUT_CHOICES[which]).apply()
                 d.dismiss()
-                Toast.makeText(this, "Restarting…", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("Restarting…", "Reiniciando…"), Toast.LENGTH_SHORT).show()
                 recreateWithNewScript()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -628,7 +664,7 @@ class MainActivity : ComponentActivity() {
                     val js = assets.open("waas/ort/ort-page.js").bufferedReader().use { it.readText() }
                     web.evaluateJavascript(js) { netReply(id, true, "{}") }
                 } catch (e: Exception) {
-                    netReply(id, false, "Could not start smart select on the page: ${e.message}")
+                    netReply(id, false, tr("Could not start smart select on the page: ", "No se pudo iniciar la selección inteligente en la página: ") + e.message)
                 }
             }
             "remove" -> smartNet.execute {
@@ -651,15 +687,15 @@ class MainActivity : ComponentActivity() {
                         if (out.length() == f.size) continue
                         smartFetch(f, File(dir, f.name + ".part"), report)
                         val tmp = File(dir, f.name + ".part")
-                        if (!tmp.renameTo(out)) throw Exception("Could not save the smart select files")
+                        if (!tmp.renameTo(out)) throw Exception(tr("Could not save the smart select files", "No se pudieron guardar los archivos de la selección inteligente"))
                         before += f.size
                     }
                     netReply(id, true, JSONObject().put("ready", true).toString())
                 } catch (e: Exception) {
                     Log.w("AudioStickers", "smart download", e)
                     val msg = when (e) {
-                        is java.net.UnknownHostException -> "No internet connection. Try again when you are online."
-                        is java.net.SocketTimeoutException -> "The download stalled. Try again: it goes on where it stopped."
+                        is java.net.UnknownHostException -> tr("No internet connection. Try again when you are online.", "No hay conexión a internet. Vuelve a intentarlo cuando tengas conexión.")
+                        is java.net.SocketTimeoutException -> tr("The download stalled. Try again: it goes on where it stopped.", "La descarga se atascó. Vuelve a intentarlo: sigue donde se quedó.")
                         else -> e.message ?: e.toString()
                     }
                     netReply(id, false, msg)
@@ -680,7 +716,7 @@ class MainActivity : ComponentActivity() {
         c.setRequestProperty("User-Agent", "AudioStickers/${appVersion()} (Android)")
         if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
         val code = c.responseCode
-        if (code == 200) have = 0L else if (code != 206) throw Exception("The download failed (HTTP $code). Try again later.")
+        if (code == 200) have = 0L else if (code != 206) throw Exception(tr("The download failed (HTTP $code). Try again later.", "La descarga falló (HTTP $code). Vuelve a intentarlo más tarde."))
         val md = MessageDigest.getInstance("SHA-256")
         if (have > 0) tmp.inputStream().use { input ->
             val buf = ByteArray(256 * 1024)
@@ -694,7 +730,7 @@ class MainActivity : ComponentActivity() {
                     val n = input.read(buf)
                     if (n < 0) break
                     got += n
-                    if (got > f.size) throw Exception("The download is not what was expected")
+                    if (got > f.size) throw Exception(tr("The download is not what was expected", "La descarga no es lo que se esperaba"))
                     md.update(buf, 0, n)
                     out.write(buf, 0, n)
                     report(got)
@@ -704,7 +740,7 @@ class MainActivity : ComponentActivity() {
         val sha = md.digest().joinToString("") { "%02x".format(it) }
         if (tmp.length() != f.size || sha != f.sha256) {
             tmp.delete()
-            throw Exception("The download was damaged. Try again.")
+            throw Exception(tr("The download was damaged. Try again.", "La descarga llegó dañada. Vuelve a intentarlo."))
         }
     }
 
@@ -762,7 +798,7 @@ class MainActivity : ComponentActivity() {
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 total += n
-                                if (total > MAX_SOUND_BYTES) throw Exception("Sound file is too big")
+                                if (total > MAX_SOUND_BYTES) throw Exception(tr("Sound file is too big", "El archivo de sonido es demasiado grande"))
                                 out.write(buf, 0, n)
                             }
                         }
@@ -797,15 +833,15 @@ class MainActivity : ComponentActivity() {
         cutter.execute {
             try {
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception("Could not read the picture")
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception(tr("Could not read the picture", "No se pudo leer la imagen"))
                 ensureSegmenter(id)
-                netProgress(id, "Finding what is in front…")
+                netProgress(id, tr("Finding what is in front…", "Buscando lo que hay en primer plano…"))
                 val res = try {
                     Tasks.await(segmenter.process(InputImage.fromBitmap(bmp, 0)), 90, TimeUnit.SECONDS)
                 } catch (e: java.util.concurrent.ExecutionException) {
                     throw (e.cause as? Exception) ?: e
                 }
-                val fg = res.foregroundBitmap ?: throw Exception("Nothing stands out in this picture")
+                val fg = res.foregroundBitmap ?: throw Exception(tr("Nothing stands out in this picture", "Nada destaca en esta imagen"))
                 val dir = File(cacheDir, "cutouts").apply { mkdirs() }
                 dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3600_000 }?.forEach { it.delete() }
                 val f = File(dir, UUID.randomUUID().toString() + ".png")
@@ -820,8 +856,8 @@ class MainActivity : ComponentActivity() {
                 Log.w("AudioStickers", "cutout", e)
                 val msg = when {
                     e is MlKitException && e.errorCode == MlKitException.UNAVAILABLE ->
-                        "The background remover is still being downloaded by Google Play services. Try again in a minute."
-                    e is java.util.concurrent.TimeoutException -> "It took too long. Try again, or with a smaller picture."
+                        tr("The background remover is still being downloaded by Google Play services. Try again in a minute.", "Los servicios de Google Play aún están descargando el quitafondos. Vuelve a intentarlo en un minuto.")
+                    e is java.util.concurrent.TimeoutException -> tr("It took too long. Try again, or with a smaller picture.", "Tardó demasiado. Vuelve a intentarlo, o con una imagen más pequeña.")
                     else -> e.message ?: e.toString()
                 }
                 netReply(id, false, msg)
@@ -846,11 +882,11 @@ class MainActivity : ComponentActivity() {
                 // All frames of the batch go to the remover at once (it may work on several together).
                 val bmps = (0 until arr.length()).map { i ->
                     val bytes = Base64.decode(arr.getString(i), Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception("Could not read frame ${i + 1}")
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Exception(tr("Could not read frame ${i + 1}", "No se pudo leer el fotograma ${i + 1}"))
                 }
                 val w = bmps.firstOrNull()?.width ?: 0
                 val h = bmps.firstOrNull()?.height ?: 0
-                if (bmps.any { it.width != w || it.height != h }) throw Exception("Frames of different sizes")
+                if (bmps.any { it.width != w || it.height != h }) throw Exception(tr("Frames of different sizes", "Fotogramas de distintos tamaños"))
                 val tDecoded = SystemClock.elapsedRealtime()
                 val tasks = bmps.map { maskSegmenter.process(InputImage.fromBitmap(it, 0)) }
                 val results = try {
@@ -886,8 +922,8 @@ class MainActivity : ComponentActivity() {
                 Log.w("AudioStickers", "cutoutMasks", e)
                 val msg = when {
                     e is MlKitException && e.errorCode == MlKitException.UNAVAILABLE ->
-                        "The background remover is still being downloaded by Google Play services. Try again in a minute."
-                    e is java.util.concurrent.TimeoutException -> "It took too long. Try again."
+                        tr("The background remover is still being downloaded by Google Play services. Try again in a minute.", "Los servicios de Google Play aún están descargando el quitafondos. Vuelve a intentarlo en un minuto.")
+                    e is java.util.concurrent.TimeoutException -> tr("It took too long. Try again.", "Tardó demasiado. Vuelve a intentarlo.")
                     else -> e.message ?: e.toString()
                 }
                 netReply(id, false, msg)
@@ -899,15 +935,15 @@ class MainActivity : ComponentActivity() {
     private fun ensureSegmenter(id: String, client: SubjectSegmenter = segmenter) {
         val mi = ModuleInstall.getClient(this)
         if (Tasks.await(mi.areModulesAvailable(client), 30, TimeUnit.SECONDS).areModulesAvailable()) return
-        netProgress(id, "Getting the background remover ready (first time only)…")
+        netProgress(id, tr("Getting the background remover ready (first time only)…", "Preparando el quitafondos (solo la primera vez)…"))
         val done = java.util.concurrent.CountDownLatch(1)
         var failed: String? = null
         val listener = com.google.android.gms.common.moduleinstall.InstallStatusListener { u ->
             val p = u.progressInfo
-            if (p != null && p.totalBytesToDownload > 0) netProgress(id, "Downloading the background remover… ${100 * p.bytesDownloaded / p.totalBytesToDownload}%")
+            if (p != null && p.totalBytesToDownload > 0) netProgress(id, tr("Downloading the background remover… ${100 * p.bytesDownloaded / p.totalBytesToDownload}%", "Descargando el quitafondos… ${100 * p.bytesDownloaded / p.totalBytesToDownload} %"))
             when (u.installState) {
                 ModuleInstallStatusUpdate.InstallState.STATE_COMPLETED -> done.countDown()
-                ModuleInstallStatusUpdate.InstallState.STATE_FAILED, ModuleInstallStatusUpdate.InstallState.STATE_CANCELED -> { failed = "Google Play services could not download the background remover"; done.countDown() }
+                ModuleInstallStatusUpdate.InstallState.STATE_FAILED, ModuleInstallStatusUpdate.InstallState.STATE_CANCELED -> { failed = tr("Google Play services could not download the background remover", "Los servicios de Google Play no pudieron descargar el quitafondos"); done.countDown() }
             }
         }
         try {
@@ -960,8 +996,8 @@ class MainActivity : ComponentActivity() {
                 put(MediaStore.Downloads.MIME_TYPE, mime)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AudioStickers")
             }
-            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Exception("MediaStore refused the file")
-            contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw Exception("Could not open the file")
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Exception(tr("MediaStore refused the file", "Android rechazó el archivo"))
+            contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw Exception(tr("Could not open the file", "No se pudo abrir el archivo"))
             ""
         } catch (e: Exception) {
             e.message ?: e.toString()
@@ -981,9 +1017,9 @@ class MainActivity : ComponentActivity() {
                         .putExtra(Intent.EXTRA_STREAM, uri)
                         .putExtra(Intent.EXTRA_SUBJECT, name)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    startActivity(Intent.createChooser(send, "Share debug log"))
+                    startActivity(Intent.createChooser(send, tr("Share debug log", "Compartir registro de depuración")))
                 } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Could not share: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, tr("Could not share: ", "No se pudo compartir: ") + e.message, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -1009,6 +1045,40 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun toast(text: String) {
             runOnUiThread { Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show() }
+        }
+
+        /** The linking guide hides the green button while its card is open (it would cover the card's buttons). */
+        @JavascriptInterface
+        fun fabHidden(hidden: Boolean) {
+            runOnUiThread { if (!panelOpen) fab.visibility = if (hidden) View.GONE else View.VISIBLE }
+        }
+
+        /** Copies text (the linking code) to the clipboard. */
+        @JavascriptInterface
+        fun copyText(text: String) {
+            runOnUiThread {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("WhatsApp code", text))
+            }
+        }
+
+        /** Opens WhatsApp (or WhatsApp Business) to type the linking code. Returns "" or what went wrong. */
+        @JavascriptInterface
+        fun openWhatsApp(): String {
+            for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+                val i = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+                return try { runOnUiThread { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; "" } catch (e: Exception) { e.message ?: "error" }
+            }
+            return tr("WhatsApp is not installed on this phone", "WhatsApp no está instalado en este móvil")
+        }
+
+        /** Language chosen in the panel or the menu: {mode: auto|en|es, system: the phone's language}. */
+        @JavascriptInterface
+        fun getLanguage(): String = JSONObject().put("mode", langMode()).put("system", java.util.Locale.getDefault().toLanguageTag()).toString()
+
+        @JavascriptInterface
+        fun setLanguage(mode: String) {
+            if (mode in LANGS) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LANG, mode).apply()
         }
 
         /** Things the panel's Settings page asks the app to do: "pageWidth" (the width chooser) or "reload" (WhatsApp). */

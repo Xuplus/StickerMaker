@@ -3,35 +3,36 @@
 // (canvas), so what the square shows is what the sticker gets.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   const P = window.WAAS_PLATFORM || {};
   const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
 
   // CSS filter strings work both on elements (preview) and on canvas (ctx.filter).
   const FILTERS = [
-    { id: "none", label: "Original", css: "" },
-    { id: "bw", label: "B&W", css: "grayscale(1)" },
-    { id: "noir", label: "Noir", css: "grayscale(1) contrast(1.7) brightness(0.92)" },
-    { id: "sepia", label: "Old photo", css: "sepia(0.9) contrast(1.1) brightness(0.95)" },
-    { id: "sad", label: "Sad blue", css: "grayscale(0.3) sepia(1) hue-rotate(175deg) saturate(1.4) brightness(0.8)" },
-    { id: "vivid", label: "Vivid", css: "saturate(1.9) contrast(1.15)" },
-    { id: "fried", label: "Deep fried", css: "saturate(4) contrast(2) brightness(1.2) hue-rotate(-8deg)" },
-    { id: "invert", label: "Invert", css: "invert(1)" },
-    { id: "rainbow", label: "Rainbow", css: "saturate(1.6)", animated: true },
+    { id: "none", label: T("Original"), css: "" },
+    { id: "bw", label: T("B&W"), css: "grayscale(1)" },
+    { id: "noir", label: T("Noir"), css: "grayscale(1) contrast(1.7) brightness(0.92)" },
+    { id: "sepia", label: T("Old photo"), css: "sepia(0.9) contrast(1.1) brightness(0.95)" },
+    { id: "sad", label: T("Sad blue"), css: "grayscale(0.3) sepia(1) hue-rotate(175deg) saturate(1.4) brightness(0.8)" },
+    { id: "vivid", label: T("Vivid"), css: "saturate(1.9) contrast(1.15)" },
+    { id: "fried", label: T("Deep fried"), css: "saturate(4) contrast(2) brightness(1.2) hue-rotate(-8deg)" },
+    { id: "invert", label: T("Invert"), css: "invert(1)" },
+    { id: "rainbow", label: T("Rainbow"), css: "saturate(1.6)", animated: true },
   ];
   const MOTIONS = [
-    { id: "none", label: "None", icon: "○" },
-    { id: "shake", label: "Shake", icon: "≋" },
-    { id: "pulse", label: "Pulse to sound", icon: "◉" },
-    { id: "spin", label: "Spin", icon: "↻" },
-    { id: "wobble", label: "Wobble", icon: "∿" },
-    { id: "bounce", label: "Bounce", icon: "⤒" },
-    { id: "zoom", label: "Slow zoom", icon: "⊕" },
+    { id: "none", label: T("None"), icon: "○" },
+    { id: "shake", label: T("Shake"), icon: "≋" },
+    { id: "pulse", label: T("Pulse to sound"), icon: "◉" },
+    { id: "spin", label: T("Spin"), icon: "↻" },
+    { id: "wobble", label: T("Wobble"), icon: "∿" },
+    { id: "bounce", label: T("Bounce"), icon: "⤒" },
+    { id: "zoom", label: T("Slow zoom"), icon: "⊕" },
   ];
   const SPEEDS = [0.5, 1, 1.5, 2, 3];
   const DIRS = [
-    { id: "normal", label: "Forward" },
-    { id: "reverse", label: "Reverse" },
-    { id: "boomerang", label: "Boomerang" },
+    { id: "normal", label: T("Forward") },
+    { id: "reverse", label: T("Reverse") },
+    { id: "boomerang", label: T("Boomerang") },
   ];
   const DEFAULTS = { filter: "none", motion: "none", fadeIn: false, fadeOut: false, fadeBW: false, mirror: false, flipV: false, speed: 1, dir: "normal", top: "", bottom: "" };
   const MAX_TEXT = 80;
@@ -222,16 +223,16 @@
     if (fx.filter !== "none" && f) out.push(f.label);
     const m = MOTIONS.find((x) => x.id === fx.motion);
     if (fx.motion !== "none" && m) out.push(m.label);
-    if (fx.fadeIn) out.push("Fade in");
-    if (fx.fadeOut) out.push("Fade out");
-    if (fx.fadeBW) out.push("Fade to B&W");
-    if (fx.mirror) out.push("Mirrored");
-    if (fx.flipV) out.push("Upside down");
+    if (fx.fadeIn) out.push(T("Fade in"));
+    if (fx.fadeOut) out.push(T("Fade out"));
+    if (fx.fadeBW) out.push(T("Fade to B&W"));
+    if (fx.mirror) out.push(T("Mirrored"));
+    if (fx.flipV) out.push(T("Upside down"));
     if (kind !== "image" && kind !== "slides") {
-      if (fx.speed !== 1) out.push(fx.speed + "× speed");
+      if (fx.speed !== 1) out.push(T("{0}× speed", WAAS.i18n ? WAAS.i18n.num(fx.speed) : fx.speed));
       if (fx.dir !== "normal") out.push((DIRS.find((d) => d.id === fx.dir) || {}).label);
     }
-    if (hasText(fx)) out.push("Text");
+    if (hasText(fx)) out.push(T("Text"));
     return out;
   }
 
@@ -240,9 +241,9 @@
   // follows the shape and a soft shadow under it, baked into a new PNG. The preview and the sticker then
   // use that PNG like any other picture, so they always match.
   const OUTLINES = [
-    { id: "none", label: "None", k: 0 },
-    { id: "thin", label: "Thin", k: 0.025 },
-    { id: "thick", label: "Thick", k: 0.05 },
+    { id: "none", label: T("None"), k: 0 },
+    { id: "thin", label: T("Thin"), k: 0.025 },
+    { id: "thick", label: T("Thick"), k: 0.05 },
   ];
   const EDGE_MAX = 1024; // longest side kept: the sticker is 512 px
   const EDGE_DEFAULT = { outline: "thin", shadow: true };
@@ -293,7 +294,7 @@
       if (a > 127) solid++;
     }
     const share = solid / (w * hh);
-    if (x1 < 0 || share < 0.004) throw new Error("Nothing stands out in this picture. Try one where the person or thing is clearly in front.");
+    if (x1 < 0 || share < 0.004) throw new Error(T("Nothing stands out in this picture. Try one where the person or thing is clearly in front."));
     const m = Math.round(Math.max(x1 - x0, y1 - y0) * 0.01) + 1;
     x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(hh - 1, y1 + m);
     const out = new OffscreenCanvas(x1 - x0 + 1, y1 - y0 + 1);

@@ -9,6 +9,7 @@
 // sticker square of the current framing, which is where the motion and the warp work.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   if (WAAS.parts) return;
   const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
 
@@ -17,20 +18,20 @@
   const AMT_MAX = 5;
   // arrow: the direction (and size) is set with an arrow; pivot: it moves around a dot you place.
   const MOTIONS = [
-    { id: "jiggle", label: "Jiggle", icon: "〰", arrow: true, desc: "Wobbles back and forth like jelly, along the arrow." },
-    { id: "bounce", label: "Bounce", icon: "⤒", arrow: true, desc: "Hops along the arrow and squashes a little when it lands." },
-    { id: "swing", label: "Swing", icon: "↶", pivot: true, desc: "Turns around the dot: put the dot on the joint (shoulder, neck, base of the tail)." },
-    { id: "pulse", label: "Pulse", icon: "◉", desc: "Grows and shrinks: bulging eyes, breathing, puffed cheeks." },
-    { id: "stretch", label: "Stretch", icon: "↕", arrow: true, pivot: true, desc: "Gets longer along the arrow, from the dot. «Shorter» squashes it instead: a jaw, a blink, a long neck." },
-    { id: "shake", label: "Shake", icon: "≋", desc: "Trembles: rage, cold, fear." },
-    { id: "wave", label: "Wave", icon: "≈", arrow: true, pivot: true, desc: "A wave runs from the dot along the arrow: hair, a flag, a tail, noodle arms." },
-    { id: "acted", label: "Acted", icon: "✋", hidden: true, desc: "Moves the way you moved it with your finger." },
+    { id: "jiggle", label: T("Jiggle"), icon: "〰", arrow: true, desc: T("Wobbles back and forth like jelly, along the arrow.") },
+    { id: "bounce", label: T("Bounce"), icon: "⤒", arrow: true, desc: T("Hops along the arrow and squashes a little when it lands.") },
+    { id: "swing", label: T("Swing"), icon: "↶", pivot: true, desc: T("Turns around the dot: put the dot on the joint (shoulder, neck, base of the tail).") },
+    { id: "pulse", label: T("Pulse"), icon: "◉", desc: T("Grows and shrinks: bulging eyes, breathing, puffed cheeks.") },
+    { id: "stretch", label: T("Stretch"), icon: "↕", arrow: true, pivot: true, desc: T("Gets longer along the arrow, from the dot. «Shorter» squashes it instead: a jaw, a blink, a long neck.") },
+    { id: "shake", label: T("Shake"), icon: "≋", desc: T("Trembles: rage, cold, fear.") },
+    { id: "wave", label: T("Wave"), icon: "≈", arrow: true, pivot: true, desc: T("A wave runs from the dot along the arrow: hair, a flag, a tail, noodle arms.") },
+    { id: "acted", label: T("Acted"), icon: "✋", hidden: true, desc: T("Moves the way you moved it with your finger.") },
   ];
   const WHENS = [
-    { id: "steady", label: "Steady" },
-    { id: "beat", label: "On the beat" },
-    { id: "sound", label: "With the sound" },
-    { id: "hits", label: "On extra sounds" },
+    { id: "steady", label: T("Steady") },
+    { id: "beat", label: T("On the beat") },
+    { id: "sound", label: T("With the sound") },
+    { id: "hits", label: T("On extra sounds") },
   ];
   const SPEED_MIN = 0.5, SPEED_MAX = 4;
   const PATH_FPS = 30;
@@ -74,7 +75,7 @@
   }
   const normalize = (list) => (Array.isArray(list) ? list.slice(0, MAX).map(normalizePart) : []);
   const active = (list) => Array.isArray(list) && list.some((p) => p.amt > 0.001 || p.motion === "acted");
-  const summary = (list) => (active(list) ? [list.length === 1 ? "1 moving part" : list.length + " moving parts"] : []);
+  const summary = (list) => (active(list) ? [list.length === 1 ? T("1 moving part") : T("{0} moving parts", list.length)] : []);
 
   // ------------------------------------------------------------------ framing
   // The sticker square of a framing { z, cx, cy } (see the panel's crop) is the fit square zoomed by z
@@ -266,17 +267,17 @@
     for (let j = 0; j < M - 1; j++) for (let i = 0; i < M - 1; i++) {
       const c = (v[j * M + i] > 0.5 ? 1 : 0) | (v[j * M + i + 1] > 0.5 ? 2 : 0) | (v[(j + 1) * M + i + 1] > 0.5 ? 4 : 0) | (v[(j + 1) * M + i] > 0.5 ? 8 : 0);
       if (c === 0 || c === 15) continue;
-      const T = () => lerp(i, j, i + 1, j), R = () => lerp(i + 1, j, i + 1, j + 1), B = () => lerp(i, j + 1, i + 1, j + 1), L = () => lerp(i, j, i, j + 1);
+      const TOP = () => lerp(i, j, i + 1, j), R = () => lerp(i + 1, j, i + 1, j + 1), B = () => lerp(i, j + 1, i + 1, j + 1), L = () => lerp(i, j, i, j + 1);
       const add = (a, b2) => segs.push([a(), b2()]);
       switch (c) {
-        case 1: case 14: add(L, T); break;
-        case 2: case 13: add(T, R); break;
+        case 1: case 14: add(L, TOP); break;
+        case 2: case 13: add(TOP, R); break;
         case 3: case 12: add(L, R); break;
         case 4: case 11: add(R, B); break;
-        case 6: case 9: add(T, B); break;
+        case 6: case 9: add(TOP, B); break;
         case 7: case 8: add(L, B); break;
-        case 5: add(L, T); add(R, B); break;
-        case 10: add(T, R); add(L, B); break;
+        case 5: add(L, TOP); add(R, B); break;
+        case 10: add(TOP, R); add(L, B); break;
       }
     }
     if (lineCache.size > 40) lineCache.delete(lineCache.keys().next().value);

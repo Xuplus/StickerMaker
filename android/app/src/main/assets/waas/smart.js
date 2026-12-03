@@ -14,6 +14,7 @@
 //   await sm.segment(key, points, labels)   → { N, shapes: [{ bits, area, score }] small → big, best }
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   if (WAAS.smart) return;
   const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
   // Captured as the page starts, before WhatsApp's own scripts run.
@@ -120,7 +121,7 @@
         return r;
       })();
       return new Promise((resolve, reject) => {
-        if (!worker) return reject(new Error("Smart select stopped"));
+        if (!worker) return reject(new Error(T("Smart select stopped")));
         const id = ++seq;
         pending.set(id, { resolve, reject });
         worker.postMessage({ ...msg, id }, transfer || []);
@@ -181,14 +182,14 @@
           const r = ev.data || {}, p = pending.get(r.id);
           if (!p) return;
           pending.delete(r.id);
-          if (r.ok) p.resolve(r); else p.reject(new Error(r.error || "Smart select failed"));
+          if (r.ok) p.resolve(r); else p.reject(new Error(r.error || T("Smart select failed")));
         };
         const why = (ev) => ev.message ? ev.message + (ev.lineno ? " (line " + ev.lineno + ")" : "") : "the worker stopped";
         w.onerror = (ev) => { for (const p of pending.values()) p.reject(new Error(why(ev))); pending.clear(); };
         await ask({ type: "init", ortJs, ortMjs, coreJs, ...m }, [m.wasm, m.enc, m.encData, m.dec, m.decData]);
         w.onerror = (ev) => {
           log("warn", "smart:worker", why(ev));
-          reset("Smart select stopped: " + why(ev));
+          reset(T("Smart select stopped: ") + why(ev));
         };
       } catch (e) {
         if (w) try { w.terminate(); } catch (e2) { /* ignore */ }

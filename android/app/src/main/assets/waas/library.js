@@ -3,6 +3,7 @@
 // edited again later.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   if (WAAS.lib) return;
   const log = (lvl, ev, data) => (WAAS.log ? WAAS.log(lvl, ev, data) : console.log(ev, data));
   const DB = "waas-library", VERSION = 1;
@@ -25,7 +26,7 @@
           resolve(d);
         };
         req.onerror = () => reject(req.error);
-        req.onblocked = () => reject(new Error("The sticker library is busy, try again"));
+        req.onblocked = () => reject(new Error(T("The sticker library is busy, try again")));
       });
       dbp.catch(() => { dbp = null; });
     }
@@ -124,7 +125,7 @@
     async get(id) {
       const { s } = await store(["stickers"]);
       const r = await done(s("stickers").get(id));
-      if (!r) throw new Error("This sticker is no longer in the library");
+      if (!r) throw new Error(T("This sticker is no longer in the library"));
       return r;
     },
     // { id: File } for an entry's project.
@@ -133,7 +134,7 @@
       const out = {};
       for (const fid of rec.fileIds || []) {
         const f = await done(s("files").get(fid));
-        if (!f) throw new Error("A file this sticker was made from is missing");
+        if (!f) throw new Error(T("A file this sticker was made from is missing"));
         out[fid] = f.file;
       }
       return out;

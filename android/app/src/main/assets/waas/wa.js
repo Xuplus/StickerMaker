@@ -4,6 +4,7 @@
 // subir el audio, enviar el sticker con stickerAudio y abrir el diálogo nativo de "Reenviar".
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   const log = (lvl, ev, data) => WAAS.log(lvl, ev, data);
   const W = (WAAS.wa = {});
 
@@ -172,7 +173,7 @@
         if (c) { log("info", "chat-propio:encontrado", { via: g, chat: describeChat(c) }); return c; }
       } catch (e) { /* siguiente */ }
     }
-    if (!firstWid) throw new Error("Could not get your own phone number");
+    if (!firstWid) throw new Error(T("Could not get your own phone number"));
     const r = await ns("WAWebFindChatAction").findOrCreateLatestChat(firstWid, "forwardSelectedModals");
     const chat = r && (r.chat || r);
     log("info", "chat-propio:creado", { chat: describeChat(chat) });
@@ -261,7 +262,7 @@
       ack: msg ? msg.ack : null,
     };
     log(resumen.ok ? "info" : "error", "envio:resultado", resumen);
-    if (!resumen.ok) throw new Error("WhatsApp could not send the sticker (" + resumen.resultado + ")");
+    if (!resumen.ok) throw new Error(T("WhatsApp could not send the sticker (") + resumen.resultado + ")");
     return msg;
   };
 
@@ -275,7 +276,7 @@
       await new Promise((r) => setTimeout(r, 300));
     }
     log("warn", "envio:ack-tiempo-agotado", { ack: msg.ack });
-    throw new Error("Timed out waiting for WhatsApp server acknowledgment");
+    throw new Error(T("Timed out waiting for WhatsApp server acknowledgment"));
   };
 
   W.openForward = async function (msg) {
@@ -310,7 +311,7 @@
   // Newest first, among the messages WhatsApp has loaded for the chat (what you can scroll back to).
   W.chatStickers = function (chat, max = 40) {
     chat = chat || W.getActiveChat();
-    if (!chat) throw new Error("No chat is open in WhatsApp");
+    if (!chat) throw new Error(T("No chat is open in WhatsApp"));
     const coll = chat.msgs;
     const msgs = (coll && (typeof coll.getModelsArray === "function" ? coll.getModelsArray() : coll.models || coll._models)) || [];
     const out = [];
@@ -342,14 +343,14 @@
   }
   async function decryptMedia(enc, mediaKey, kind) {
     enc = new Uint8Array(enc);
-    if (enc.length < 26) throw new Error("The file is too short");
+    if (enc.length < 26) throw new Error(T("The file is too short"));
     const k = await mediaKeys(mediaKey, kind);
     const data = enc.subarray(0, enc.length - 10), mac = enc.subarray(enc.length - 10);
     const hk = await crypto.subtle.importKey("raw", k.mac, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const signed = new Uint8Array(k.iv.length + data.length);
     signed.set(k.iv); signed.set(data, k.iv.length);
     const sig = new Uint8Array(await crypto.subtle.sign("HMAC", hk, signed));
-    for (let i = 0; i < 10; i++) if (sig[i] !== mac[i]) throw new Error("The file does not match its key");
+    for (let i = 0; i < 10; i++) if (sig[i] !== mac[i]) throw new Error(T("The file does not match its key"));
     const ak = await crypto.subtle.importKey("raw", k.cipher, "AES-CBC", false, ["decrypt"]);
     return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv: k.iv }, ak, data));
   }
@@ -394,7 +395,7 @@
       } catch (e) { errs.push(u.split("?")[0].slice(0, 60) + ": " + (e && e.message || e)); }
     }
     log("warn", "remix:descarga", { kind, errores: errs });
-    throw new Error("Could not download it from WhatsApp (" + errs[errs.length - 1] + ")");
+    throw new Error(T("Could not download it from WhatsApp (") + errs[errs.length - 1] + ")");
   }
 
   // { webp, ogg } of a sticker from W.chatStickers(); ogg is null for a sticker without sound.
@@ -422,22 +423,22 @@
     const prog = onProgress || (() => {});
     W.hookWALogger();
     if (!W.forceSoundStickers()) log("warn", "publicar:gating", "No se pudo activar la opción de stickers con sonido; el audio podría descartarse");
-    prog("Finding chat…");
+    prog(T("Finding chat…"));
     const chat = destino === "abierto" ? W.getActiveChat() : await W.getSelfChat();
-    if (!chat) throw new Error(destino === "abierto" ? "Open a chat first" : "Could not find your self chat");
-    if (chat.isReadOnly || chat.canSend === false) throw new Error("You cannot send messages in this chat");
+    if (!chat) throw new Error(destino === "abierto" ? T("Open a chat first") : T("Could not find your self chat"));
+    if (chat.isReadOnly || chat.canSend === false) throw new Error(T("You cannot send messages in this chat"));
     // A sticker without sound is sent as a regular sticker.
     let stickerAudio = null;
     if (ogg) {
-      prog("Uploading audio…");
+      prog(T("Uploading audio…"));
       stickerAudio = await W.uploadAudio(ogg, info.segundosAudio, chat);
     }
-    prog("Sending sticker…");
+    prog(T("Sending sticker…"));
     const msg = await W.sendSticker(chat, webp, info, stickerAudio);
     if (abrirReenviar) {
-      prog("Waiting for server acknowledgment…");
+      prog(T("Waiting for server acknowledgment…"));
       await W.waitForAck(msg);
-      prog("Opening Forward…");
+      prog(T("Opening Forward…"));
       await W.openForward(msg);
     }
     return { chat, msg };

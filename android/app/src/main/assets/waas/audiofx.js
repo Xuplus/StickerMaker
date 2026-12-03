@@ -3,40 +3,41 @@
 // plays that same render, so what you hear in the panel is what the sticker gets.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   const SR = 48000;
 
   const FILTERS = [
-    { id: "none", label: "None", desc: "" },
-    { id: "bass", label: "Bass boosted", desc: "Huge, slightly distorted bass." },
-    { id: "fried", label: "Deep fried", desc: "Loud, crunchy and blown out, like a deep-fried picture." },
-    { id: "phone", label: "Phone call", desc: "Thin and tinny, like a phone speaker." },
-    { id: "room", label: "Next room", desc: "Muffled, like it's playing behind a wall." },
-    { id: "hall", label: "Cathedral", desc: "A long, huge reverb." },
-    { id: "echo", label: "Echo", desc: "Hello… hello… hello…" },
-    { id: "robot", label: "Robot", desc: "Metallic robot voice." },
-    { id: "wobbly", label: "Wobbly", desc: "Seasick pitch wobble, like a worn-out tape." },
-    { id: "bit8", label: "8-bit", desc: "Crunchy retro video-game sound." },
-    { id: "record", label: "Old record", desc: "Crackly, narrow and slightly warped vinyl." },
+    { id: "none", label: T("None"), desc: "" },
+    { id: "bass", label: T("Bass boosted"), desc: T("Huge, slightly distorted bass.") },
+    { id: "fried", label: T("Deep fried"), desc: T("Loud, crunchy and blown out, like a deep-fried picture.") },
+    { id: "phone", label: T("Phone call"), desc: T("Thin and tinny, like a phone speaker.") },
+    { id: "room", label: T("Next room"), desc: T("Muffled, like it's playing behind a wall.") },
+    { id: "hall", label: T("Cathedral"), desc: T("A long, huge reverb.") },
+    { id: "echo", label: T("Echo"), desc: T("Hello… hello… hello…") },
+    { id: "robot", label: T("Robot"), desc: T("Metallic robot voice.") },
+    { id: "wobbly", label: T("Wobbly"), desc: T("Seasick pitch wobble, like a worn-out tape.") },
+    { id: "bit8", label: T("8-bit"), desc: T("Crunchy retro video-game sound.") },
+    { id: "record", label: T("Old record"), desc: T("Crackly, narrow and slightly warped vinyl.") },
   ];
   const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
   const PITCHES = [
-    { v: -12, label: "Demon" },
-    { v: -5, label: "Deep" },
-    { v: 0, label: "Normal" },
-    { v: 5, label: "High" },
-    { v: 12, label: "Chipmunk" },
+    { v: -12, label: T("Demon") },
+    { v: -5, label: T("Deep") },
+    { v: 0, label: T("Normal") },
+    { v: 5, label: T("High") },
+    { v: 12, label: T("Chipmunk") },
   ];
   const DIRS = [
-    { id: "normal", label: "Forward" },
-    { id: "reverse", label: "Reverse" },
-    { id: "boomerang", label: "Boomerang" },
+    { id: "normal", label: T("Forward") },
+    { id: "reverse", label: T("Reverse") },
+    { id: "boomerang", label: T("Boomerang") },
   ];
   const COPIES = [1, 2, 3, 4, 6, 8];
   const GAP_MIN = 0.05, GAP_MAX = 1;
   const LOOPS = [
-    { id: "off", label: "Off" },
-    { id: "repeat", label: "Repeat" },
-    { id: "perfect", label: "Perfect loop" },
+    { id: "off", label: T("Off") },
+    { id: "repeat", label: T("Repeat") },
+    { id: "perfect", label: T("Perfect loop") },
   ];
   const RISE_SEMITONES = 2; // «Each copy higher»: every copy is this much higher than the one before
   const MAX_TOTAL = 120;    // longest sound a perfect loop may build (seconds)
@@ -371,17 +372,17 @@
   // Short names of the active sound effects, for the summary line and the log.
   function summary(afx, own, pl) {
     const a = forSource(normalize(afx), own), out = [];
-    if (a.speed !== 1) out.push(a.speed + "× speed");
+    if (a.speed !== 1) out.push(T("{0}× speed", WAAS.i18n ? WAAS.i18n.num(a.speed) : a.speed));
     if (a.dir !== "normal") out.push((DIRS.find((d) => d.id === a.dir) || {}).label);
-    if (a.keepPitch && (a.speed !== 1 || own || a.loop === "perfect")) out.push("Pitch kept");
+    if (a.keepPitch && (a.speed !== 1 || own || a.loop === "perfect")) out.push(T("Pitch kept"));
     if (a.pitch) out.push((PITCHES.find((p) => p.v === a.pitch) || {}).label + " voice");
     if (a.filter !== "none") out.push((FILTERS.find((f) => f.id === a.filter) || {}).label);
-    if (a.copies > 1) out.push(a.copies + " overlapping copies" + (a.rising ? ", rising" : ""));
-    if (a.loop === "repeat") out.push("Repeat");
-    if (a.loop === "perfect") out.push(pl && pl.fits > 1 ? `Perfect loop (${pl.fits}×)` : "Perfect loop");
-    if (a.fadeIn) out.push("Fade in");
-    if (a.fadeOut) out.push("Fade out");
-    if (a.louder) out.push("Louder");
+    if (a.copies > 1) out.push(a.rising ? T("{0} overlapping copies, rising", a.copies) : T("{0} overlapping copies", a.copies));
+    if (a.loop === "repeat") out.push(T("Repeat"));
+    if (a.loop === "perfect") out.push(pl && pl.fits > 1 ? T("Perfect loop ({0}×)", pl.fits) : T("Perfect loop"));
+    if (a.fadeIn) out.push(T("Fade in"));
+    if (a.fadeOut) out.push(T("Fade out"));
+    if (a.louder) out.push(T("Louder"));
     return out;
   }
 

@@ -4,17 +4,18 @@
 // a given time and blends them during a transition.
 (() => {
   const WAAS = (window.WAAS = window.WAAS || {});
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   if (WAAS.slides) return;
 
   const TRANSITIONS = [
-    { id: "cut", label: "Cut" },
-    { id: "fade", label: "Fade" },
-    { id: "slide", label: "Slide" },
-    { id: "pop", label: "Pop" },
+    { id: "cut", label: T("Cut") },
+    { id: "fade", label: T("Fade") },
+    { id: "slide", label: T("Slide") },
+    { id: "pop", label: T("Pop") },
   ];
   const TIMINGS = [
-    { id: "even", label: "Even" },
-    { id: "beat", label: "On the beat" },
+    { id: "even", label: T("Even") },
+    { id: "beat", label: T("On the beat") },
   ];
   const MAX = 20;
 
@@ -65,13 +66,13 @@
 
   // What shows at time t: slide a, or a blend from a to b with progress p (0..1).
   function at(t, cutList, trans, dur) {
-    const T = transLen(trans, cutList, dur);
+    const TL = transLen(trans, cutList, dur);
     let k = 0;
     while (k < cutList.length && t >= cutList[k]) k++;
-    if (T > 0) {
+    if (TL > 0) {
       for (let j = Math.max(0, k - 1); j <= Math.min(cutList.length - 1, k); j++) {
-        const s = cutList[j] - T / 2;
-        if (t >= s && t < s + T) return { a: j, b: j + 1, p: (t - s) / T };
+        const s = cutList[j] - TL / 2;
+        if (t >= s && t < s + TL) return { a: j, b: j + 1, p: (t - s) / TL };
       }
     }
     return { a: k, b: -1, p: 0 };

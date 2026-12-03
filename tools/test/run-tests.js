@@ -760,7 +760,7 @@ async function themeTests(browser, base) {
   // Theme, on the Settings page.
   await page.getByRole("button", { name: "Settings" }).click();
   const setPage = await page.evaluate(() => ({ title: WAAS.ui._root.querySelector("h1").textContent, groups: [...WAAS.ui._root.querySelectorAll(".set .gh")].map((x) => x.textContent) }));
-  check("settings: a page with Appearance, WhatsApp, Help and About", setPage.title === "Settings" && setPage.groups.join() === "Appearance,WhatsApp,Help,About", JSON.stringify(setPage));
+  check("settings: a page with Appearance, Language, WhatsApp, Help and About", setPage.title === "Settings" && setPage.groups.join() === "Appearance,Language,WhatsApp,Help,About", JSON.stringify(setPage));
   await page.screenshot({ path: path.join(OUT, "ui-16-settings.png") });
   await page.getByRole("button", { name: /Page width/ }).click();
   check("settings: «Page width» asks the app for its width chooser", (await page.evaluate(() => window.__appActions || [])).includes("pageWidth"), "");
@@ -2070,6 +2070,147 @@ async function partsTests(browser, base) {
 }
 
 // Smart select (needs the model: tools/test/get-smart-model.sh). Runs under WhatsApp-like headers (COEP, CSP).
+// Spanish: every screen of the panel in Spanish, with nothing left in English; the language can be chosen.
+async function langTests(browser, base) {
+  // T is the translation function in every panel script: a local variable named T would hide it there.
+  const shadowed = [];
+  for (const f of fs.readdirSync(path.join(ROOT, "android/app/src/main/assets/waas")).filter((x) => x.endsWith(".js"))) {
+    fs.readFileSync(path.join(ROOT, "android/app/src/main/assets/waas", f), "utf8").split("\n").forEach((line, i) => {
+      if (/\b(const|let|var)\s+T\b|[(,]\s*T\s*[,)]\s*=>/.test(line) && !/const T = WAAS\.T/.test(line)) shadowed.push(`${f}:${i + 1}`);
+    });
+  }
+  check("lang: no script hides the translation function T with a variable of its own", shadowed.length === 0, shadowed.join(", "));
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: "es-ES" });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui);
+  const auto = await page.evaluate(() => ({ mode: WAAS.i18n.mode, lang: WAAS.i18n.lang, title: WAAS.ui._root.querySelector("h1").textContent }));
+  check("lang: «Auto» follows the phone's language (Spanish)", auto.mode === "auto" && auto.lang === "es" && auto.title === "Sticker con sonido", JSON.stringify(auto));
+  // Visible text of the panel that still looks English (whole words that Spanish does not use).
+  const english = () => page.evaluate(() => {
+    const out = [], R = WAAS.ui._root;
+    const walk = (n) => {
+      if (n.nodeType === 3) {
+        const t = n.textContent.trim(), el = n.parentElement;
+        if (t && el && el.offsetParent !== null && /\b(the|and|your|you|tap|with|this|from|to|of|is|it|or|sound|picture|choose|create|send)\b/i.test(t) && !/\.(png|mp3|wav|gif|mp4)\b|myinstants|WhatsApp Web|WA-audio-stickers|PolyForm|Audio Stickers|vish-4-1|Shirtep/.test(t)) out.push(t);
+        return;
+      }
+      for (const c of n.childNodes) walk(c);
+      if (n.shadowRoot) walk(n.shadowRoot);
+    };
+    walk(R);
+    return out;
+  });
+  const seen = [];
+  await page.evaluate(() => WAAS.ui.show());
+  seen.push(...await english());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.waitForTimeout(400);
+  // Every picture tool and every sound tool.
+  const tabs = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".tabs:not(.stabs) .tab")].filter((b) => b.style.display !== "none").map((b) => b.textContent));
+  check("lang: the tools have Spanish names", tabs.join() === "Encuadre,Recorte,Partes,Filtros,Animar,Texto", tabs.join());
+  for (let i = 0; i < tabs.length; i++) {
+    await page.evaluate((i) => [...WAAS.ui._root.querySelectorAll(".tabs:not(.stabs) .tab")].filter((b) => b.style.display !== "none")[i].click(), i);
+    await page.waitForTimeout(250);
+    seen.push(...await english());
+  }
+  const stabs = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".stabs .tab")].filter((b) => b.style.display !== "none").length);
+  for (let i = 0; i < stabs; i++) {
+    await page.evaluate((i) => [...WAAS.ui._root.querySelectorAll(".stabs .tab")].filter((b) => b.style.display !== "none")[i].click(), i);
+    await page.waitForTimeout(250);
+    seen.push(...await english());
+  }
+  // A part, smart select's offer, a sticker made and the Send list, My stickers, Settings.
+  await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".tabs:not(.stabs) .tab")].find((b) => b.textContent === "Partes").click());
+  await page.evaluate(() => WAAS.ui._parts.addAt(0.5, 0.5));
+  await page.waitForTimeout(300);
+  seen.push(...await english());
+  await page.locator("#waas-root .body").getByRole("button", { name: /Crear sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result || /Error/.test(WAAS.ui._root.querySelector(".status").textContent), null, { timeout: 240000 });
+  const made = await page.evaluate(() => ({ ok: !!WAAS.ui._state.result, status: WAAS.ui._root.querySelector(".status").textContent, summary: WAAS.ui._state.result && WAAS.ui._state.result.info.efectos }));
+  check("lang: a sticker is made in Spanish, and says so in Spanish", made.ok && /Sticker listo/.test(made.status), JSON.stringify(made));
+  seen.push(...await english());
+  await page.locator("#waas-root header").getByRole("button", { name: "Mis stickers" }).click();
+  await page.waitForTimeout(500);
+  seen.push(...await english());
+  await page.locator("#waas-root .ltile").first().click();
+  await page.waitForTimeout(500);
+  seen.push(...await english());
+  await page.evaluate(() => { WAAS.ui.back(); WAAS.ui.back(); });
+  await page.locator("#waas-root header").getByRole("button", { name: "Ajustes" }).click();
+  await page.waitForTimeout(300);
+  seen.push(...await english());
+  const missing = await page.evaluate(() => [...WAAS.i18n.missing]);
+  check("lang: every text asked for has a Spanish translation", missing.length === 0, JSON.stringify(missing));
+  const left = [...new Set(seen)];
+  check("lang: no English left on the screens visited", left.length === 0, JSON.stringify(left.slice(0, 12)));
+  await page.screenshot({ path: path.join(OUT, "lang-1-settings.png") });
+  // Choosing English in Settings asks first (a sticker is open), then reloads in English and remembers it.
+  await page.locator("#waas-root .set .seg button", { hasText: "English" }).click();
+  await page.waitForFunction(() => WAAS.ui._root.querySelector(".asheet.on"), null, { timeout: 5000 });
+  await Promise.all([page.waitForNavigation({ timeout: 15000 }), page.locator("#waas-root .asheet").getByRole("button", { name: "Cambiar y recargar" }).click()]);
+  await page.waitForFunction(() => window.WAAS && WAAS.ui, null, { timeout: 15000 });
+  const en = await page.evaluate(() => ({ mode: WAAS.i18n.mode, lang: WAAS.i18n.lang, title: WAAS.ui._root.querySelector("h1").textContent, saved: localStorage.getItem("waas-lang") }));
+  check("lang: choosing English reloads in English and remembers it", en.mode === "en" && en.lang === "en" && en.title === "Audio sticker" && en.saved === '"en"', JSON.stringify(en));
+  await ctx.close();
+}
+
+// Linking guide: on WhatsApp Web's login page it walks you through linking, step by step.
+async function linkTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.link);
+  await page.waitForTimeout(1500);
+  check("link: no guide while WhatsApp shows no login page", await page.evaluate(() => WAAS.link.state === "none" && document.getElementById("waas-link").style.display === "none"), "");
+  await page.addScriptTag({ path: path.join(ROOT, "tools/test/fake-login.js") });
+  await page.evaluate(() => window.__fakeLogin());
+  await page.waitForFunction(() => WAAS.link.state === "qr", null, { timeout: 5000 });
+  const g1 = await page.evaluate(() => { const R = document.getElementById("waas-link").shadowRoot; return { text: R.textContent, ring: !!R.querySelector(".ring"), fab: window.__fabHidden }; });
+  check("link: the login page brings up step 1, pointing at «Log in with phone number»", /Step 1 of 3/.test(g1.text) && /Log in with phone number/.test(g1.text) && g1.ring && g1.fab === true, JSON.stringify(g1));
+  await page.screenshot({ path: path.join(OUT, "link-1.png") });
+  // The panel says it is not linked, and «Show me how» brings the guide back.
+  await page.evaluate(() => WAAS.ui.show());
+  await page.waitForTimeout(300);
+  const note = await page.evaluate(() => { const n = WAAS.ui._root.querySelector(".linkhelp"); return n && n.offsetParent !== null ? n.textContent : ""; });
+  check("link: the panel says WhatsApp isn't linked yet", /isn't linked yet/.test(note) && /Show me how/.test(note), note);
+  await page.locator("#waas-root .linkhelp").getByRole("button", { name: "Show me how" }).click();
+  await page.waitForTimeout(400);
+  check("link: «Show me how» closes the panel and shows the guide", await page.evaluate(() => !WAAS.ui.visible && document.getElementById("waas-link").style.display === ""), "");
+  // Step 2 by itself once the phone-number page shows; «Tap it for me» taps WhatsApp's own link.
+  await page.locator("#waas-link").getByRole("button", { name: "Tap it for me" }).click();
+  await page.waitForFunction(() => WAAS.link.state === "phone", null, { timeout: 5000 });
+  check("link: «Tap it for me» opens the phone-number page; the guide moves to step 2", /Step 2 of 3/.test(await page.evaluate(() => document.getElementById("waas-link").shadowRoot.textContent)), "");
+  await page.evaluate(() => document.querySelector("#fakewa button").click());
+  await page.waitForFunction(() => WAAS.link.state === "code", null, { timeout: 5000 });
+  const g3 = await page.evaluate(() => { const R = document.getElementById("waas-link").shadowRoot; return { code: [...R.querySelectorAll(".code span")].map((x) => x.textContent).join("-"), text: R.textContent }; });
+  check("link: step 3 shows the code and the way to type it in WhatsApp", g3.code === "K7QX-M2PD" && /Linked devices/.test(g3.text) && /Link a device/.test(g3.text), JSON.stringify(g3));
+  await page.screenshot({ path: path.join(OUT, "link-3.png") });
+  await page.locator("#waas-link").getByRole("button", { name: "Copy code" }).click();
+  await page.locator("#waas-link").getByRole("button", { name: "Open WhatsApp" }).click();
+  const acts = await page.evaluate(() => ({ copied: window.__copied, opened: window.__openedWA, label: document.getElementById("waas-link").shadowRoot.textContent.includes("Copied") }));
+  check("link: «Copy code» copies it and «Open WhatsApp» opens it", acts.copied && acts.copied[0] === "K7QXM2PD" && acts.opened === 1 && acts.label, JSON.stringify(acts));
+  // Hide: a small «How to link WhatsApp» button stays (and the green button comes back).
+  await page.locator("#waas-link").getByRole("button", { name: "Hide" }).click();
+  await page.waitForTimeout(300);
+  const small = await page.evaluate(() => ({ pill: !!document.getElementById("waas-link").shadowRoot.querySelector(".pill"), fab: window.__fabHidden }));
+  check("link: hiding the guide leaves a small button to bring it back", small.pill && small.fab === false, JSON.stringify(small));
+  // Linked: WhatsApp loads, the guide says so.
+  await page.evaluate(() => { document.getElementById("fakewa").remove(); WAAS.waReady = true; });
+  await page.waitForFunction(() => WAAS.link.state === "done", null, { timeout: 5000 });
+  const done = await page.evaluate(() => ({ text: document.getElementById("waas-link").shadowRoot.textContent, buzz: (window.__haptics || []).includes("success") }));
+  check("link: once linked, the guide says so", /WhatsApp is linked/.test(done.text) && done.buzz, JSON.stringify(done));
+  await page.locator("#waas-link").getByRole("button", { name: "OK" }).click();
+  await page.waitForTimeout(1500);
+  check("link: OK puts the guide away for good", await page.evaluate(() => document.getElementById("waas-link").style.display === "none"), "");
+  await ctx.close();
+}
+
 async function smartTests(browser, base) {
   if (!fs.existsSync(path.join(SMART_DIR, "vision_encoder_fp16.onnx_data"))) {
     check("smart: model present (run tools/test/get-smart-model.sh)", false, SMART_DIR);
@@ -2315,6 +2456,8 @@ async function smartPageTests(browser, base) {
     if (want("cutmoving")) await cutoutMovingTests(browser, base);
     if (want("parts")) await partsTests(browser, base);
     if (want("smart")) await smartTests(browser, base);
+    if (want("lang")) await langTests(browser, base);
+    if (want("link")) await linkTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

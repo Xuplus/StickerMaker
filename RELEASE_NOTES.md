@@ -1,8 +1,9 @@
-**A new look, step by step.**
-- **A friendlier start.** The panel opens with one clear button, *Choose photo, GIF or video*, plus *Remix* and your latest stickers. The next steps appear as you reach them, and *Send* appears once your sticker is made, as a simple list.
-- **Calmer and clearer.** Grey background with white cards (black at night), bigger buttons, one set of clean icons, real on/off switches, and choosers that slide to your pick.
-- **All effects at a glance.** Effects and sound effects are a grid of icons, so nothing hides off the side. The sticker square stays at the top while you change an effect.
-- **Undo right in the message.** *Effects reset*, *Part removed* and similar messages have an **Undo** button.
-- **Settings page.** The gear at the top has the theme, page width, reload, updates, the debug log and About.
-- **My stickers.** Bigger preview with *Send* as the main button. Press and hold a sticker for quick actions. Deleting asks first.
-- **Feels like an app.** The panel slides up, and you can pull its top bar down to close it. A light vibration confirms your taps, there's a new green sticker button, and pop-ups use your phone's own style.
+- **Now in Spanish.** The whole app can be in Spanish: the panel, the menus, the messages and these update notes. *Auto* follows your phone's language; you can also choose English or Español in **Settings** or in the long-press menu (*Language…*).
+- **Help linking WhatsApp.** If WhatsApp isn't linked yet, a guide walks you through it step by step: it points at the right button (or taps it for you), shows your 8-character code in big letters with *Copy code* and *Open WhatsApp*, tells you where to type it in WhatsApp, and confirms when you're linked.
+- If you open the panel before linking, it tells you, and **Show me how** brings the guide back.
+
+**Español**
+
+- **Ahora en español.** Toda la app puede estar en español: el panel, los menús, los mensajes y estas notas de actualización. *Auto* sigue el idioma de tu móvil; también puedes elegir English o Español en **Ajustes** o en el menú de pulsación larga (*Idioma…*).
+- **Ayuda para vincular WhatsApp.** Si WhatsApp aún no está vinculado, una guía te lleva paso a paso: señala el botón correcto (o lo toca por ti), muestra tu código de 8 caracteres en grande con *Copiar código* y *Abrir WhatsApp*, te dice dónde escribirlo en WhatsApp y te confirma cuando ya está vinculado.
+- Si abres el panel antes de vincular, te lo avisa, y **Enséñame cómo** vuelve a mostrar la guía.

@@ -2,6 +2,7 @@
 // sound-sticker playback for this browser session.
 (() => {
   const WAAS = window.WAAS;
+  const T = WAAS.T || ((s) => s); // translation (i18n.js)
   if (!WAAS || WAAS._started) return;
   WAAS._started = true;
   const P = window.WAAS_PLATFORM || {};
@@ -39,7 +40,7 @@
       } catch (e) { /* still loading or logged out */ }
       await new Promise((r) => setTimeout(r, 1000));
     }
-    throw new Error("WhatsApp Web did not finish loading (logged out, or WhatsApp changed its code)");
+    throw new Error(T("WhatsApp Web did not finish loading (logged out, or WhatsApp changed its code)"));
   }
 
   const whenBody = (fn) => {

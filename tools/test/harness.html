@@ -94,11 +94,16 @@
       takeShared() { return "[]"; },
       panelVisible() {},
       appAction(name) { (window.__appActions = window.__appActions || []).push(name); },
+      copyText(t) { (window.__copied = window.__copied || []).push(t); },
+      openWhatsApp() { window.__openedWA = (window.__openedWA || 0) + 1; return ""; },
+      fabHidden(on) { window.__fabHidden = on; },
       haptic(kind) { (window.__haptics = window.__haptics || []).push(kind); },
       toast() {},
     };
   }
 </script>
+<script src="/android/app/src/main/assets/waas/i18n.js"></script>
+<script src="/android/app/src/main/assets/waas/i18n-es.js"></script>
 <script src="/android/app/src/main/assets/waas/theme.js"></script>
 <script src="/android/app/src/main/assets/waas/logger.js"></script>
 <script src="/android/app/src/main/assets/waas/effects.js"></script>
@@ -111,6 +116,7 @@
 <script src="/android/app/src/main/assets/waas/wa.js"></script>
 <script src="/android/app/src/main/assets/waas/library.js"></script>
 <script src="/android/app/src/main/assets/waas/ui.js"></script>
+<script src="/android/app/src/main/assets/waas/link.js"></script>
 <script src="/android/app/src/main/assets/waas/main.js"></script>
 </head>
 <body>

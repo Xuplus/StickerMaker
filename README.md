@@ -1,5 +1,7 @@
 # Audio Stickers (Android)
 
+*[Leer en español](README.es.md)* · The app is in **English and Spanish** (see *Language* below).
+
 An Android app for making **WhatsApp stickers with sound** on your phone. Pick a photo, GIF or video, add a sound (the video's own, an audio file, or a recording) and send it as a sound sticker. Sound is optional: without one you get a regular (silent) sticker, which can still move. You don't need WhatsApp's built-in sound-sticker creator.
 
 > Unofficial. It works by running WhatsApp Web inside the app, so it can break when WhatsApp changes WhatsApp Web.
@@ -27,11 +29,14 @@ GitHub hides a private repository's releases from anyone who isn't signed in, an
 
 ## First run: link WhatsApp
 
-The app opens WhatsApp Web, which needs to be linked as one of your devices:
+The app opens WhatsApp Web, which needs to be linked as one of your devices. A **guide** at the bottom of the screen walks you through it and moves on by itself as you go (it takes about a minute):
 
-1. On the login page, tap **Log in with phone number** (or *Link with phone number instead*) and enter your number.
-2. The page shows an 8-character code. Open **WhatsApp → ⋮ → Linked devices → Link a device → Link with phone number instead** and type the code.
-3. Your chats load in the app. Pinch to zoom if the page looks small, or change the width from the menu (see below).
+1. **Step 1:** tap **Log in with phone number** on the login page (the guide circles it in green; **Tap it for me** taps it for you).
+2. **Step 2:** choose your country, type the phone number of your WhatsApp and tap **Next**.
+3. **Step 3:** the guide shows the 8-character code in big letters, with **Copy code** and **Open WhatsApp**. In WhatsApp, tap **⋮ → Linked devices → Link a device → Link with phone number instead** and type the code. (WhatsApp may also show a notification to enter the code: tapping it works too.) Your WhatsApp can also be on another phone: do the same there.
+4. Come back to the app: your chats load, and the guide says **WhatsApp is linked**.
+
+The guide can be made small (**˅**) and brought back from the button at the bottom. If you open the panel before linking, it says so, and **Show me how** brings the guide back. You can make stickers before linking; you need it to send them. Pinch to zoom if WhatsApp's page looks small, or change the width from Settings (see below).
 
 ## Make a sticker
 
@@ -119,15 +124,18 @@ To reuse a sticker later: send it to «You», then in the normal WhatsApp app lo
 
 You can also share a photo, video or audio from your gallery and choose **Make audio sticker**.
 
+**Language:** Auto (follows the phone's language), English or Español. Change it on the panel's **Settings** page or from the long-press menu (**Language…**). The panel, the app's menus and messages, and the update's *What's new* follow it. Changing it reloads WhatsApp (a few seconds); if you are making a sticker, the panel asks first, because what isn't created yet is lost.
+
 **Theme:** Auto (follows the phone's dark mode), Light or Dark. Change it on the panel's **Settings** page (the gear at the top), or from the long-press menu. It applies to the panel, the app's status and navigation bars, and WhatsApp itself (as long as WhatsApp's own theme setting is *System default*, which it is unless you changed it).
 
-**Long-press** the green button for a menu with these options (the panel's **Settings** page has the theme, *Page width*, *Reload WhatsApp*, *Check for updates*, *Share debug log* and *About* too):
+**Long-press** the green button for a menu with these options (the panel's **Settings** page has the language, the theme, *Page width*, *Reload WhatsApp*, *Check for updates*, *Share debug log* and *About* too):
 - **Theme…**
 - **Page width…:** bigger text or more room.
 - **Reload WhatsApp**
 - **Check for updates**
 - **Share debug log:** send this to whoever is helping if something fails.
 - **About**
+- **Language…**
 
 ## Good to know
 
@@ -154,6 +162,8 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 | Sound effects: speed (pitch kept with WSOLA time-stretch), pitch, loop / perfect loop, overlapping copies, filters (Web Audio), fades, loudness | `android/app/src/main/assets/waas/audiofx.js` |
 | WhatsApp Web integration: upload the audio, send `stickerMessage` with `stickerAudio`, open Forward; list the open chat's stickers and download (and decrypt) them for remixing | `android/app/src/main/assets/waas/wa.js` |
 | Mobile panel | `android/app/src/main/assets/waas/ui.js` |
+| Languages: every text goes through `WAAS.T("…")`; the Spanish texts | `i18n.js`, `i18n-es.js` |
+| Linking guide on WhatsApp Web's login page | `link.js` |
 | Start-up (page width, wait for WhatsApp) and log | `main.js`, `logger.js` |
 
 The scripts are injected into `web.whatsapp.com` before the page's own scripts run.

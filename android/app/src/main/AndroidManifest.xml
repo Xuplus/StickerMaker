@@ -7,6 +7,12 @@
     <!-- In-app updates (the app is installed from its GitHub release, not from a store). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- The linking guide opens WhatsApp so you can type the code (Android 11+ only lets apps see packages they name). -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
