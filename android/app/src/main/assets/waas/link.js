@@ -260,6 +260,8 @@
     get state() { return L.state; },
     // From the panel: show the guide again.
     open() { L.dismissed = false; L.collapsed = false; start(); render(true); },
+    // The panel opened or closed: show or hide the card now (not at the next check).
+    refresh() { render(true); },
     _tick: tick,
     _L: L,
   };
