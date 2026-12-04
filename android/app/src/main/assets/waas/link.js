@@ -114,8 +114,8 @@
   .pill { position: absolute; left: 12px; bottom: 12px; pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px 8px 12px;
           border: none; border-radius: 22px; background: var(--card); color: var(--fg); font-size: 15px; font-weight: 600; box-shadow: var(--shadow); }
   .pill svg { color: var(--accent); }
-  .ring { position: absolute; border-radius: 14px; box-shadow: 0 0 0 3px #21c063, 0 0 0 9999px rgba(0,0,0,.28); pointer-events: none; animation: pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(33,192,99,.55), 0 0 0 9999px rgba(0,0,0,.28); } }
+  .ring { position: absolute; border-radius: 14px; box-shadow: 0 0 0 3px #21c063, 0 0 0 9999px rgba(0,0,0,.16); pointer-events: none; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(33,192,99,.55), 0 0 0 9999px rgba(0,0,0,.16); } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   `;
   const NS = "http://www.w3.org/2000/svg";
@@ -142,10 +142,12 @@
     return parts.map((x, i) => (i % 2 ? h("b", { class: "ui" }, labels[+x]) : x));
   };
 
-  const L = { state: "none", shownAt: 0, collapsed: false, dismissed: false, code: "", host: null, root: null, wrap: null, timer: 0, sawLogin: false, doneTimer: 0, key: "" };
+  const L = { awake: false, state: "none", shownAt: 0, collapsed: false, dismissed: false, code: "", host: null, root: null, wrap: null, timer: 0, sawLogin: false, doneTimer: 0, key: "" };
   function mount() {
     if (L.host) return;
-    const host = h("div", { id: "waas-link", style: "position:fixed;left:0;top:0;z-index:2147482000;display:none" });
+    // The layer covers the screen but lets every touch through to WhatsApp's page (pointer-events: none);
+    // only the card and the small button take touches.
+    const host = h("div", { id: "waas-link", style: "position:fixed;left:0;top:0;z-index:2147482000;display:none;pointer-events:none" });
     document.body.append(host);
     const root = host.attachShadow({ mode: "open" });
     try { const sh = new CSSStyleSheet(); sh.replaceSync(CSS); root.adoptedStyleSheets = [sh]; } catch (e) { root.append(h("style", null, CSS)); }
@@ -255,26 +257,33 @@
       h("p", { class: "muted" }, T("Keep this app open in the background meanwhile (don't close it from your recent apps): it finishes the linking.")),
       h("p", { class: "muted" }, T("Your WhatsApp can also be on another phone: do the same there.")), ...qrHelp()];
   }
+  // The card is made once and then only its contents change (so it doesn't slide in again); the ring around
+  // WhatsApp's button follows it on every check without touching the card.
   function render(force) {
     if (!L.host) return;
     const visible = !L.dismissed && L.state !== "none" && !(WAAS.ui && WAAS.ui.visible);
     L.host.style.display = visible ? "" : "none";
-    fabHidden(visible && !L.collapsed && L.state !== "done");
+    fabHidden(visible && !L.collapsed && !L.typing && L.state !== "done");
     if (!visible) { L.key = ""; return; }
-    const key = [L.state, L.code, L.collapsed, !!L.qrHelp, !!L.stuck, !!L.openErr, L.copied && Date.now() - L.copied < 4000, WAAS.theme && WAAS.theme.dark].join("|");
     L.wrap.classList.toggle("dark", !!(WAAS.theme && WAAS.theme.dark));
-    const ring = L.state === "qr" && !L.collapsed ? phoneLink() : null;
-    if (key === L.key && !force && !ring) return;
+    const target = L.state === "qr" && !L.collapsed && !L.qrHelp ? phoneLink() : null;
+    if (target) {
+      const r = target.getBoundingClientRect(), k = L.k || 1, m = 6;
+      if (!L.ringEl) { L.ringEl = h("div", { class: "ring" }); L.wrap.prepend(L.ringEl); }
+      L.ringEl.style.cssText = `left:${r.left / k - m}px;top:${r.top / k - m}px;width:${r.width / k + 2 * m}px;height:${r.height / k + 2 * m}px`;
+    } else if (L.ringEl) { L.ringEl.remove(); L.ringEl = null; }
+    const small = L.collapsed || L.typing;
+    const key = [L.state, L.code, small, !!L.qrHelp, !!L.stuck, !!L.openErr, L.copied && Date.now() - L.copied < 4000, WAAS.theme && WAAS.theme.dark, !!target].join("|");
+    if (key === L.key && !force) return;
     L.key = key;
-    const kids = [];
-    if (L.collapsed) kids.push(h("button", { class: "pill", onclick: () => { L.collapsed = false; render(true); } }, IC.up(), T("How to link WhatsApp")));
-    else kids.push(h("div", { class: "card", role: "dialog", "aria-label": T("Link your WhatsApp") }, body()));
-    // A ring around the button to tap on WhatsApp's page.
-    if (ring) {
-      const r = ring.getBoundingClientRect(), k = L.k || 1, m = 6;
-      kids.unshift(h("div", { class: "ring", style: `left:${r.left / k - m}px;top:${r.top / k - m}px;width:${r.width / k + 2 * m}px;height:${r.height / k + 2 * m}px` }));
+    if (small) {
+      if (L.cardEl) { L.cardEl.remove(); L.cardEl = null; }
+      if (!L.pillEl) { L.pillEl = h("button", { class: "pill", onclick: () => { L.collapsed = false; L.typing = false; render(true); } }, IC.up(), T("How to link WhatsApp")); L.wrap.append(L.pillEl); }
+      return;
     }
-    L.wrap.replaceChildren(...kids);
+    if (L.pillEl) { L.pillEl.remove(); L.pillEl = null; }
+    if (!L.cardEl) { L.cardEl = h("div", { class: "card", role: "dialog", "aria-label": T("Link your WhatsApp") }); L.wrap.append(L.cardEl); }
+    L.cardEl.replaceChildren(...body());
   }
 
   // ---------------------------------------------------------------- watching the page
@@ -287,7 +296,8 @@
     if (WAAS.waReady) return L.sawLogin ? "done" : "none";
     // The code screen went away but WhatsApp isn't linked yet: «Logging in…». Note since when.
     if (L.state === "code" && !L.goneAt) L.goneAt = Date.now();
-    return L.state === "phone" || L.state === "code" ? L.state : "none";
+    // Between two of WhatsApp's screens (nothing recognised for a moment): keep the step.
+    return L.state === "qr" || L.state === "phone" || L.state === "code" ? L.state : "none";
   }
   // Keeps the app awake in the background while you type the code in WhatsApp (LinkKeeper in the app).
   const keepAwake = (on) => {
@@ -327,6 +337,10 @@
     if (s === "done" && L.dismissed) { clearInterval(L.timer); L.timer = 0; keepAwake(false); render(true); }
     if (WAAS.waReady && !L.sawLogin && s === "none") { L.calm = (L.calm || 0) + 1; if (L.calm > 8) { clearInterval(L.timer); L.timer = 0; render(true); } } else L.calm = 0;
   }
+  // Typing on WhatsApp's page (your number): the card makes way for the keyboard, and comes back after.
+  const field = (el) => !!(el && !ours(el) && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.type !== "checkbox");
+  document.addEventListener("focusin", (ev) => { if (field(ev.target) && L.state !== "none" && !L.typing) { L.typing = true; render(true); } }, true);
+  document.addEventListener("focusout", (ev) => { if (field(ev.target) && L.typing) setTimeout(() => { if (!field(document.activeElement)) { L.typing = false; render(true); } }, 150); }, true);
   document.addEventListener("visibilitychange", () => {
     if (L.state === "none" || L.state === "done") return;
     let page = null;

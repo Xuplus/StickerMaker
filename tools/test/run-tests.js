@@ -2193,6 +2193,13 @@ async function linkTests(browser, base) {
   await page.evaluate(() => { WAAS.waReady = false; });
   check("link: the login page brings up step 1, pointing at «Log in with phone number»", /Step 1 of 3/.test(g1.text) && /Log in with phone number/.test(g1.text) && g1.ring && g1.fab === true, JSON.stringify(g1));
   await page.screenshot({ path: path.join(OUT, "link-1.png") });
+  // WhatsApp's own page stays usable under the guide: a real tap reaches its button (not the guide's layer).
+  const reach = await page.locator('#fakewa [role="button"]').click({ trial: true, timeout: 3000 }).then(() => true, (e) => e.message.split("\n")[0]);
+  check("link: WhatsApp's page can still be tapped while the guide shows", reach === true, String(reach));
+  // The card stays put (no sliding in again on every check while it follows the button).
+  await page.evaluate(() => { document.getElementById("waas-link").shadowRoot.querySelector(".card").__mark = 1; });
+  await page.waitForTimeout(3000);
+  check("link: step 1 stays still (the card isn't redrawn on every check)", await page.evaluate(() => document.getElementById("waas-link").shadowRoot.querySelector(".card").__mark === 1), "");
   // The panel says it is not linked, and «Show me how» brings the guide back.
   await page.evaluate(() => WAAS.ui.show());
   await page.waitForTimeout(300);
@@ -2205,8 +2212,13 @@ async function linkTests(browser, base) {
   await page.locator("#waas-link").getByRole("button", { name: "Tap it for me" }).click();
   await page.waitForFunction(() => WAAS.link.state === "phone", null, { timeout: 5000 });
   check("link: «Tap it for me» opens the phone-number page; the guide moves to step 2", /Step 2 of 3/.test(await page.evaluate(() => document.getElementById("waas-link").shadowRoot.textContent)), "");
-  await page.evaluate(() => document.querySelector("#fakewa button").click());
+  // Typing your number on WhatsApp's page: real taps and typing; the guide makes way for the keyboard meanwhile.
+  await page.locator("#fakewa input").fill("612345678");
+  const typing = await page.evaluate(() => ({ pill: !!document.getElementById("waas-link").shadowRoot.querySelector(".pill"), card: !!document.getElementById("waas-link").shadowRoot.querySelector(".card") }));
+  check("link: while you type your number, the guide shrinks to its small button", typing.pill && !typing.card, JSON.stringify(typing));
+  await page.locator("#fakewa button", { hasText: "Next" }).click({ timeout: 5000 });
   await page.waitForFunction(() => WAAS.link.state === "code", null, { timeout: 5000 });
+  await page.waitForTimeout(400);
   const g3 = await page.evaluate(() => { const R = document.getElementById("waas-link").shadowRoot; return { code: [...R.querySelectorAll(".code span")].map((x) => x.textContent).join("-"), text: R.textContent }; });
   check("link: step 3 shows the code and the way to type it in WhatsApp", g3.code === "K7QX-M2PD" && /Linked devices/.test(g3.text) && /Link a device/.test(g3.text), JSON.stringify(g3));
   await page.screenshot({ path: path.join(OUT, "link-3.png") });

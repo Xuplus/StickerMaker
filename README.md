@@ -40,7 +40,7 @@ While you type the code in WhatsApp, a **Linking WhatsApp…** notification keep
 
 **Code not working? Use the QR code** (at the bottom of the guide) explains the other way. If your WhatsApp is on another phone, scan the QR code on this screen with it. If it's on this same phone, WhatsApp can't scan its own screen: take a photo of the QR code with a second phone or tablet, then in WhatsApp on this phone tap **⋮ → Linked devices → Link a device** and point the camera at that photo. Be quick: the QR code changes every few seconds. **Show the QR code** goes back to it from the phone-number screens.
 
-The guide can be made small (**˅**) and brought back from the button at the bottom. If you open the panel before linking, it says so, and **Show me how** brings the guide back. You can make stickers before linking; you need it to send them. Pinch to zoom if WhatsApp's page looks small, or change the width from Settings (see below).
+The guide can be made small (**˅**) and brought back from the button at the bottom; it also makes itself small while you type on WhatsApp's page. WhatsApp's page stays fully usable under it. If you open the panel before linking, it says so, and **Show me how** brings the guide back. You can make stickers before linking; you need it to send them. Pinch to zoom if WhatsApp's page looks small, or change the width from Settings (see below).
 
 ## Make a sticker
 

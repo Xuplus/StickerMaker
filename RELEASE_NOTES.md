@@ -1,9 +1,9 @@
-- **Linking with the code should no longer get stuck on «Logging in…».** While you type the code in WhatsApp, a *Linking WhatsApp…* notification keeps this app awake in the background, so it can finish linking. Android was freezing it. Don't close the app from your recent apps meanwhile; the notification goes away once linked.
-- **If it still gets stuck**, the guide says so after about 40 seconds and offers *Reload WhatsApp*, which usually finishes the linking.
-- The guide now says *WhatsApp is linked* when linking works from the code step (it could stay on step 3 before).
+- **You can use WhatsApp's login page again while the linking guide shows.** The guide was catching every touch on the screen, so you couldn't tap WhatsApp's buttons or type your number. Now only its own card does.
+- **The guide stays still.** On step 1 it slid in again every second; now it stays put, and the green circle simply follows WhatsApp's button.
+- **Room to type.** While you type your number, the guide shrinks to its small button so the keyboard doesn't hide anything, and comes back afterwards.
 
 **Español**
 
-- **Vincular con el código ya no debería quedarse en «Iniciando sesión…».** Mientras escribes el código en WhatsApp, una notificación *Vinculando WhatsApp…* mantiene esta app activa en segundo plano para que pueda terminar la vinculación. Android la estaba congelando. Mientras tanto, no cierres la app desde las apps recientes; la notificación desaparece cuando ya está vinculado.
-- **Si aun así se queda atascado**, la guía lo dice tras unos 40 segundos y ofrece *Recargar WhatsApp*, que normalmente termina la vinculación.
-- La guía ahora dice *WhatsApp está vinculado* cuando la vinculación funciona desde el paso del código (antes podía quedarse en el paso 3).
+- **Ya puedes usar la página de inicio de sesión de WhatsApp mientras se ve la guía para vincular.** La guía recogía todos los toques de la pantalla, así que no podías tocar los botones de WhatsApp ni escribir tu número. Ahora solo los recoge su propia tarjeta.
+- **La guía se queda quieta.** En el paso 1 volvía a aparecer cada segundo; ahora se queda en su sitio y el círculo verde simplemente sigue al botón de WhatsApp.
+- **Espacio para escribir.** Mientras escribes tu número, la guía se reduce a su botón pequeño para que el teclado no tape nada, y vuelve después.
