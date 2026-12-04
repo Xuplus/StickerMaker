@@ -231,6 +231,16 @@
         h("p", null, say(T("Choose your country, type the phone number of your WhatsApp, then tap {0}."), T("Next"))),
         h("p", { class: "muted" }, T("WhatsApp then shows an 8-character code here.")), ...qrHelp()];
     }
+    if (L.stuck) {
+      return [top, dots,
+        h("p", null, h("b", { class: "ui" }, T("Still logging in?"))),
+        h("p", null, say(T("Linking can take up to a minute after you type the code. Check WhatsApp on your phone: {0} → {1}."), "⋮", T("Linked devices"))),
+        h("ol", null,
+          h("li", null, T("If this device is listed there, reload WhatsApp here: it usually finishes then.")),
+          h("li", null, T("If it isn't, reload and try again, or use the QR code."))),
+        h("div", { class: "row" }, h("button", { class: "big", onclick: () => { log("info", "link:reload"); location.reload(); } }, T("Reload WhatsApp"))),
+        ...qrHelp()];
+    }
     // code
     const c = L.code;
     const path = say(T("In WhatsApp, tap {0} (top right) → {1} → {2} → {3}, and type the code."), "⋮", T("Linked devices"), T("Link a device"), T("Link with phone number instead"));
@@ -242,6 +252,7 @@
         bridge() && bridge().openWhatsApp ? h("button", { class: "big", onclick: openWhatsApp }, IC.open(), T("Open WhatsApp")) : null),
       L.openErr ? h("p", { class: "muted" }, T("Could not open WhatsApp: open it yourself from your apps.")) : null,
       h("ol", null, h("li", null, path), h("li", null, T("Or tap WhatsApp's notification to enter the code, if you get one.")), h("li", null, T("Then come back here: your chats load in a few seconds."))),
+      h("p", { class: "muted" }, T("Keep this app open in the background meanwhile (don't close it from your recent apps): it finishes the linking.")),
       h("p", { class: "muted" }, T("Your WhatsApp can also be on another phone: do the same there.")), ...qrHelp()];
   }
   function render(force) {
@@ -250,7 +261,7 @@
     L.host.style.display = visible ? "" : "none";
     fabHidden(visible && !L.collapsed && L.state !== "done");
     if (!visible) { L.key = ""; return; }
-    const key = [L.state, L.code, L.collapsed, !!L.qrHelp, !!L.openErr, L.copied && Date.now() - L.copied < 4000, WAAS.theme && WAAS.theme.dark].join("|");
+    const key = [L.state, L.code, L.collapsed, !!L.qrHelp, !!L.stuck, !!L.openErr, L.copied && Date.now() - L.copied < 4000, WAAS.theme && WAAS.theme.dark].join("|");
     L.wrap.classList.toggle("dark", !!(WAAS.theme && WAAS.theme.dark));
     const ring = L.state === "qr" && !L.collapsed ? phoneLink() : null;
     if (key === L.key && !force && !ring) return;
@@ -269,13 +280,22 @@
   // ---------------------------------------------------------------- watching the page
   function detect() {
     const code = linkCode();
-    if (code) { L.code = code; return "code"; }
-    if (L.state === "code" && !phoneInput() && !phoneLink()) return "code"; // between screens: keep the steps
-    if (phoneInput() && !qrShown()) return "phone";
-    if (phoneLink() || qrShown()) return "qr";
+    if (code) { L.code = code; L.goneAt = 0; return "code"; }
+    const inp = phoneInput(), plink = phoneLink(), qr = qrShown();
+    if (inp && !qr) return "phone";
+    if (plink || qr) return "qr";
     if (WAAS.waReady) return L.sawLogin ? "done" : "none";
+    // The code screen went away but WhatsApp isn't linked yet: «Logging in…». Note since when.
+    if (L.state === "code" && !L.goneAt) L.goneAt = Date.now();
     return L.state === "phone" || L.state === "code" ? L.state : "none";
   }
+  // Keeps the app awake in the background while you type the code in WhatsApp (LinkKeeper in the app).
+  const keepAwake = (on) => {
+    if (L.awake === !!on) return;
+    L.awake = !!on;
+    log("info", "link:keep-awake", { on: !!on });
+    try { const A = bridge(); if (A && A.linking) A.linking(!!on); } catch (e) { /* no app */ }
+  };
   function tick() {
     let s = "none";
     try { s = detect(); } catch (e) { log("warn", "link:detect", e); }
@@ -288,15 +308,23 @@
       log("info", "link:step", { from: L.state, to: s, code: !!L.code, page });
       if (s !== "none" && s !== "done") L.sawLogin = true;
       if (s === "done") { L.collapsed = false; buzz("success"); clearTimeout(L.doneTimer); L.doneTimer = setTimeout(() => { L.dismissed = true; render(true); }, 12000); }
-      if (s === "code" && L.state !== "code") L.copied = 0;
+      if (s === "code" && L.state !== "code") { L.copied = 0; L.stuck = false; L.goneAt = 0; }
       L.state = s;
       render(true);
     } else render(false);
+    keepAwake(L.state === "code" && !L.dismissed);
+    // Still «Logging in…» 40 s after the code went away: say so, and offer to reload.
+    const stuck = L.state === "code" && !!L.goneAt && Date.now() - L.goneAt > 40000;
+    if (stuck !== !!L.stuck) {
+      L.stuck = stuck;
+      if (stuck) { let page = null; try { page = pageSummary(); } catch (e) { /* ignore */ } log("warn", "link:stuck", { secs: Math.round((Date.now() - L.goneAt) / 1000), page }); }
+      render(true);
+    }
     // Not linked, but nothing recognised on WhatsApp's page after a while: say what is there (once).
     L.ticks = (L.ticks || 0) + 1;
     if (!WAAS.waReady && s === "none" && L.ticks === 10) { try { log("info", "link:page", pageSummary()); } catch (e) { /* ignore */ } }
     // Stop watching once linked and the «linked» card has been seen (or linked with no login page in sight).
-    if (s === "done" && L.dismissed) { clearInterval(L.timer); L.timer = 0; render(true); }
+    if (s === "done" && L.dismissed) { clearInterval(L.timer); L.timer = 0; keepAwake(false); render(true); }
     if (WAAS.waReady && !L.sawLogin && s === "none") { L.calm = (L.calm || 0) + 1; if (L.calm > 8) { clearInterval(L.timer); L.timer = 0; render(true); } } else L.calm = 0;
   }
   document.addEventListener("visibilitychange", () => {

@@ -206,6 +206,8 @@ class MainActivity : ComponentActivity() {
         }
 
         configureWebView()
+        // The page keeps its priority in the background too (linking finishes there while you type the code).
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         applyTheme()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -1051,6 +1053,20 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun fabHidden(hidden: Boolean) {
             runOnUiThread { if (!panelOpen) fab.visibility = if (hidden) View.GONE else View.VISIBLE }
+        }
+
+        /** Linking WhatsApp: keep the app awake in the background meanwhile (see LinkKeeper), or stop doing so. */
+        @JavascriptInterface
+        fun linking(on: Boolean) {
+            runOnUiThread {
+                val i = Intent(this@MainActivity, LinkKeeper::class.java)
+                if (!on) { stopService(i); return@runOnUiThread }
+                i.putExtra(LinkKeeper.EXTRA_CHANNEL, tr("Linking WhatsApp", "Vincular WhatsApp"))
+                    .putExtra(LinkKeeper.EXTRA_TITLE, tr("Linking WhatsApp…", "Vinculando WhatsApp…"))
+                    .putExtra(LinkKeeper.EXTRA_TEXT, tr("Audio Stickers stays awake until WhatsApp is linked, so linking can finish. Come back to the app after typing the code.",
+                        "Audio Stickers sigue activa hasta que WhatsApp esté vinculado, para que la vinculación termine. Vuelve a la app después de escribir el código."))
+                try { startForegroundService(i) } catch (e: Exception) { Log.w("WAAS", "linking service: ${e.message}") }
+            }
         }
 
         /** Copies text (the linking code) to the clipboard. */

@@ -2226,11 +2226,31 @@ async function linkTests(browser, base) {
   await page.waitForTimeout(300);
   const small = await page.evaluate(() => ({ pill: !!document.getElementById("waas-link").shadowRoot.querySelector(".pill"), fab: window.__fabHidden }));
   check("link: hiding the guide leaves a small button to bring it back", small.pill && small.fab === false, JSON.stringify(small));
-  // Linked: WhatsApp loads, the guide says so.
+  // Back to step 3 (a fresh login page): the app is kept awake while you type the code in WhatsApp.
+  await page.evaluate(() => { document.getElementById("fakewa").remove(); window.__fakeLogin(); });
+  await page.waitForFunction(() => WAAS.link.state === "qr", null, { timeout: 5000 });
+  await page.evaluate(() => { document.querySelector('#fakewa [role="button"]').click(); });
+  await page.waitForFunction(() => WAAS.link.state === "phone", null, { timeout: 5000 });
+  await page.evaluate(() => document.querySelector("#fakewa button").click());
+  await page.waitForFunction(() => WAAS.link.state === "code", null, { timeout: 5000 });
+  await page.locator("#waas-link .pill").click();
+  await page.waitForFunction(() => window.__linking === true, null, { timeout: 5000 }).catch(() => {});
+  check("link: during step 3 the app keeps itself awake in the background", await page.evaluate(() => window.__linking === true), "");
+  // WhatsApp stays on «Logging in…» after the code: the guide says so and offers to reload.
+  await page.evaluate(() => { const b = document.getElementById("fakewa"); b.replaceChildren(Object.assign(document.createElement("h1"), { textContent: "Logging in…" })); });
+  await page.waitForFunction(() => WAAS.link._L.goneAt > 0, null, { timeout: 5000 });
+  await page.evaluate(() => { WAAS.link._L.goneAt = Date.now() - 41000; });
+  await page.waitForFunction(() => WAAS.link._L.stuck, null, { timeout: 5000 }).catch(() => {});
+  const stuck = await page.evaluate(() => document.getElementById("waas-link").shadowRoot.textContent);
+  check("link: stuck «Logging in» → the guide explains and offers «Reload WhatsApp»", /Still logging in\?/.test(stuck) && /Reload WhatsApp/.test(stuck) && /Linked devices/.test(stuck), stuck.slice(0, 160));
+  await page.screenshot({ path: path.join(OUT, "link-4-stuck.png") });
+  // Linked: WhatsApp loads, the guide says so, and the app no longer needs to stay awake.
   await page.evaluate(() => { document.getElementById("fakewa").remove(); WAAS.waReady = true; });
   await page.waitForFunction(() => WAAS.link.state === "done", null, { timeout: 5000 });
   const done = await page.evaluate(() => ({ text: document.getElementById("waas-link").shadowRoot.textContent, buzz: (window.__haptics || []).includes("success") }));
   check("link: once linked, the guide says so", /WhatsApp is linked/.test(done.text) && done.buzz, JSON.stringify(done));
+  await page.waitForFunction(() => window.__linking === false, null, { timeout: 5000 }).catch(() => {});
+  check("link: once linked, the app stops keeping itself awake", await page.evaluate(() => window.__linking === false), "");
   await page.locator("#waas-link").getByRole("button", { name: "OK" }).click();
   await page.waitForTimeout(1500);
   check("link: OK puts the guide away for good", await page.evaluate(() => document.getElementById("waas-link").style.display === "none"), "");

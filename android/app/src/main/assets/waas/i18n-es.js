@@ -682,5 +682,10 @@
     "Take a photo of the QR code on this screen with the other phone or tablet.": "Haz una foto del código QR de esta pantalla con el otro móvil o la tableta.",
     "On this phone, open WhatsApp → {0} → {1} → {2}, and point the camera at that photo.": "En este móvil, abre WhatsApp → {0} → {1} → {2}, y apunta la cámara a esa foto.",
     "Be quick: the QR code changes every few seconds. If it doesn't work, take a new photo.": "Date prisa: el código QR cambia cada pocos segundos. Si no funciona, haz una foto nueva.",
+    "Still logging in?": "¿Sigue iniciando sesión?",
+    "Linking can take up to a minute after you type the code. Check WhatsApp on your phone: {0} → {1}.": "La vinculación puede tardar hasta un minuto después de escribir el código. Mira WhatsApp en tu móvil: {0} → {1}.",
+    "If this device is listed there, reload WhatsApp here: it usually finishes then.": "Si este dispositivo aparece ahí, recarga WhatsApp aquí: normalmente termina entonces.",
+    "If it isn't, reload and try again, or use the QR code.": "Si no aparece, recarga y vuelve a intentarlo, o usa el código QR.",
+    "Keep this app open in the background meanwhile (don't close it from your recent apps): it finishes the linking.": "Mientras tanto, deja esta app abierta en segundo plano (no la cierres desde las apps recientes): es la que termina la vinculación.",
   });
 })();

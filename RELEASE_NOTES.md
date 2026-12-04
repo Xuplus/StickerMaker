@@ -1,9 +1,9 @@
-- **The linking guide now shows up when it should.** On a phone that isn't linked yet, the app thought WhatsApp was ready (its page loads even when you're logged out), so the guide never appeared. It now checks that WhatsApp is really linked.
-- **Another way to link: the QR code.** If the phone-number code doesn't work, *Code not working? Use the QR code* at the bottom of the guide explains how: take a photo of the QR code with a second phone or tablet, then scan that photo from WhatsApp on this phone (*⋮ → Linked devices → Link a device*).
-- **Better debug logs while linking.** If linking fails, *Share debug log* now shows what WhatsApp's page showed at each step, to find out why.
+- **Linking with the code should no longer get stuck on «Logging in…».** While you type the code in WhatsApp, a *Linking WhatsApp…* notification keeps this app awake in the background, so it can finish linking. Android was freezing it. Don't close the app from your recent apps meanwhile; the notification goes away once linked.
+- **If it still gets stuck**, the guide says so after about 40 seconds and offers *Reload WhatsApp*, which usually finishes the linking.
+- The guide now says *WhatsApp is linked* when linking works from the code step (it could stay on step 3 before).
 
 **Español**
 
-- **La guía para vincular ahora aparece cuando debe.** En un móvil sin vincular, la app creía que WhatsApp estaba listo (su página se carga aunque no hayas iniciado sesión), así que la guía no aparecía. Ahora comprueba que WhatsApp está vinculado de verdad.
-- **Otra forma de vincular: el código QR.** Si el código del número de teléfono no funciona, *¿No funciona el código? Usa el código QR*, al final de la guía, explica cómo: haz una foto del código QR con un segundo móvil o una tableta y escanea esa foto desde WhatsApp en este móvil (*⋮ → Dispositivos vinculados → Vincular un dispositivo*).
-- **Mejores registros de depuración al vincular.** Si la vinculación falla, *Compartir registro de depuración* muestra lo que enseñaba la página de WhatsApp en cada paso, para averiguar por qué.
+- **Vincular con el código ya no debería quedarse en «Iniciando sesión…».** Mientras escribes el código en WhatsApp, una notificación *Vinculando WhatsApp…* mantiene esta app activa en segundo plano para que pueda terminar la vinculación. Android la estaba congelando. Mientras tanto, no cierres la app desde las apps recientes; la notificación desaparece cuando ya está vinculado.
+- **Si aun así se queda atascado**, la guía lo dice tras unos 40 segundos y ofrece *Recargar WhatsApp*, que normalmente termina la vinculación.
+- La guía ahora dice *WhatsApp está vinculado* cuando la vinculación funciona desde el paso del código (antes podía quedarse en el paso 3).

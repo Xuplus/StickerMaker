@@ -97,6 +97,7 @@
       copyText(t) { (window.__copied = window.__copied || []).push(t); },
       openWhatsApp() { window.__openedWA = (window.__openedWA || 0) + 1; return ""; },
       fabHidden(on) { window.__fabHidden = on; },
+      linking(on) { window.__linking = on; },
       haptic(kind) { (window.__haptics = window.__haptics || []).push(kind); },
       toast() {},
     };
