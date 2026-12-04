@@ -1,9 +1,9 @@
-- **Now in Spanish.** The whole app can be in Spanish: the panel, the menus, the messages and these update notes. *Auto* follows your phone's language; you can also choose English or Español in **Settings** or in the long-press menu (*Language…*).
-- **Help linking WhatsApp.** If WhatsApp isn't linked yet, a guide walks you through it step by step: it points at the right button (or taps it for you), shows your 8-character code in big letters with *Copy code* and *Open WhatsApp*, tells you where to type it in WhatsApp, and confirms when you're linked.
-- If you open the panel before linking, it tells you, and **Show me how** brings the guide back.
+- **The linking guide now shows up when it should.** On a phone that isn't linked yet, the app thought WhatsApp was ready (its page loads even when you're logged out), so the guide never appeared. It now checks that WhatsApp is really linked.
+- **Another way to link: the QR code.** If the phone-number code doesn't work, *Code not working? Use the QR code* at the bottom of the guide explains how: take a photo of the QR code with a second phone or tablet, then scan that photo from WhatsApp on this phone (*⋮ → Linked devices → Link a device*).
+- **Better debug logs while linking.** If linking fails, *Share debug log* now shows what WhatsApp's page showed at each step, to find out why.
 
 **Español**
 
-- **Ahora en español.** Toda la app puede estar en español: el panel, los menús, los mensajes y estas notas de actualización. *Auto* sigue el idioma de tu móvil; también puedes elegir English o Español en **Ajustes** o en el menú de pulsación larga (*Idioma…*).
-- **Ayuda para vincular WhatsApp.** Si WhatsApp aún no está vinculado, una guía te lleva paso a paso: señala el botón correcto (o lo toca por ti), muestra tu código de 8 caracteres en grande con *Copiar código* y *Abrir WhatsApp*, te dice dónde escribirlo en WhatsApp y te confirma cuando ya está vinculado.
-- Si abres el panel antes de vincular, te lo avisa, y **Enséñame cómo** vuelve a mostrar la guía.
+- **La guía para vincular ahora aparece cuando debe.** En un móvil sin vincular, la app creía que WhatsApp estaba listo (su página se carga aunque no hayas iniciado sesión), así que la guía no aparecía. Ahora comprueba que WhatsApp está vinculado de verdad.
+- **Otra forma de vincular: el código QR.** Si el código del número de teléfono no funciona, *¿No funciona el código? Usa el código QR*, al final de la guía, explica cómo: haz una foto del código QR con un segundo móvil o una tableta y escanea esa foto desde WhatsApp en este móvil (*⋮ → Dispositivos vinculados → Vincular un dispositivo*).
+- **Mejores registros de depuración al vincular.** Si la vinculación falla, *Compartir registro de depuración* muestra lo que enseñaba la página de WhatsApp en cada paso, para averiguar por qué.

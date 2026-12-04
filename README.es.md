@@ -23,6 +23,8 @@ La app abre WhatsApp Web, que hay que vincular como uno de tus dispositivos. Una
 3. **Paso 3:** la guía muestra el código de 8 caracteres en grande, con **Copiar código** y **Abrir WhatsApp**. En WhatsApp, toca **⋮ → Dispositivos vinculados → Vincular un dispositivo → Vincular con el número de teléfono** y escribe el código. (WhatsApp también puede mostrar una notificación para introducir el código: tocarla también sirve.) Tu WhatsApp también puede estar en otro móvil: haz lo mismo allí.
 4. Vuelve a la app: tus chats se cargan y la guía dice **WhatsApp está vinculado**.
 
+**¿No funciona el código? Usa el código QR** (al final de la guía) explica la otra forma. Si tu WhatsApp está en otro móvil, escanea con él el código QR de esta pantalla. Si está en este mismo móvil, WhatsApp no puede escanear su propia pantalla: haz una foto del código QR con un segundo móvil o una tableta y, en WhatsApp en este móvil, toca **⋮ → Dispositivos vinculados → Vincular un dispositivo** y apunta la cámara a esa foto. Date prisa: el código QR cambia cada pocos segundos. **Mostrar el código QR** vuelve a él desde las pantallas del número de teléfono.
+
 Puedes hacer pequeña la guía (**˅**) y volver a abrirla con el botón de abajo. Si abres el panel antes de vincular, te lo avisa, y **Enséñame cómo** vuelve a mostrar la guía. Puedes hacer stickers antes de vincular; para enviarlos hace falta. Pellizca para ampliar si la página de WhatsApp se ve pequeña, o cambia el ancho en Ajustes.
 
 ## Hacer un sticker

@@ -2168,10 +2168,29 @@ async function linkTests(browser, base) {
   await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.link);
   await page.waitForTimeout(1500);
   check("link: no guide while WhatsApp shows no login page", await page.evaluate(() => WAAS.link.state === "none" && document.getElementById("waas-link").style.display === "none"), "");
+  // «Linked» means your own number is known, or there are chats: WhatsApp's code alone loads on the login page too.
+  const lk = await page.evaluate(() => {
+    const real = WAAS.wa.ns, chats = [];
+    const fake = (me) => (name) => name === "WAWebUserPrefsMeUser" ? { getMaybeMePnUser: () => me, getMaybeMeLidUser: () => null }
+      : name === "WAWebChatCollection" ? { ChatCollection: { getModelsArray: () => chats } } : real(name);
+    try {
+      WAAS.wa.ns = fake(null);
+      const loggedOut = WAAS.wa.linked();
+      WAAS.wa.ns = fake({ user: "34600000000", server: "c.us" });
+      const loggedIn = WAAS.wa.linked();
+      return { loggedOut, loggedIn };
+    } finally { WAAS.wa.ns = real; }
+  });
+  check("link: WhatsApp's code loaded without a phone number or chats is «not linked»", lk.loggedOut === "" && /^me:/.test(lk.loggedIn), JSON.stringify(lk));
+  // Even if the app wrongly thought WhatsApp was ready, the login page on screen brings up the guide.
+  await page.evaluate(() => { WAAS.waReady = true; });
   await page.addScriptTag({ path: path.join(ROOT, "tools/test/fake-login.js") });
   await page.evaluate(() => window.__fakeLogin());
   await page.waitForFunction(() => WAAS.link.state === "qr", null, { timeout: 5000 });
   const g1 = await page.evaluate(() => { const R = document.getElementById("waas-link").shadowRoot; return { text: R.textContent, ring: !!R.querySelector(".ring"), fab: window.__fabHidden }; });
+  const logged = await page.evaluate(() => (WAAS.entries || []).filter((e) => e.event === "link:step").map((e) => e.data && e.data.page && e.data.page.buttons).filter(Boolean)[0] || []);
+  check("link: the debug log says what WhatsApp's login page shows", logged.includes("Log in with phone number"), JSON.stringify(logged));
+  await page.evaluate(() => { WAAS.waReady = false; });
   check("link: the login page brings up step 1, pointing at «Log in with phone number»", /Step 1 of 3/.test(g1.text) && /Log in with phone number/.test(g1.text) && g1.ring && g1.fab === true, JSON.stringify(g1));
   await page.screenshot({ path: path.join(OUT, "link-1.png") });
   // The panel says it is not linked, and «Show me how» brings the guide back.
@@ -2195,6 +2214,13 @@ async function linkTests(browser, base) {
   await page.locator("#waas-link").getByRole("button", { name: "Open WhatsApp" }).click();
   const acts = await page.evaluate(() => ({ copied: window.__copied, opened: window.__openedWA, label: document.getElementById("waas-link").shadowRoot.textContent.includes("Copied") }));
   check("link: «Copy code» copies it and «Open WhatsApp» opens it", acts.copied && acts.copied[0] === "K7QXM2PD" && acts.opened === 1 && acts.label, JSON.stringify(acts));
+  // The code didn't work: the QR code way, with a photo from a second phone; «Show the QR code» goes back to it.
+  await page.locator("#waas-link").getByRole("button", { name: /Use the QR code/ }).click();
+  const qh = await page.evaluate(() => document.getElementById("waas-link").shadowRoot.querySelector(".box").textContent);
+  check("link: «Code not working?» explains the QR code way with a second phone", /photo of the QR code/.test(qh) && /changes every few seconds/.test(qh), qh);
+  await page.locator("#waas-link").getByRole("button", { name: "Show the QR code" }).click();
+  await page.waitForFunction(() => WAAS.link.state === "qr", null, { timeout: 5000 });
+  check("link: «Show the QR code» goes back to WhatsApp's QR code", true, "");
   // Hide: a small «How to link WhatsApp» button stays (and the green button comes back).
   await page.locator("#waas-link").getByRole("button", { name: "Hide" }).click();
   await page.waitForTimeout(300);

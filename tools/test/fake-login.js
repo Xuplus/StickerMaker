@@ -5,6 +5,14 @@ window.__fakeLogin = () => {
   box.id = "fakewa";
   box.style.cssText = "position:fixed;inset:0;background:#fff;z-index:1;display:flex;flex-direction:column;align-items:center;padding-top:140px;font:18px sans-serif;color:#111";
   const el = (tag, props, text) => { const e = document.createElement(tag); Object.assign(e, props || {}); if (text) e.textContent = text; return e; };
+  // «Log in with QR code»: back to the first screen, as on WhatsApp's phone-number screens.
+  const qrBack = () => {
+    const b = el("span", {}, "Log in with QR code");
+    b.setAttribute("role", "button");
+    b.style.cssText = "margin-top:28px;color:#008069;text-decoration:underline;cursor:pointer";
+    b.addEventListener("click", qrStep);
+    return b;
+  };
   const qrStep = () => {
     const qr = el("canvas", { width: 264, height: 264 });
     qr.setAttribute("aria-label", "Scan this QR code to link a device!");
@@ -21,14 +29,14 @@ window.__fakeLogin = () => {
     input.style.cssText = "font-size:20px;padding:8px;margin:20px";
     const next = el("button", {}, "Next");
     next.addEventListener("click", codeStep);
-    box.replaceChildren(el("h1", {}, "Enter phone number"), input, next);
+    box.replaceChildren(el("h1", {}, "Enter phone number"), input, next, qrBack());
   };
   const codeStep = () => {
     const code = el("div");
     code.setAttribute("data-link-code", "K7QX,M2PD");
     for (const c of "K7QXM2PD") code.append(el("span", {}, c));
     code.style.cssText = "display:flex;gap:6px;font-size:28px;margin:20px";
-    box.replaceChildren(el("h1", {}, "Enter code on phone"), code);
+    box.replaceChildren(el("h1", {}, "Enter code on phone"), code, qrBack());
   };
   qrStep();
   document.body.append(box);

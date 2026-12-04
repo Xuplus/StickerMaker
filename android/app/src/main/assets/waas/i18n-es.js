@@ -675,5 +675,12 @@
     "Then come back here: your chats load in a few seconds.": "Después vuelve aquí: tus chats se cargan en unos segundos.",
     "Your WhatsApp can also be on another phone: do the same there.": "Tu WhatsApp también puede estar en otro móvil: haz lo mismo allí.",
     "How to link WhatsApp": "Cómo vincular WhatsApp",
+    "Code not working? Use the QR code": "¿No funciona el código? Usa el código QR",
+    "If your WhatsApp is on another phone, just scan the QR code on this screen with it.": "Si tu WhatsApp está en otro móvil, escanea con él el código QR de esta pantalla.",
+    "If it's on this phone: WhatsApp can't scan its own screen, so you need a second phone or tablet for a moment.": "Si está en este móvil: WhatsApp no puede escanear su propia pantalla, así que necesitas un segundo móvil o una tableta un momento.",
+    "Show the QR code": "Mostrar el código QR",
+    "Take a photo of the QR code on this screen with the other phone or tablet.": "Haz una foto del código QR de esta pantalla con el otro móvil o la tableta.",
+    "On this phone, open WhatsApp → {0} → {1} → {2}, and point the camera at that photo.": "En este móvil, abre WhatsApp → {0} → {1} → {2}, y apunta la cámara a esa foto.",
+    "Be quick: the QR code changes every few seconds. If it doesn't work, take a new photo.": "Date prisa: el código QR cambia cada pocos segundos. Si no funciona, haz una foto nueva.",
   });
 })();

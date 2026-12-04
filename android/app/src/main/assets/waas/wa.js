@@ -154,6 +154,26 @@
     } catch (e) { log("warn", "walogger:no-enganchado", e); }
   };
 
+  // ------------------------------------------------------------ linked?
+  // WhatsApp Web loads its code (chat list included) on the login page too, so «loaded» is not «linked».
+  // Linked means: we know your own number, or there are chats, or WhatsApp shows its chat list.
+  // Returns how it knows (for the log), or "" while not linked.
+  W.linked = function () {
+    try {
+      const Me = W.ns("WAWebUserPrefsMeUser");
+      for (const g of ["getMaybeMePnUser", "getMaybeMeLidUser", "getMaybeMeUser"]) {
+        if (Me && typeof Me[g] === "function") { try { if (Me[g]()) return "me:" + g; } catch (e) { /* not linked */ } }
+      }
+    } catch (e) { /* module missing */ }
+    try {
+      const CC = W.ns("WAWebChatCollection").ChatCollection;
+      const n = CC && (typeof CC.getModelsArray === "function" ? CC.getModelsArray().length : CC.length || 0);
+      if (n > 0) return "chats";
+    } catch (e) { /* not loaded */ }
+    try { if (document.querySelector("#pane-side")) return "chatlist"; } catch (e) { /* no page */ }
+    return "";
+  };
+
   // ------------------------------------------------------------ chats
   W.getActiveChat = function () {
     return ns("WAWebChatCollection").ChatCollection.getActive() || null;

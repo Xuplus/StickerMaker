@@ -36,6 +36,8 @@ The app opens WhatsApp Web, which needs to be linked as one of your devices. A *
 3. **Step 3:** the guide shows the 8-character code in big letters, with **Copy code** and **Open WhatsApp**. In WhatsApp, tap **⋮ → Linked devices → Link a device → Link with phone number instead** and type the code. (WhatsApp may also show a notification to enter the code: tapping it works too.) Your WhatsApp can also be on another phone: do the same there.
 4. Come back to the app: your chats load, and the guide says **WhatsApp is linked**.
 
+**Code not working? Use the QR code** (at the bottom of the guide) explains the other way. If your WhatsApp is on another phone, scan the QR code on this screen with it. If it's on this same phone, WhatsApp can't scan its own screen: take a photo of the QR code with a second phone or tablet, then in WhatsApp on this phone tap **⋮ → Linked devices → Link a device** and point the camera at that photo. Be quick: the QR code changes every few seconds. **Show the QR code** goes back to it from the phone-number screens.
+
 The guide can be made small (**˅**) and brought back from the button at the bottom. If you open the panel before linking, it says so, and **Show me how** brings the guide back. You can make stickers before linking; you need it to send them. Pinch to zoom if WhatsApp's page looks small, or change the width from Settings (see below).
 
 ## Make a sticker

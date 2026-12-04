@@ -47,6 +47,29 @@
     }
     return "";
   }
+  // «Log in with QR code» (back from the phone-number screens), in English or Spanish.
+  const QR_LINK = /(log\s?in|link|sign\s?in).{0,20}QR|(iniciar\s+sesi[oó]n|vincular).{0,24}QR/i;
+  function qrLink() {
+    for (const el of document.querySelectorAll('a, button, [role="button"], [role="link"]')) {
+      const t = (el.textContent || "").trim();
+      if (t.length < 60 && QR_LINK.test(t) && shown(el)) return el;
+    }
+    return null;
+  }
+  // What WhatsApp's page shows, for the debug log (so a log says why the guide did or didn't help).
+  // Only WhatsApp's own button and heading texts: this runs while not linked, so there are no chats.
+  function pageSummary() {
+    const txt = (el) => (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 50);
+    const vis = (sel) => [...document.querySelectorAll(sel)].filter(shown);
+    return {
+      url: location.pathname + (location.search.includes("post_logout") ? "?post_logout" : ""),
+      headings: vis("h1, h2, h3").map(txt).filter(Boolean).slice(0, 6),
+      buttons: vis('a, button, [role="button"], [role="link"]').map(txt).filter(Boolean).slice(0, 14),
+      inputs: vis("input").map((i) => [i.type, i.getAttribute("aria-label") || i.getAttribute("placeholder") || ""].join(":")).slice(0, 4),
+      canvases: vis("canvas").map((c) => c.getAttribute("aria-label") || (c.closest("[data-ref]") ? "data-ref" : "?")).slice(0, 4),
+      found: { qr: qrShown(), phoneLink: !!phoneLink(), phoneInput: !!phoneInput(), code: !!linkCode(), qrLink: !!qrLink() },
+    };
+  }
   const qrShown = () => [...document.querySelectorAll("canvas[aria-label], [data-ref] canvas")]
     .some((c) => shown(c) && (c.closest("[data-ref]") || /scan|qr|escan/i.test(c.getAttribute("aria-label") || "")));
 
@@ -83,6 +106,11 @@
   .big.alt { background: var(--tint); color: var(--ink); }
   ol { margin: 0 0 10px; padding-left: 22px; }
   ol li { margin: 3px 0; }
+  .more { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; margin-top: 4px; padding: 8px 0 0; border: none; border-top: .5px solid var(--line);
+          border-radius: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; }
+  .more svg { margin-left: auto; color: var(--muted); }
+  .box { margin-top: 6px; padding: 12px 14px; border-radius: 14px; background: var(--fill); }
+  .box p:last-child, .box ol:last-child { margin-bottom: 0; }
   .pill { position: absolute; left: 12px; bottom: 12px; pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px 8px 12px;
           border: none; border-radius: 22px; background: var(--card); color: var(--fg); font-size: 15px; font-weight: 600; box-shadow: var(--shadow); }
   .pill svg { color: var(--accent); }
@@ -161,6 +189,24 @@
     if (err) { L.openErr = true; render(true); }
   }
 
+  // The other way: the QR code, scanned from a photo taken with a second phone or tablet (WhatsApp can't
+  // scan its own phone's screen). Shown on request, under every step.
+  function qrHelp() {
+    const open = !!L.qrHelp;
+    const toggle = h("button", { class: "more", "aria-expanded": String(open), onclick: () => { L.qrHelp = !open; log("info", "link:qr-help", { open: !open, step: L.state }); render(true); } },
+      T("Code not working? Use the QR code"), open ? IC.up() : IC.down());
+    if (!open) return [toggle];
+    const back = L.state !== "qr" ? qrLink() : null;
+    return [toggle, h("div", { class: "box" },
+      h("p", null, T("If your WhatsApp is on another phone, just scan the QR code on this screen with it.")),
+      h("p", null, T("If it's on this phone: WhatsApp can't scan its own screen, so you need a second phone or tablet for a moment.")),
+      h("ol", null,
+        back ? h("li", null, h("button", { class: "big alt", style: "flex:none;min-height:40px;padding:6px 14px;font-size:15px", onclick: () => { log("info", "link:show-qr"); try { back.click(); } catch (e) { /* ignore */ } } }, T("Show the QR code"))) : null,
+        h("li", null, T("Take a photo of the QR code on this screen with the other phone or tablet.")),
+        h("li", null, say(T("On this phone, open WhatsApp → {0} → {1} → {2}, and point the camera at that photo."), "⋮", T("Linked devices"), T("Link a device"))),
+        h("li", null, T("Be quick: the QR code changes every few seconds. If it doesn't work, take a new photo."))))];
+  }
+
   // What to show for each state.
   function body() {
     const s = L.state, step = s === "qr" ? 1 : s === "phone" ? 2 : s === "code" ? 3 : 4;
@@ -177,12 +223,13 @@
       return [top, dots,
         h("p", null, T("This app works through WhatsApp Web, so it needs to be linked to your WhatsApp once. It takes about a minute.")),
         h("p", null, say(T("Tap {0} on this page (it may also say {1})."), T("Log in with phone number"), T("Link with phone number"))),
-        target ? h("div", { class: "row" }, h("button", { class: "big", onclick: () => { log("info", "link:tap-for-me"); try { target.click(); } catch (e) { /* ignore */ } } }, IC.tap(), T("Tap it for me"))) : null];
+        target ? h("div", { class: "row" }, h("button", { class: "big", onclick: () => { log("info", "link:tap-for-me"); try { target.click(); } catch (e) { /* ignore */ } } }, IC.tap(), T("Tap it for me"))) : null,
+        ...qrHelp()];
     }
     if (s === "phone") {
       return [top, dots,
         h("p", null, say(T("Choose your country, type the phone number of your WhatsApp, then tap {0}."), T("Next"))),
-        h("p", { class: "muted" }, T("WhatsApp then shows an 8-character code here."))];
+        h("p", { class: "muted" }, T("WhatsApp then shows an 8-character code here.")), ...qrHelp()];
     }
     // code
     const c = L.code;
@@ -195,7 +242,7 @@
         bridge() && bridge().openWhatsApp ? h("button", { class: "big", onclick: openWhatsApp }, IC.open(), T("Open WhatsApp")) : null),
       L.openErr ? h("p", { class: "muted" }, T("Could not open WhatsApp: open it yourself from your apps.")) : null,
       h("ol", null, h("li", null, path), h("li", null, T("Or tap WhatsApp's notification to enter the code, if you get one.")), h("li", null, T("Then come back here: your chats load in a few seconds."))),
-      h("p", { class: "muted" }, T("Your WhatsApp can also be on another phone: do the same there."))];
+      h("p", { class: "muted" }, T("Your WhatsApp can also be on another phone: do the same there.")), ...qrHelp()];
   }
   function render(force) {
     if (!L.host) return;
@@ -203,7 +250,7 @@
     L.host.style.display = visible ? "" : "none";
     fabHidden(visible && !L.collapsed && L.state !== "done");
     if (!visible) { L.key = ""; return; }
-    const key = [L.state, L.code, L.collapsed, !!L.openErr, L.copied && Date.now() - L.copied < 4000, WAAS.theme && WAAS.theme.dark].join("|");
+    const key = [L.state, L.code, L.collapsed, !!L.qrHelp, !!L.openErr, L.copied && Date.now() - L.copied < 4000, WAAS.theme && WAAS.theme.dark].join("|");
     L.wrap.classList.toggle("dark", !!(WAAS.theme && WAAS.theme.dark));
     const ring = L.state === "qr" && !L.collapsed ? phoneLink() : null;
     if (key === L.key && !force && !ring) return;
@@ -221,12 +268,12 @@
 
   // ---------------------------------------------------------------- watching the page
   function detect() {
-    if (WAAS.waReady) return L.sawLogin ? "done" : "none";
     const code = linkCode();
     if (code) { L.code = code; return "code"; }
     if (L.state === "code" && !phoneInput() && !phoneLink()) return "code"; // between screens: keep the steps
     if (phoneInput() && !qrShown()) return "phone";
     if (phoneLink() || qrShown()) return "qr";
+    if (WAAS.waReady) return L.sawLogin ? "done" : "none";
     return L.state === "phone" || L.state === "code" ? L.state : "none";
   }
   function tick() {
@@ -236,16 +283,28 @@
     if (L.state === "none" && s !== "none" && s !== "done" && L.pending !== s) { L.pending = s; return; }
     L.pending = "";
     if (s !== L.state) {
-      log("info", "link:step", { from: L.state, to: s, code: !!L.code });
+      let page = null;
+      try { page = s === "done" ? null : pageSummary(); } catch (e) { /* ignore */ }
+      log("info", "link:step", { from: L.state, to: s, code: !!L.code, page });
       if (s !== "none" && s !== "done") L.sawLogin = true;
       if (s === "done") { L.collapsed = false; buzz("success"); clearTimeout(L.doneTimer); L.doneTimer = setTimeout(() => { L.dismissed = true; render(true); }, 12000); }
       if (s === "code" && L.state !== "code") L.copied = 0;
       L.state = s;
       render(true);
     } else render(false);
-    // Stop watching once linked and the «linked» card has been seen (or there was never a login page).
-    if ((s === "done" && L.dismissed) || (WAAS.waReady && !L.sawLogin)) { clearInterval(L.timer); L.timer = 0; render(true); }
+    // Not linked, but nothing recognised on WhatsApp's page after a while: say what is there (once).
+    L.ticks = (L.ticks || 0) + 1;
+    if (!WAAS.waReady && s === "none" && L.ticks === 10) { try { log("info", "link:page", pageSummary()); } catch (e) { /* ignore */ } }
+    // Stop watching once linked and the «linked» card has been seen (or linked with no login page in sight).
+    if (s === "done" && L.dismissed) { clearInterval(L.timer); L.timer = 0; render(true); }
+    if (WAAS.waReady && !L.sawLogin && s === "none") { L.calm = (L.calm || 0) + 1; if (L.calm > 8) { clearInterval(L.timer); L.timer = 0; render(true); } } else L.calm = 0;
   }
+  document.addEventListener("visibilitychange", () => {
+    if (L.state === "none" || L.state === "done") return;
+    let page = null;
+    if (!document.hidden) { try { page = pageSummary(); } catch (e) { /* ignore */ } }
+    log("info", document.hidden ? "link:app-hidden" : "link:app-back", { step: L.state, code: !!L.code, page });
+  });
   function start() {
     if (L.timer) return;
     mount();

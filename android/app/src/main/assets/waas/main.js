@@ -29,18 +29,25 @@
   const readyListeners = new Set();
   WAAS.onReady = (fn) => { if (WAAS.waReady) fn(); else readyListeners.add(fn); };
 
-  async function waitForWA(maxMs = 15 * 60 * 1000) {
+  // Waits until WhatsApp Web has loaded AND is linked to a phone (on the login page its code loads too, and
+  // nothing can be sent). No time limit: linking can take a while; it slows down after a quarter of an hour.
+  async function waitForWA() {
     const t0 = Date.now();
-    while (Date.now() - t0 < maxMs) {
+    let loaded = 0, told = false;
+    for (;;) {
       try {
         if (WAAS.wa && WAAS.wa.hasLoader()) {
           const CC = WAAS.wa.ns("WAWebChatCollection");
-          if (CC && CC.ChatCollection) return Date.now() - t0;
+          if (CC && CC.ChatCollection) {
+            if (!loaded) loaded = Date.now();
+            const via = WAAS.wa.linked();
+            if (via) return { ms: Date.now() - t0, via };
+            if (!told && Date.now() - loaded > 3000) { told = true; WAAS.info("wa:not-linked", { ms: Date.now() - t0, url: location.href.split("?")[0] }); }
+          }
         }
-      } catch (e) { /* still loading or logged out */ }
-      await new Promise((r) => setTimeout(r, 1000));
+      } catch (e) { /* still loading */ }
+      await new Promise((r) => setTimeout(r, Date.now() - t0 > 15 * 60 * 1000 ? 3000 : 1000));
     }
-    throw new Error(T("WhatsApp Web did not finish loading (logged out, or WhatsApp changed its code)"));
   }
 
   const whenBody = (fn) => {
@@ -51,8 +58,8 @@
   whenBody(async () => {
     try { WAAS.mountUI(); } catch (e) { WAAS.error("ui:mount-error", e); }
     try {
-      const ms = await waitForWA();
-      WAAS.info("wa:ready", { ms });
+      const { ms, via } = await waitForWA();
+      WAAS.info("wa:ready", { ms, via });
       WAAS.waReady = true;
       readyListeners.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
       readyListeners.clear();
