@@ -4944,6 +4944,7 @@
       refresh();
       kick();
       try { bridge() && bridge().panelVisible(true); } catch (e) { /* ignore */ }
+      if (WAAS.lockZoom) WAAS.lockZoom(true);
       if (WAAS.link) WAAS.link.refresh();
     }
     function hide() {
@@ -4962,6 +4963,7 @@
         hideTimer = setTimeout(() => { host.style.display = "none"; sheet.classList.remove("leave"); }, 280);
       }
       try { bridge() && bridge().panelVisible(false); } catch (e) { /* ignore */ }
+      if (WAAS.lockZoom) WAAS.lockZoom(false);
       if (WAAS.link) WAAS.link.refresh();
     }
     function toast(txt) {

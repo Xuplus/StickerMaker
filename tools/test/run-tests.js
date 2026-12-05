@@ -2269,6 +2269,30 @@ async function linkTests(browser, base) {
   await ctx.close();
 }
 
+// The panel is a phone screen on top of WhatsApp Web: pinching zooms WhatsApp, not the panel.
+async function zoomTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui);
+  const cdp = await ctx.newCDPSession(page);
+  const scale = () => page.evaluate(() => +visualViewport.scale.toFixed(3));
+  const pinch = async () => { await cdp.send("Input.synthesizePinchGesture", { x: 200, y: 500, scaleFactor: 2.5, relativeSpeed: 800 }); await page.waitForTimeout(400); return scale(); };
+  const fit = await scale();
+  const waZoom = await pinch();
+  check("zoom: WhatsApp's page can be pinch-zoomed", waZoom > fit * 1.5, JSON.stringify({ fit, waZoom }));
+  await page.evaluate(() => WAAS.ui.show());
+  await page.waitForTimeout(500);
+  const opened = await scale(), pinched = await pinch();
+  check("zoom: opening the panel shows it at its normal size, and pinching doesn't zoom it", Math.abs(opened - fit) < 0.01 && Math.abs(pinched - fit) < 0.01, JSON.stringify({ fit, opened, pinched }));
+  await page.evaluate(() => WAAS.ui.hide());
+  await page.waitForTimeout(600);
+  const again = await pinch();
+  check("zoom: after closing the panel, WhatsApp's page can be zoomed again", again > fit * 1.5, JSON.stringify({ fit, again }));
+  await ctx.close();
+}
+
 async function smartTests(browser, base) {
   if (!fs.existsSync(path.join(SMART_DIR, "vision_encoder_fp16.onnx_data"))) {
     check("smart: model present (run tools/test/get-smart-model.sh)", false, SMART_DIR);
@@ -2516,6 +2540,7 @@ async function smartPageTests(browser, base) {
     if (want("smart")) await smartTests(browser, base);
     if (want("lang")) await langTests(browser, base);
     if (want("link")) await linkTests(browser, base);
+    if (want("zoom")) await zoomTests(browser, base);
   } catch (e) {
     check("test run", false, e.stack || String(e));
   } finally {

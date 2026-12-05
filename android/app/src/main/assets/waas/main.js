@@ -25,6 +25,16 @@
     document.addEventListener("DOMContentLoaded", () => { place(); setTimeout(() => mo.disconnect(), 5000); }, { once: true });
   }
 
+  // The sticker panel is a phone screen on top of WhatsApp Web: while it is open, the page can't be zoomed
+  // (and is shown at its normal size). WhatsApp Web keeps its zoom otherwise. The app also turns pinch-zoom off.
+  WAAS.lockZoom = (on) => {
+    if (!P.layoutWidth) return;
+    const fit = screen.width ? +(screen.width / P.layoutWidth).toFixed(4) : 0;
+    const content = on && fit ? `width=${P.layoutWidth}, initial-scale=${fit}, minimum-scale=${fit}, maximum-scale=${fit}, user-scalable=no`
+      : `width=${P.layoutWidth}, user-scalable=yes`;
+    document.querySelectorAll('meta[name="viewport"]').forEach((m) => { m.content = content; });
+  };
+
   WAAS.waReady = false;
   const readyListeners = new Set();
   WAAS.onReady = (fn) => { if (WAAS.waReady) fn(); else readyListeners.add(fn); };

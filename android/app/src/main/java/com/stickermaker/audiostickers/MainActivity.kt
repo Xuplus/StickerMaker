@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var fab: ImageButton
     private var panelOpen = false
+    private var pageScale = 0f // WhatsApp Web's zoom (screen pixels per page pixel), from onScaleChanged
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: PermissionRequest? = null
     private val sharedUris = ConcurrentHashMap<String, Uri>()
@@ -370,6 +371,10 @@ class MainActivity : ComponentActivity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = serveShared(request.url)
 
+            override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
+                pageScale = newScale
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 val host = url.host ?: return false
@@ -496,6 +501,22 @@ class MainActivity : ComponentActivity() {
         }
         sb.append("})();")
         return sb.toString()
+    }
+
+    /**
+     * The sticker panel is a phone screen, not a web page: while it is open, pinch-zoom is off, and if WhatsApp
+     * Web was zoomed in, it goes back to its normal size first (the panel shares the page, and so its zoom).
+     * When the panel closes, WhatsApp Web can be zoomed again.
+     */
+    private fun lockZoom(on: Boolean) {
+        val s = web.settings
+        if (!on) { s.setSupportZoom(true); return }
+        val fit = if (web.width > 0) web.width.toFloat() / layoutWidth() else 0f
+        if (fit > 0f && pageScale > fit * 1.02f) {
+            try { web.zoomBy((fit / pageScale).coerceIn(0.02f, 50f)) } catch (e: Exception) { Log.w("WAAS", "zoom reset: ${e.message}") }
+        }
+        // After the zoom-out has been applied: no more pinching while the panel is open.
+        web.postDelayed({ if (panelOpen) s.setSupportZoom(false) }, 250)
     }
 
     private fun layoutWidth(): Int = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_LAYOUT, DEFAULT_LAYOUT)
@@ -1127,6 +1148,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 panelOpen = visible
                 applyTheme()
+                lockZoom(visible)
                 if (visible) fab.visibility = View.GONE
                 else if (fab.visibility != View.VISIBLE) {
                     // Pops back in once the panel has slid away.
