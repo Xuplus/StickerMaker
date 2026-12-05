@@ -1,3 +1,3 @@
-- **Faster cut-out for GIFs and videos.** A frame that repeats the one before it (a GIF holding a pose, a still moment in a video) reuses its cut-out instead of being done again. Long videos and fast GIFs are done at up to 12 frames a second, and the edge is blended smoothly between them.
-- **Know how long it will take.** After your first cut-out, the *Cut out* tab says about how long the next one will take before you start.
-- The app also checks that the background remover is installed only once, not before every few frames. The log now shows where the time goes, so it can be tuned further.
+- **Cut out a moving part.** In *Parts*, pick **✂ Cut out** under *The picture around it*: the part moves on its own, like a paper cut-out, and the picture around it no longer stretches. The gap it leaves is filled in from what's around it. Great for a hand waving like mad.
+- The gap is filled in on your phone in a second or two, while you keep editing (the tab shows how far it got). Standing still, the picture looks exactly as before.
+- Works with Undo, My stickers (*Edit again*), every motion and slideshows. For the cleanest edge, use ✨ Smart select on the hand first.
