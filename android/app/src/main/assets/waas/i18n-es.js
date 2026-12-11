@@ -687,5 +687,16 @@
     "If this device is listed there, reload WhatsApp here: it usually finishes then.": "Si este dispositivo aparece ahí, recarga WhatsApp aquí: normalmente termina entonces.",
     "If it isn't, reload and try again, or use the QR code.": "Si no aparece, recarga y vuelve a intentarlo, o usa el código QR.",
     "Keep this app open in the background meanwhile (don't close it from your recent apps): it finishes the linking.": "Mientras tanto, deja esta app abierta en segundo plano (no la cierres desde las apps recientes): es la que termina la vinculación.",
+    // Parts: cut a part out
+    "Bends along": "Se dobla",
+    "The picture around it": "La imagen a su alrededor",
+    "Bends along: the picture around it stretches with it, so nothing tears or leaves a gap.": "Se dobla: la imagen a su alrededor se estira con la parte, así que nada se rompe ni deja un hueco.",
+    "Cut out: it moves on its own, like a paper cut-out, and the gap it leaves is filled in from what's around it. Good for a waving hand.": "Recorte: se mueve sola, como un recortable de papel, y el hueco que deja se rellena con lo que hay alrededor. Ideal para una mano que saluda.",
+    "Filling in the gap…": "Rellenando el hueco…",
+    "Tip: Paint more / less makes the cut follow the outline.": "Consejo: Pintar más / menos hace que el recorte siga el contorno.",
+    "Tip: Smart shape makes the cut follow the outline of a hand or a head.": "Consejo: Forma inteligente hace que el recorte siga el contorno de una mano o una cabeza.",
+    "How softly the cut-out's edge fades into what's behind it.": "Lo suave que se funde el borde del recorte con lo que hay detrás.",
+    "Held back so the picture doesn't tear. A softer edge, a bigger part or Cut out lets it move further.": "Se frena para que la imagen no se rompa. Un borde más suave, una parte más grande o Recorte le dejan moverse más.",
+    "Filling in behind the moving parts… {0}%": "Rellenando detrás de las partes que se mueven… {0}%",
   });
 })();

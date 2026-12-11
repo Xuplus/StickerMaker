@@ -1000,9 +1000,20 @@
     });
   }
 
+  // Cut-out parts move over the picture with the gaps behind them filled in: the panel hands over the fill
+  // its preview shows; without one it is made here, from the framed picture.
+  async function partsPlan(list, dur, parts, fill, bmp, signal) {
+    const P = WAAS.parts.plan(list, dur, { curve: parts.curve, hits: parts.hits, fill });
+    if (P.cuts && !P.fill) {
+      const F = await WAAS.parts.fill(bmp, { x0: 0, y0: 0, w: 1, h: 1 }, list, { signal });
+      if (F) P.fill = { img: F.img, key: F.key, tf: [1, 1, 0, 0] };
+    }
+    if (P.cuts) log("info", "convert:cut-parts", { n: P.cuts, fill: P.fill ? (fill ? "panel" : "made here") : "none" });
+    return P;
+  }
   // Moving parts: every frame is the picture bent at that moment. Equal moments share one frame.
-  function applyParts(frames, parts, dur, fps) {
-    const P = WAAS.parts.plan(parts.list, dur, { curve: parts.curve, hits: parts.hits });
+  async function applyParts(frames, parts, dur, fps, signal) {
+    const P = await partsPlan(parts.list, dur, parts, parts.fill, frames[0] && frames[0].bmp, signal);
     const cache = new Map();
     return frames.map((b, i) => {
       const ws = WAAS.parts.stateAt(P, (i + 0.5) / fps);
@@ -1075,10 +1086,17 @@
         squares.push(await captureImage(list[i].file, SIDE, list[i].crop || "ajustar"));
       }
       // Moving parts, per photo (in sticker-square units).
-      const plans = list.map((x, i) => {
-        const pl = parts && parts.slides && parts.slides[i];
-        return pl && WAAS.parts.active(pl) ? WAAS.parts.plan(pl, dur, { curve: parts.curve, hits: parts.hits }) : null;
-      });
+      const plans = [];
+      try {
+        for (let i = 0; i < list.length; i++) {
+          const pl = parts && parts.slides && parts.slides[i];
+          if (pl && WAAS.parts.active(pl)) prog(T("Moving the parts…"), 0.6);
+          plans.push(pl && WAAS.parts.active(pl) ? await partsPlan(pl, dur, parts, parts.fills && parts.fills[i], squares[i].bmp, signal) : null);
+        }
+      } catch (e) {
+        for (const q of squares) q.bmp.close();
+        throw e;
+      }
       const anyParts = plans.some(Boolean);
       if (anyParts) { slidePartsLog = WAAS.parts.summary((parts.slides || []).flatMap((x) => x || [])); fxLog.push(...slidePartsLog); }
       const n = Math.max(1, Math.round(dur * captureFps));
@@ -1159,7 +1177,7 @@
     try {
       if (withParts) {
         prog(T("Moving the parts…"), 0.75);
-        frames = applyParts(frames, parts, dur, captureFps);
+        frames = await applyParts(frames, parts, dur, captureFps, signal);
       }
       if (withFx) {
         prog(T("Applying effects…"), 0.8);

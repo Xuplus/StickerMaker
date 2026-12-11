@@ -1709,6 +1709,8 @@
       return x.sq;
     }
     const slideWarpTmp = [];
+    // A slide's whole photo, for filling in behind its cut-out parts (the same as the square shows while editing it).
+    const slideSrc = (x) => (x.bmp ? { key: x.url, img: x.bmp } : null);
     function drawSlides(t) {
       const v = S.visual;
       const sq = v.slides.map((x, i) => slideSquare(x, i === v.sel ? S.crop : x.crop));
@@ -1724,8 +1726,8 @@
       for (const k of [st.a, st.b]) {
         if (k < 0 || !sq[k] || !PARTS.active(lst[k].parts)) continue;
         try {
-          const x = v.slides[k], inp = partsInput(PV.L, lst[k].parts, lst[k].crop, { w: x.info.width, h: x.info.height });
-          const pk = JSON.stringify(inp.list) + "|" + PV.L.toFixed(3) + "|" + inp.ck + "|" + inp.hits.join();
+          const x = v.slides[k], inp = partsInput(PV.L, lst[k].parts, lst[k].crop, { w: x.info.width, h: x.info.height }, slideSrc(x));
+          const pk = JSON.stringify(inp.list) + "|" + PV.L.toFixed(3) + "|" + inp.ck + "|" + inp.hits.join() + "|" + (inp.fill ? inp.fill.key : "");
           if (x.planKey !== pk) { x.plan = PARTS.plan(inp.list, PV.L, inp); x.planKey = pk; }
           const c = PARTS.render(sq[k], x.plan, PARTS.stateAt(x.plan, t), PSQ);
           const tmp = slideWarpTmp[slot] || (slideWarpTmp[slot] = new OffscreenCanvas(PSQ, PSQ));
@@ -2199,14 +2201,95 @@
       } else { p.px = p.x; p.py = p.y; }
     }
     // Sound input for the parts: the sticker's own rendered sound once ready (exact), else the raw waveform.
-    function partsInput(L, list = S.parts, crop = S.crop, dims = srcDims()) {
+    // src: the whole photo ({ key, img }), for cut-out parts (the gap behind them is filled in from it).
+    function partsInput(L, list = S.parts, crop = S.crop, dims = srcDims(), src = photoSrc()) {
       const exact = !!(SND.pcm && SND.env && SND.key === S.sndKey);
+      const e = dims ? fillEntry(src, list, dims) : null;
+      if (e && !e.good) wantFill(e);
       return { list: PARTS.toSquare(list, crop, dims), curve: exact ? SND.env : beatCurve(L), hits: S.layers.map((x) => x.at),
-        ck: exact ? "s" + SND.key : "p" + (soundPeaks() ? peakCache.key : "") };
+        ck: exact ? "s" + SND.key : "p" + (soundPeaks() ? peakCache.key : ""),
+        fill: e && e.good ? { img: e.good.img, key: e.good.key, tf: PARTS.fillTf(e.good, crop, dims) } : null };
+    }
+    // ---- cut-out parts: the photo with the gaps behind them filled in from what is around them (PARTS.fill).
+    // It takes a moment, so it is made in the background once the shape stops changing (the preview uses a
+    // quick smooth fill meanwhile), kept for the photo and shapes, and the sticker uses the very same one.
+    const FILLS = { map: new Map(), job: null, timer: 0, want: null };
+    const photoSrc = () => (picImg.complete && picImg.naturalWidth ? { key: picImg.src, img: picImg } : null);
+    function fillEntry(src, list, dims) {
+      const hk = src && src.img ? PARTS.holeKey(list) : "";
+      if (!hk) return null;
+      const key = src.key + "|" + hk;
+      let e = FILLS.map.get(key);
+      if (!e) {
+        e = { key, src: src.key, img: src.img, rect: PARTS.view(null, dims).pic, list: JSON.parse(JSON.stringify(list.filter(PARTS.isCut))), good: null, pct: 0, failed: false };
+        FILLS.map.set(key, e);
+        for (const k of FILLS.map.keys()) {
+          if (FILLS.map.size <= 6) break;
+          if (!FILLS.job || FILLS.job.e.key !== k) FILLS.map.delete(k);
+        }
+      }
+      return e;
+    }
+    // Starts filling in soon, once the shape stops changing. A newer shape of the same photo replaces the one
+    // being filled in; another photo (a slideshow) waits its turn.
+    function wantFill(e) {
+      if (e.good || e.failed || FILLS.want === e || (FILLS.job && FILLS.job.e === e)) return;
+      FILLS.want = e;
+      clearTimeout(FILLS.timer);
+      FILLS.timer = setTimeout(nextFill, 400);
+    }
+    function nextFill() {
+      const e = FILLS.want;
+      if (!e || e.good || e.failed) { FILLS.want = null; return; }
+      if (FILLS.job && FILLS.job.e.src !== e.src) return;
+      runFill(e);
+    }
+    function runFill(e) {
+      if (e.good) return Promise.resolve(e.good);
+      if (FILLS.job && FILLS.job.e === e) return FILLS.job.p;
+      if (FILLS.want === e) { FILLS.want = null; clearTimeout(FILLS.timer); }
+      // The photo on the square changed since (another photo, or another version of it): not this one.
+      if (e.img === picImg && picImg.src !== e.src) { FILLS.map.delete(e.key); return Promise.resolve(null); }
+      if (FILLS.job) FILLS.job.ac.abort();
+      const job = { e, ac: new AbortController(), p: null };
+      FILLS.job = job;
+      e.pct = 0;
+      const t0 = performance.now();
+      job.p = PARTS.fill(e.img, e.rect, e.list, { signal: job.ac.signal, onProgress: (f) => { e.pct = f; partCutNote(); } }).then((F) => {
+        e.good = F;
+        log("info", "ui:part-fill", { ms: Math.round(performance.now() - t0), ...F.stats });
+        return F;
+      }, (err) => {
+        if (err && err.name === "AbortError") return null;
+        e.failed = true;
+        log("warn", "ui:part-fill", err);
+        return null;
+      }).finally(() => {
+        if (FILLS.job === job) FILLS.job = null;
+        PT.planKey = "";
+        if (FILLS.want) { clearTimeout(FILLS.timer); FILLS.timer = setTimeout(nextFill, 50); }
+        refresh(); renderPreview(); kick();
+      });
+      return job.p;
+    }
+    // The photo's (or each slide's) cut-out parts, filled in: waits for them, saying how far it got (for the sticker).
+    async function fillsReady(items, signal, onPct) {
+      const es = items.map((x) => (x.dims ? fillEntry(x.src, x.list, x.dims) : null)).filter((e) => e && !e.good && !e.failed);
+      for (let i = 0; i < es.length; i++) {
+        const e = es[i];
+        const p = runFill(e);
+        const tick = setInterval(() => onPct((i + e.pct) / es.length), 150);
+        try {
+          await new Promise((res, rej) => {
+            p.then(res);
+            if (signal) signal.addEventListener("abort", () => rej(new DOMException("Stopped", "AbortError")), { once: true });
+          });
+        } finally { clearInterval(tick); }
+      }
     }
     function curPlan() {
       const L = PV.L, inp = partsInput(L, S.parts, vCrop());
-      const key = JSON.stringify(inp.list) + "|" + L.toFixed(3) + "|" + inp.ck + "|" + inp.hits.join();
+      const key = JSON.stringify(inp.list) + "|" + L.toFixed(3) + "|" + inp.ck + "|" + inp.hits.join() + "|" + (inp.fill ? inp.fill.key : "");
       if (key !== PT.planKey) { PT.plan = PARTS.plan(inp.list, L, inp); PT.planKey = key; }
       return PT.plan;
     }
@@ -2284,11 +2367,12 @@
           ctx.drawImage(maskTint(p.mask), -g.rx, -g.ry, 2 * g.rx, 2 * g.ry);
           ctx.restore();
         } else if (sel && !playing) {
-          // How much each spot moves with the part: the soft edge and the brush strokes show here.
-          const w = PARTS.weightMap(sq[i]);
+          // How much each spot moves with the part: the soft edge and the brush strokes show here
+          // (a cut-out: exactly the piece that is cut out).
+          const w = PARTS.isCut(sq[i]) ? PARTS.cutMaps(sq[i], { w: 256, h: 256, x0: 0, y0: 0, sx: 1 / 256, sy: 1 / 256 }).a : PARTS.weightMap(sq[i]);
           let c = wTint.get(w);
           if (!c) {
-            const n = PARTS.G;
+            const n = Math.round(Math.sqrt(w.length));
             c = new OffscreenCanvas(n, n);
             const id = new ImageData(n, n);
             for (let q = 0; q < n * n; q++) { id.data[q * 4] = 0; id.data[q * 4 + 1] = 200; id.data[q * 4 + 2] = 160; id.data[q * 4 + 3] = Math.round(w[q] * 0.42); }
@@ -2391,6 +2475,7 @@
       Object.assign(p, patch);
       fixPivot(p);
       if ("motion" in patch || "when" in patch) log("info", "ui:part", { motion: p.motion, when: p.when });
+      if ("cut" in patch) log("info", "ui:part-cut", { cut: p.cut, smart: !!p.mask, strokes: p.strokes.length });
       partsChanged();
       refresh();
       if (show && !PV.playing && !PV.starting) startPreview();
@@ -2799,6 +2884,24 @@
     const partIntro = h("div", { class: "muted", style: "margin-top:8px" });
     const pMotionBtns = PARTS.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(MOTION_ICON[m.id] || m.icon, m.label, () => setPart({ motion: m.id }, true)) }));
     const pMotionNote = h("div", { class: "muted", style: "margin-top:6px" });
+    // Bend the picture around the part, or cut the part out (it moves on its own, the gap behind it filled in).
+    const pBendBtn = chipBtn("wave", T("Bends along"), () => setPart({ cut: false }, true));
+    const pCutBtn = chipBtn("scissors", T("Cut out"), () => setPart({ cut: true }, true));
+    const pCutNote = h("div", { class: "muted", style: "margin-top:6px" });
+    const pCutBox = h("div", null, h("label", { class: "f", style: "margin-top:12px" }, T("The picture around it")), h("div", { class: "chips" }, pBendBtn, pCutBtn), pCutNote);
+    // What the cut-out note says, including how far filling in the gap got (updated as it goes).
+    function partCutNote() {
+      const p = selPart();
+      if (!p) return;
+      // The photo's cut-out parts are filled in together (as the preview and the sticker use them); start now.
+      const e = p.cut && PARTS.isCut(p) && srcDims() ? fillEntry(photoSrc(), S.parts, srcDims()) : null;
+      if (e && !e.good) wantFill(e);
+      const busy = e && !e.good && !e.failed;
+      pCutNote.textContent = !p.cut ? T("Bends along: the picture around it stretches with it, so nothing tears or leaves a gap.")
+        : T("Cut out: it moves on its own, like a paper cut-out, and the gap it leaves is filled in from what's around it. Good for a waving hand.")
+          + (busy ? " " + T("Filling in the gap…") + (FILLS.job && FILLS.job.e === e ? " " + Math.round(e.pct * 100) + "%" : "") : "")
+          + (!p.mask && !p.strokes.length ? " " + (SM.st === "none" || SM.st === "unknown" ? T("Tip: Paint more / less makes the cut follow the outline.") : T("Tip: Smart shape makes the cut follow the outline of a hand or a head.")) : "");
+    }
     const pWhenBtns = PARTS.WHENS.map((w) => ({ id: w.id, b: chipBtn(null, w.label, () => setPart({ when: w.id }, true)) }));
     const pWhenNote = h("div", { class: "muted", style: "margin-top:6px" });
     const pWhenBox = h("div", null, h("label", { class: "f", style: "margin-top:12px" }, T("When")), h("div", { class: "chips" }, pWhenBtns.map((x) => x.b)), pWhenNote);
@@ -2808,7 +2911,7 @@
     const pAmtBox = h("div", null, h("label", { class: "f" }, T("Amount: "), pAmtVal), pAmtIn, pCapNote);
     const pSpeedIn = slider(PARTS.SPEED_MIN * 2, PARTS.SPEED_MAX * 2, 1), pSpeedVal = h("span", { class: "val" });
     const pSpeedBox = h("div", null, h("label", { class: "f" }, T("Speed: "), pSpeedVal), pSpeedIn);
-    const pSoftIn = slider(10, 100, 5), pSoftVal = h("span", { class: "val" });
+    const pSoftIn = slider(10, 100, 5), pSoftVal = h("span", { class: "val" }), pSoftNote = h("div", { class: "muted" });
     const pOppBtn = toggleBtn("swap", T("Opposite timing"), () => setPart({ opp: !selPart().opp }));
     const pSquashBtn = toggleBtn("squash", T("Shorter instead"), () => setPart({ squash: !selPart().squash }));
     const pActBtn = chipBtn("hand", T("Act it out"), () => partTool("act"));
@@ -2831,8 +2934,8 @@
     pSoftIn.addEventListener("input", () => setPart({ soft: +pSoftIn.value / 100 }));
     const partEdit = h("div", { style: "display:none" },
       h("label", { class: "f", style: "margin-top:12px" }, T("Motion")), h("div", { class: "chips" }, pMotionBtns.map((x) => x.b)), pMotionNote,
-      pWhenBox, pAmtBox, pSpeedBox,
-      h("label", { class: "f" }, T("Soft edge: "), pSoftVal), pSoftIn,
+      pCutBox, pWhenBox, pAmtBox, pSpeedBox,
+      h("label", { class: "f" }, T("Soft edge: "), pSoftVal), pSoftIn, pSoftNote,
       h("div", { class: "tlist", style: "margin-top:8px" }, pOppBtn, pSquashBtn),
       h("label", { class: "f", style: "margin-top:14px" }, T("Fine-tune")),
       h("div", { class: "chips" }, pSmartBtn, pActBtn, pPaintBtn, pEraseBtn), pToolNote,
@@ -2853,11 +2956,11 @@
       if (PT.sel >= S.parts.length) PT.sel = S.parts.length - 1;
       if (PT.sel < 0 && S.parts.length) PT.sel = 0;
       const busy = G.busy, p = selPart();
-      const ck = S.parts.map((x) => x.motion).join() + "|" + PT.sel + "|" + busy + "|" + PT.mode;
+      const ck = S.parts.map((x) => x.motion + (x.cut ? "✂" : "")).join() + "|" + PT.sel + "|" + busy + "|" + PT.mode;
       if (ck !== chipKey) {
         chipKey = ck;
         partChips.replaceChildren(...S.parts.map((x, i) => h("button", { class: "chipb" + (i === PT.sel ? " on" : ""), disabled: busy, onclick: () => { PT.sel = i; PT.mode = null; refresh(); drawParts(); } },
-          `${i + 1} · ${PARTS.motionOf(x.motion).label}`)), addPartBtn);
+          `${i + 1} · ${PARTS.motionOf(x.motion).label}${x.cut ? " ✂" : ""}`)), addPartBtn);
       }
       addPartBtn.classList.toggle("on", PT.mode === "place");
       addPartBtn.disabled = busy || S.parts.length >= PARTS.MAX;
@@ -2878,6 +2981,9 @@
         x.b.disabled = busy;
       }
       pMotionNote.textContent = m.desc + (m.pivot ? T(" Drag the yellow dot to move the pivot.") : "");
+      pBendBtn.classList.toggle("on", !p.cut); pCutBtn.classList.toggle("on", !!p.cut);
+      pBendBtn.disabled = pCutBtn.disabled = busy;
+      partCutNote();
       pWhenBox.style.display = acted ? "none" : "";
       for (const x of pWhenBtns) {
         x.b.classList.toggle("on", p.when === x.id);
@@ -2894,7 +3000,7 @@
       pAmtVal.textContent = Math.round(p.amt * 100) + "%";
       let cap = 1;
       try { const P = curPlan(); cap = P.parts[PT.sel] ? P.parts[PT.sel].cap : 1; } catch (e) { /* ignore */ }
-      pCapNote.textContent = p.amt > 0 && cap < 0.97 ? T("Held back so the picture doesn't tear. A softer edge or a bigger part lets it move further.")
+      pCapNote.textContent = p.cut ? "" : p.amt > 0 && cap < 0.97 ? T("Held back so the picture doesn't tear. A softer edge, a bigger part or Cut out lets it move further.")
         : p.amt > 1.001 ? T("Over 100%, more of the picture around it stretches along.") : "";
       pCapNote.style.display = pCapNote.textContent ? "" : "none";
       const speedUsed = !acted && (p.when === "steady" || p.motion === "shake" || p.motion === "wave");
@@ -2904,6 +3010,8 @@
       pSpeedVal.textContent = p.motion === "shake" ? (p.speed <= 1 ? T("slow") : p.speed >= 3 ? T("fast") : T("medium")) : T("{0} a second", WAAS.i18n.num((n / L).toFixed(n / L >= 10 ? 0 : 1).replace(/\.0$/, "")));
       setSlider(pSoftIn, Math.round(p.soft * 100));
       pSoftVal.textContent = Math.round(p.soft * 100) + "%";
+      pSoftNote.textContent = p.cut ? T("How softly the cut-out's edge fades into what's behind it.") : "";
+      pSoftNote.style.display = p.cut ? "" : "none";
       pOppBtn.style.display = acted ? "none" : "";
       pOppBtn.classList.toggle("on", p.opp);
       pSquashBtn.style.display = p.motion === "stretch" ? "" : "none";
@@ -3851,12 +3959,22 @@
           setStatus(T("Reading frames…"), 0.01);
           // Moving parts follow the sticker's own sound, so render it first (it is cached for the sticker anyway).
           let parts = null;
-          if (p.visual.kind === "image" && PARTS.active(S.parts)) parts = (await sound(), partsInput(stickerLength(p)));
-          else if (p.visual.kind === "slides" && PARTS.active(allParts())) {
+          // Cut-out parts: the gaps behind them are filled in first (the same fill the preview shows).
+          const filling = (f) => setStatus(T("Filling in behind the moving parts… {0}%", Math.round(f * 100)), 0.01);
+          if (p.visual.kind === "image" && PARTS.active(S.parts)) {
             await sound();
-            const L = stickerLength(p), inp = partsInput(L, []);
-            parts = { curve: inp.curve, hits: inp.hits, slides: p.visual.slides.map((x) => (PARTS.active(x.parts) ? PARTS.toSquare(x.parts, x.crop, { w: x.info.width, h: x.info.height }) : null)) };
+            await fillsReady([{ src: photoSrc(), list: S.parts, dims: srcDims() }], signal, filling);
+            parts = partsInput(stickerLength(p));
+          } else if (p.visual.kind === "slides" && PARTS.active(allParts())) {
+            await sound();
+            const L = stickerLength(p), inp = partsInput(L, []), v = S.visual;
+            const lst = slideList(), dimsOf = (x) => ({ w: x.info.width, h: x.info.height });
+            const srcOf = (i) => (i === v.sel ? photoSrc() : v.slides[i].bmp ? slideSrc(v.slides[i]) : null);
+            await fillsReady(lst.map((x, i) => ({ src: srcOf(i), list: x.parts, dims: dimsOf(x) })), signal, filling);
+            const ins = lst.map((x, i) => (PARTS.active(x.parts) ? partsInput(L, x.parts, x.crop, dimsOf(x), srcOf(i)) : null));
+            parts = { curve: inp.curve, hits: inp.hits, slides: ins.map((x) => x && x.list), fills: ins.map((x) => x && x.fill) };
           }
+          setStatus(T("Reading frames…"), 0.01);
           const an = await WAAS.analyze({ ...p, parts, mode: { ...S.crop }, captureMethod: accurateChk.checked ? "saltos" : "reproduccion", signal, onProgress: (txt, f) => setStatus(txt, 0.02 + f * 0.48) });
           try {
             if (!an.auto) throw new Error(T("This clip does not fit WhatsApp's 1 MB limit even at the lowest quality. Make it shorter."));
@@ -5045,7 +5163,7 @@
       _lay: LAY,
       _snd: SND,
       _audio: AU,
-      _parts: { PT, plan: () => curPlan(), input: (L) => partsInput(L), set: (patch) => setPart(patch), addAt: (x, y) => addPartAt({ x, y }), draw: () => drawParts(), geo: (i) => partGeo(S.parts[i], cropBox.clientWidth),
+      _parts: { PT, plan: () => curPlan(), fills: () => [...FILLS.map.values()].map((e) => ({ key: e.key, good: !!e.good, failed: e.failed, running: !!FILLS.job && FILLS.job.e === e, stats: e.good && e.good.stats })), input: (L) => partsInput(L), set: (patch) => setPart(patch), addAt: (x, y) => addPartAt({ x, y }), draw: () => drawParts(), geo: (i) => partGeo(S.parts[i], cropBox.clientWidth),
         smart: () => smart(), SM, shapeStep: (d) => shapeStep(d) },
     };
     refresh();

@@ -100,7 +100,7 @@ NODE_PATH=$(npm root -g) timeout 900 node tools/test/run-tests.js /tmp/waas-test
 # One or more groups: ONLY is a regex over the group names
 ONLY='cutout|cutmoving' NODE_PATH=$(npm root -g) node tools/test/run-tests.js /tmp/waas-test-out
 ```
-Groups: `pipeline effects soundfx effectsui soundui ui feature stale theme undo library slides silent slideparts layers remix cutout cutmoving parts smart lang link zoom`.
+Groups: `pipeline effects soundfx effectsui soundui ui feature stale theme undo library slides silent slideparts layers remix cutout cutmoving parts cutparts smart lang link zoom`.
 
 - The `smart` group needs the model: `sh tools/test/get-smart-model.sh` (into `tools/test/.cache/smart`, or set `SMART_DIR`).
 - Tests need ffmpeg and python3 + Pillow (test media is generated on first run).

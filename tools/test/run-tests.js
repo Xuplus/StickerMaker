@@ -1171,6 +1171,21 @@ async function slidePartsTests(browser, base) {
   const undone = await page.evaluate(() => ({ n: WAAS.ui._state.parts.length, toast: WAAS.ui._root.querySelector(".toast").textContent }));
   check("slideparts: undo brings back a removed part (as «moving parts»)", undone.n === 1 && /moving parts/.test(undone.toast), JSON.stringify(undone));
   await page.screenshot({ path: path.join(OUT, "slideparts.png") });
+
+  // A cut-out part on a slideshow photo: the slideshow plays it, and the sticker uses the same filled-in gap.
+  await page.locator("#waas-root .pane:visible .chipb", { hasText: "Cut out" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.parts[0]?.cut && WAAS.ui._parts.fills().some((f) => f.good), null, { timeout: 60000 });
+  await settled();
+  await page.locator("#waas-root .tab", { hasText: "Slides" }).click();
+  await page.evaluate(() => { if (!WAAS.ui._pv.playing) WAAS.ui._root.querySelector(".fxbar button").click(); });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => { window.__before = WAAS.entries.length; window.__prev = WAAS.ui._state.result; });
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent) && WAAS.ui._state.result !== window.__prev, null, { timeout: 240000 });
+  const cutRes = await page.evaluate(() => ({ efectos: WAAS.ui._state.result && WAAS.ui._state.result.info.efectos, logs: WAAS.entries.slice(window.__before).filter((e) => e.event === "convert:cut-parts").map((e) => e.data),
+    fills: WAAS.ui._parts.fills().filter((f) => f.good).length }));
+  check("slideparts: a cut-out part on a photo plays in the slideshow and the sticker uses the preview's fill",
+    warns.length === 0 && cutRes.efectos && cutRes.efectos.join() === "1 moving part" && cutRes.logs.length === 1 && cutRes.logs[0].fill === "panel" && cutRes.fills === 1, JSON.stringify({ cutRes, warns }));
   await ctx.close();
 }
 
@@ -2069,6 +2084,167 @@ async function partsTests(browser, base) {
   await ctx.close();
 }
 
+// Cut-out parts: the part moves as a piece of its own, the gap behind it filled in from around it.
+// figure.png (600×600): a figure waving, right hand at (487, 340), wrist at (465, 328), sky behind.
+async function cutPartsTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.parts && WAAS.lib);
+  await page.evaluate(async () => { for (const it of await WAAS.lib.list()) await WAAS.lib.remove(it.id); });
+  const settled = () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 10000 });
+  const toast = () => page.evaluate(() => WAAS.ui._root.querySelector(".toast").textContent);
+  const parts = () => page.evaluate(() => JSON.parse(JSON.stringify(WAAS.ui._state.parts)));
+  const pane = () => page.locator("#waas-root .pane:visible").first();
+  const B = () => page.evaluate(() => WAAS.ui._root.querySelector(".crop").clientWidth);
+  // What a spot of the picture (600×600 pixels) shows in the preview over more than a loop.
+  const kind = "(d) => d[3] < 128 ? 'clear' : d[2] > d[0] + 40 && d[2] > 190 ? 'sky' : d[0] > 200 && d[1] > 140 && d[2] < 180 ? 'skin' : d[0] > 150 && d[1] < 90 ? 'arm' : 'other'";
+  const watch = (spots) => page.evaluate(async ({ spots, kind }) => {
+    const K = eval(kind);
+    const c = WAAS.ui._root.querySelector(".crop canvas.slc:not([style*='none'])");
+    if (!c) return null;
+    const seen = spots.map(() => new Set());
+    const t = new OffscreenCanvas(c.width, c.height), tx = t.getContext("2d", { willReadFrequently: true });
+    const t0 = performance.now();
+    while (performance.now() - t0 < 2600) {
+      await new Promise((r) => setTimeout(r, 25));
+      tx.clearRect(0, 0, t.width, t.height); tx.drawImage(c, 0, 0);
+      spots.forEach(([x, y], i) => seen[i].add(K(tx.getImageData(Math.round((x / 600) * c.width), Math.round((y / 600) * c.height), 1, 1).data)));
+    }
+    return seen.map((s) => [...s].sort());
+  }, { spots, kind });
+  const HAND = [487, 340], ARM = [400, 280], FAR = [80, 80];
+
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "figure.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 2));
+  await settled();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Parts" }).click();
+  const b = await B();
+  await page.evaluate(({ x, y }) => WAAS.ui._parts.addAt(x, y), { x: (HAND[0] / 600) * b, y: (HAND[1] / 600) * b });
+  await page.evaluate(() => WAAS.ui._parts.set({ x: 487 / 600, y: 340 / 600, rx: 0.045, ry: 0.045 }));
+  await pane().locator(".chipb", { hasText: "Swing" }).click();
+  await page.evaluate(() => WAAS.ui._parts.set({ px: 465 / 600, py: 328 / 600, pivotSet: true, amt: 2 }));
+  const pane0 = await pane().innerText();
+  check("cutparts: a part says the picture around it bends along, and offers «Cut out»",
+    /The picture around it/.test(pane0) && /Bends along: the picture around it stretches/.test(pane0) && /Cut out/.test(pane0), pane0.slice(0, 400));
+  await settled();
+
+  // Cut it out: the note explains, the chip says so, the gap gets filled in (in the background).
+  await pane().locator(".chipb", { hasText: "Cut out" }).click();
+  const p1 = (await parts())[0], pane1 = await pane().innerText();
+  check("cutparts: «Cut out» cuts the part out and says what it does",
+    p1.cut === true && /1 · Swing ✂/.test(pane1) && /like a paper cut-out/.test(pane1) && /filled in from what's around it/.test(pane1) && /How softly the cut-out's edge/.test(pane1),
+    JSON.stringify({ cut: p1.cut, pane1: pane1.slice(0, 500) }));
+  check("cutparts: an oval cut-out suggests a shape that follows the outline", /Tip: (Smart shape|Paint more)/.test(pane1), pane1.slice(0, 500));
+  await page.waitForFunction(() => WAAS.ui._parts.fills().some((f) => f.good), null, { timeout: 60000 });
+  const fills = await page.evaluate(() => WAAS.ui._parts.fills());
+  const paneF = await pane().innerText();
+  const fillLog = await page.evaluate(() => WAAS.entries.filter((e) => e.event === "ui:part-fill").map((e) => e.data));
+  check("cutparts: the gap is filled in once, in the background, and logged", fills.filter((f) => f.good).length === 1 && !/Filling in the gap/.test(paneF) && fillLog.length === 1 && fillLog[0].hole > 100 && fillLog[0].ms >= 0,
+    JSON.stringify({ fills, fillLog }));
+  // The filled-in picture shows sky where the hand was.
+  const fillAt = await page.evaluate(({ kind }) => {
+    const K = eval(kind), P = WAAS.ui._parts.plan(), F = P.fill;
+    if (!F) return null;
+    const c = new OffscreenCanvas(F.img.width, F.img.height), x = c.getContext("2d"); x.drawImage(F.img, 0, 0);
+    const at = (u, v) => K(x.getImageData(Math.round(u * F.img.width), Math.round(v * F.img.height), 1, 1).data);
+    return { hand: at(487 / 600, 340 / 600), wristSide: at(500 / 600, 330 / 600), tf: F.tf };
+  }, { kind });
+  check("cutparts: the gap behind the hand is filled with the sky around it", fillAt && fillAt.hand === "sky" && fillAt.wristSide === "sky", JSON.stringify(fillAt));
+
+  // The preview: the hand swings as a piece; where it was shows the sky; the arm and the rest stay put.
+  if (!(await page.evaluate(() => WAAS.ui._pv.playing))) await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 10000 });
+  await page.waitForTimeout(300);
+  const seen = await watch([HAND, ARM, FAR]);
+  check("cutparts: the preview swings the hand away and shows the filled-in sky behind it", seen && seen[0].includes("sky") && seen[0].includes("skin"), JSON.stringify(seen));
+  check("cutparts: the arm and the rest of the picture don't move or stretch", seen && seen[1].join() === "arm" && seen[2].join() === "sky", JSON.stringify(seen));
+  await page.screenshot({ path: path.join(OUT, "cutparts-1-preview.png") });
+
+  // Standing still it is exactly the picture; the GPU and the plain drawing agree.
+  const exact = await page.evaluate(async () => {
+    const P = WAAS.parts, pl = WAAS.ui._parts.plan(), img = WAAS.ui._root.querySelector(".crop img");
+    const side = 512, src = new OffscreenCanvas(side, side);
+    src.getContext("2d").drawImage(img, 0, 0, side, side);
+    const px = (c) => { const t = new OffscreenCanvas(side, side), x = t.getContext("2d"); x.drawImage(c, 0, 0); return x.getImageData(0, 0, side, side).data; };
+    const a = px(src);
+    const rest = px(P.render(src, pl, P.stateAt(pl, 0), side));
+    let max = 0, sum = 0;
+    for (let i = 0; i < a.length; i++) { const d = Math.abs(a[i] - rest[i]); sum += d; if (d > max) max = d; }
+    const S = P.stateAt(pl, 0.25);
+    const g = px(P.renderer(new OffscreenCanvas(side, side)).draw(src, "t", pl, S));
+    P._noGL = true;
+    const c = px(P.renderer(new OffscreenCanvas(side, side)).draw(src, "t", pl, S));
+    P._noGL = false;
+    let gc = 0, big = 0;
+    for (let i = 0; i < g.length; i++) { const d = Math.abs(g[i] - c[i]); gc += d; if (d > 48) big++; }
+    let moved = 0;
+    for (let i = 0; i < g.length; i++) if (Math.abs(g[i] - a[i]) > 48) moved++;
+    return { restMax: max, restMean: +(sum / a.length).toFixed(4), gpuCpu: +(gc / g.length).toFixed(3), big, moved };
+  });
+  check("cutparts: standing still, the cut-out picture is exactly the photo (no seam around the piece)", exact.restMax <= 2 && exact.restMean < 0.01, JSON.stringify(exact));
+  check("cutparts: drawing without a GPU gives the same picture", exact.moved > 500 && exact.gpuCpu < 0.5 && exact.big < 200, JSON.stringify(exact));
+  await settled();
+
+  // Undo / redo.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.parts[0] && !WAAS.ui._state.parts[0].cut && !WAAS.ui._history.restoring, null, { timeout: 10000 });
+  const undoToast = await toast(), paneU = await pane().innerText();
+  check("cutparts: undo puts the part back to bending along", /Undone: moving parts/.test(undoToast) && /1 · Swing\n/.test(paneU + "\n") && !/1 · Swing ✂/.test(paneU), JSON.stringify({ undoToast, chips: paneU.slice(0, 40) }));
+  await page.getByRole("button", { name: "Redo" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.parts[0] && WAAS.ui._state.parts[0].cut && !WAAS.ui._history.restoring, null, { timeout: 10000 });
+  check("cutparts: redo cuts it out again (the gap is not filled in twice)", (await page.evaluate(() => WAAS.ui._parts.fills().filter((f) => f.good).length)) === 1, "");
+  await settled();
+
+  // The sticker: same motion, the panel's filled-in picture behind it.
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => /Sticker ready|Error/.test(WAAS.ui._root.querySelector(".status").textContent) && WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
+  const res = await page.evaluate(async ({ kind }) => {
+    const K = eval(kind), r = WAAS.ui._state.result;
+    if (!r) return { status: WAAS.ui._root.querySelector(".status").textContent };
+    const d = new ImageDecoder({ data: await r.webp.arrayBuffer(), type: "image/webp" });
+    await d.tracks.ready;
+    const n = d.tracks.selectedTrack.frameCount, seen = [new Set(), new Set(), new Set()];
+    for (let i = 0; i < n; i++) {
+      const { image } = await d.decode({ frameIndex: i });
+      const c = new OffscreenCanvas(image.displayWidth, image.displayHeight), x = c.getContext("2d"); x.drawImage(image, 0, 0); image.close();
+      [[487, 340], [400, 280], [80, 80]].forEach(([u, v], k) => seen[k].add(K(x.getImageData(Math.round((u / 600) * c.width), Math.round((v / 600) * c.height), 1, 1).data)));
+    }
+    const logs = WAAS.entries.filter((e) => e.event === "convert:cut-parts").map((e) => e.data);
+    return { efectos: r.info.efectos, frames: n, seen: seen.map((s) => [...s].sort()), logs, kb: Math.round(r.info.webpBytes / 1000) };
+  }, { kind });
+  check("cutparts: the sticker swings the cut-out hand over the filled-in sky, the rest stays still",
+    res.seen && res.seen[0].includes("sky") && res.seen[0].includes("skin") && res.seen[1].join() === "arm" && res.seen[2].join() === "sky" && res.efectos.join() === "1 moving part" && res.kb < 1000, JSON.stringify(res));
+  check("cutparts: the sticker uses the very fill the preview shows", res.logs && res.logs.length === 1 && res.logs[0].fill === "panel", JSON.stringify(res.logs));
+
+  // My stickers: «Edit again» brings the cut-out back.
+  await pane().locator(".chipb", { hasText: "Bends along" }).click();
+  await settled();
+  await page.getByRole("button", { name: "My stickers" }).click();
+  await page.locator("#waas-root .ltile").first().click();
+  await page.getByRole("button", { name: "Edit again" }).click();
+  await page.waitForFunction(() => !WAAS.ui._lib.open && WAAS.ui._state.parts.length === 1 && WAAS.ui._state.parts[0].cut, null, { timeout: 30000 });
+  check("cutparts: «Edit again» from My stickers brings the cut-out part back", (await parts())[0].cut === true, "");
+
+  // Without a fill from the panel, the converter fills the gap itself.
+  const own = await page.evaluate(async () => {
+    const file = new File([await (await fetch("/media/figure.png")).blob()], "figure.png", { type: "image/png" });
+    const P = WAAS.parts, d = { w: 600, h: 600 }, crop = { z: 1, cx: 0.5, cy: 0.5 };
+    const part = P.normalizePart({ x: 487 / 600, y: 340 / 600, rx: 0.045, ry: 0.045, motion: "swing", px: 465 / 600, py: 328 / 600, pivotSet: true, amt: 2, cut: true });
+    const before = WAAS.entries.length;
+    const an = await WAAS.analyze({ visual: { kind: "image", file }, audio: { silent: true, dur: 1 }, parts: { list: P.toSquare([part], crop, d), curve: null, hits: [] }, mode: crop });
+    const logs = WAAS.entries.slice(before).filter((e) => e.event === "convert:cut-parts" || e.event === "parts:fill").map((e) => e.event + ":" + (e.data.fill || e.data.hole));
+    return { logs, frames: an.frames.length };
+  });
+  check("cutparts: without the panel's fill, the sticker maker fills the gap itself", own.logs.some((x) => /^parts:fill:\d+/.test(x)) && own.logs.includes("convert:cut-parts:made here"), JSON.stringify(own));
+  await ctx.close();
+}
+
 // Smart select (needs the model: tools/test/get-smart-model.sh). Runs under WhatsApp-like headers (COEP, CSP).
 // Spanish: every screen of the panel in Spanish, with nothing left in English; the language can be chosen.
 async function langTests(browser, base) {
@@ -2443,6 +2619,20 @@ async function smartTests(browser, base) {
   const body = await watch(300 * k, 300 * k), swung = tips.some((t) => t && t.length > 1 && (t.includes("skin") || t.includes("mix")) && t.includes("sky"));
   check("smart: the preview swings the hand and leaves the body still", swung && body && body.join() === "red", JSON.stringify({ tips, body }));
   await shot("smart-5-swing.png");
+  // ✂ Cut out: the hand swings as a piece of its own; the arm next to the wrist no longer bends with it.
+  const armBent = await watch(440 * k, 309 * k);
+  await pane().locator(".chipb", { hasText: "Cut out" }).click();
+  await page.waitForFunction(() => WAAS.ui._parts.fills().some((f) => f.good), null, { timeout: 60000 });
+  await page.waitForFunction(() => WAAS.ui._pv.playing, null, { timeout: 10000 }).catch(() => {});
+  const cutTips = [];
+  for (const [x, y] of [[487, 369], [487, 311], [515, 340], [506, 352]]) cutTips.push(await watch(x * k, y * k));
+  const armCut = await watch(440 * k, 309 * k), cutPane = await pane().innerText();
+  check("smart: a cut-out hand swings on its own over the filled-in sky, and the arm stays straight",
+    cutTips.some((t) => t && t.includes("skin") && t.includes("sky")) && armCut && armCut.join() === "red" && !/Tip:/.test(cutPane) && /1 · Swing ✂/.test(cutPane),
+    JSON.stringify({ cutTips, armCut, armBent }));
+  await shot("smart-5b-cut.png");
+  await pane().locator(".chipb", { hasText: "Bends along" }).click();
+  await settled();
   // Fine-tune later: «✨ Smart shape» goes on from the same taps.
   await pane().locator(".chipb", { hasText: "Smart shape" }).click();
   await idle();
@@ -2537,6 +2727,7 @@ async function smartPageTests(browser, base) {
     if (want("cutout")) await cutoutTests(browser, base);
     if (want("cutmoving")) await cutoutMovingTests(browser, base);
     if (want("parts")) await partsTests(browser, base);
+    if (want("cutparts")) await cutPartsTests(browser, base);
     if (want("smart")) await smartTests(browser, base);
     if (want("lang")) await langTests(browser, base);
     if (want("link")) await linkTests(browser, base);
