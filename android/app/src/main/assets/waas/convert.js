@@ -1363,5 +1363,5 @@
   WAAS.soundEnvelope = envelope;
   WAAS.gifPreviewFrames = previewFrames;
   WAAS.sourceFrames = sourceFrames;
-  WAAS._internals = { envelope, sameFrame, buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, plan, sha256b64, score };
+  WAAS._internals = { envelope, sameFrame, buildOggOpus, buildAnimatedWebp, buildStillWebp, fitTimeline, exifWhatsApp, readChunks, chunk, concat, encodeOpus, decodeAudioFile, plan, sha256b64, score };
 })();

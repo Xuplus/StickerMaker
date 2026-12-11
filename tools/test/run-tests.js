@@ -652,8 +652,8 @@ async function uiTests(browser, base) {
   await page.locator("#waas-root .body").getByRole("button", { name: "Create sticker" }).click();
   await page.waitForFunction(() => WAAS.ui._state.result, null, { timeout: 240000 });
   check("ui: create from video", true, `${Date.now() - t0} ms`);
-  const made = await page.evaluate(() => ({ send: [...WAAS.ui._root.querySelectorAll("section")][3].offsetParent !== null, buzz: (window.__haptics || []).slice(), rows: WAAS.ui._root.querySelectorAll(".slist .srow").length }));
-  check("ui: once created, the Send list appears and the phone confirms with a short vibration", made.send && made.rows === 4 && made.buzz.includes("success"), JSON.stringify(made));
+  const made = await page.evaluate(() => ({ send: [...WAAS.ui._root.querySelectorAll("section")][3].offsetParent !== null, buzz: (window.__haptics || []).slice(), rows: WAAS.ui._root.querySelectorAll(".slist .srow").length, pack: [...WAAS.ui._root.querySelectorAll(".slist .srow")].some((r) => /Add to a WhatsApp pack/.test(r.textContent)) }));
+  check("ui: once created, the Send list appears and the phone confirms with a short vibration", made.send && made.rows === 5 && made.pack && made.buzz.includes("success"), JSON.stringify(made));
   await page.evaluate(() => WAAS.ui._root.querySelector(".result").scrollIntoView());
   await page.screenshot({ path: path.join(OUT, "ui-3-created.png") });
 
@@ -2247,6 +2247,308 @@ async function cutPartsTests(browser, base) {
 
 // Smart select (needs the model: tools/test/get-smart-model.sh). Runs under WhatsApp-like headers (COEP, CSP).
 // Spanish: every screen of the panel in Spanish, with nothing left in English; the language can be chosen.
+// Sticker packs that go straight into WhatsApp (its official API for sticker apps, with sticker sounds).
+// The app's side is mocked in harness.html (window.__packs, __packFiles, __packAdded, __waVersion, __packAnswer).
+async function packsTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("pageerror:", e.message));
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.lib && WAAS.packs);
+  await page.evaluate(async () => { for (const it of await WAAS.lib.list()) await WAAS.lib.remove(it.id); });
+  // Test stickers straight into My stickers: animated or still, at a size, lasting ms, with a sound of soundSec.
+  await page.evaluate(() => {
+    window.__mk = async ({ side = 256, n = 12, ms = 100, soundSec = 1.5, still = false, noise = false, hue = 0 }) => {
+      const I = WAAS._internals, c = new OffscreenCanvas(side, side), x = c.getContext("2d");
+      const frames = [];
+      for (let i = 0; i < (still ? 1 : n); i++) {
+        x.clearRect(0, 0, side, side);
+        if (noise) {
+          const img = x.createImageData(side, side);
+          for (let k = 0; k < img.data.length; k++) img.data[k] = k % 4 === 3 ? 255 : (Math.random() * 256) | 0;
+          x.putImageData(img, 0, 0);
+        } else {
+          x.fillStyle = `hsl(${hue + i * 20}, 80%, 50%)`;
+          x.beginPath(); x.arc(side / 2 + Math.sin(i) * side / 5, side / 2, side / 3, 0, 7); x.fill();
+        }
+        const blob = await c.convertToBlob({ type: "image/webp", quality: noise ? 1 : 0.8 });
+        const parts = I.readChunks(new Uint8Array(await blob.arrayBuffer())).filter((q) => ["ALPH", "VP8 ", "VP8L"].includes(q.fourcc));
+        frames.push({ payload: I.concat(parts.map((q) => I.chunk(q.fourcc, q.data))), hasAlpha: true, durationMs: ms });
+      }
+      const exif = I.exifWhatsApp({ "sticker-pack-id": "test" });
+      const webp = new Blob([still ? I.buildStillWebp(frames[0], exif, side) : I.buildAnimatedWebp(frames, exif, side)], { type: "image/webp" });
+      let ogg = null;
+      if (soundSec) {
+        const pcm = new Float32Array(Math.round(48000 * soundSec));
+        for (let i = 0; i < pcm.length; i++) pcm[i] = 0.3 * Math.sin(i * 0.05);
+        const enc = await I.encodeOpus(pcm);
+        ogg = new Blob([I.buildOggOpus(enc.packets, enc.preSkip, pcm.length)], { type: "audio/ogg" });
+      }
+      const dur = still ? soundSec : (n * ms) / 1000;
+      return WAAS.lib.add({ webp, ogg, info: { duracion: dur, lado: side, isAnimated: !still, oggBytes: ogg ? ogg.size : 0 }, project: null });
+    };
+  });
+  const ids = await page.evaluate(async () => ({
+    a: await __mk({ side: 256, n: 12, ms: 100, hue: 0 }),
+    b: await __mk({ side: 512, n: 8, ms: 125, hue: 120 }),
+    still: await __mk({ side: 384, still: true, soundSec: 2 }),
+    long: await __mk({ side: 128, n: 6, ms: 2000, soundSec: 1 }),
+    big: await __mk({ side: 512, n: 10, ms: 80, noise: true, soundSec: 0 }),
+  }));
+  const bigKb = await page.evaluate(async (id) => Math.round((await WAAS.lib.get(id)).webp.size / 1000), ids.big);
+  await page.evaluate(() => { WAAS.ui.show(); WAAS.waReady = false; window.__bridgeCalls.length = 0; });
+  const root = page.locator("#waas-root");
+  const libBtn = page.getByRole("button", { name: "My stickers" });
+  const toastText = () => page.evaluate(() => WAAS.ui._root.querySelector(".toast").textContent);
+
+  // Only with WhatsApp installed.
+  await page.evaluate(() => { window.__waVersion = null; });
+  await libBtn.click();
+  await page.waitForSelector("#waas-root .ltabs");
+  const noTab = await root.locator(".ltabs").getByRole("button", { name: "Packs" }).count();
+  await page.evaluate(() => WAAS.ui.back());
+  await page.evaluate(() => { window.__waVersion = undefined; }); // the mock's default: a WhatsApp that takes sounds
+  await libBtn.click();
+  await page.waitForSelector("#waas-root .ltabs");
+  const tab = root.locator(".ltabs").getByRole("button", { name: "Packs" });
+  check("packs: the Packs tab shows only where WhatsApp is installed", noTab === 0 && (await tab.count()) === 1, JSON.stringify({ noTab }));
+  await tab.click();
+  await page.waitForSelector("#waas-root .empty");
+  const empty = await root.locator(".empty").innerText();
+  check("packs: the empty Packs tab says what packs are for", /Your stickers in WhatsApp/.test(empty) && /sounds included/.test(empty), empty.slice(0, 200));
+  await page.screenshot({ path: path.join(OUT, "packs-0-empty.png") });
+
+  // A new pack: name it.
+  await root.locator(".empty").getByRole("button", { name: "New pack" }).click();
+  await page.waitForSelector("#waas-root input.pname");
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, "packs-1-name.png") });
+  await root.locator("input.pname").fill("Funny noises");
+  await root.getByRole("button", { name: "Make the pack" }).click();
+  await page.waitForFunction(() => WAAS.ui._lib.detail && WAAS.ui._lib.detail.pack);
+  await page.waitForTimeout(300);
+  const head1 = await root.locator("h1").innerText();
+  const view1 = await root.locator(".body.lib").innerText();
+  const main1 = root.locator(".body.lib").getByRole("button", { name: "Add to WhatsApp" });
+  check("packs: a new pack opens, named, and says it needs 3 stickers", head1 === "Funny noises" && /Add 3 more stickers/.test(view1) && (await main1.isDisabled()), JSON.stringify({ head1, view1: view1.slice(0, 300) }));
+
+  // Choose stickers: the one longer than 10 s can't go in.
+  await root.getByRole("button", { name: "Add stickers" }).click();
+  await page.waitForSelector("#waas-root .ltile[data-id]");
+  await page.waitForFunction((id) => { const b = WAAS.ui._root.querySelector(`.ltile[data-id="${id}"]`); return b && b.classList.contains("cant"); }, ids.long, { timeout: 15000 });
+  await root.locator(`.ltile[data-id="${ids.long}"]`).click();
+  const whyLong = await toastText();
+  check("packs: a sticker longer than 10 s can't be chosen, and says why", /Longer than 10 seconds/.test(whyLong), whyLong);
+  for (const k of ["a", "still", "big"]) await root.locator(`.ltile[data-id="${ids[k]}"]`).click();
+  await page.screenshot({ path: path.join(OUT, "packs-2-pick.png") });
+  const goBtn = root.getByRole("button", { name: "Add 3 stickers" });
+  check("packs: the button says how many stickers are chosen", (await goBtn.count()) === 1, "");
+  await goBtn.click();
+  await page.waitForFunction(() => WAAS.ui._lib.detail && WAAS.ui._lib.detail.pack);
+  await page.waitForTimeout(300);
+  const tiles = await root.locator(".body.lib .lgrid .ltile").count();
+  const mainAdd = root.locator(".body.lib").getByRole("button", { name: "Add to WhatsApp" });
+  check("packs: 3 stickers in, «Add to WhatsApp» is ready", tiles === 3 && !(await mainAdd.isDisabled()), JSON.stringify({ tiles }));
+  await page.screenshot({ path: path.join(OUT, "packs-3-pack.png") });
+
+  // Add to WhatsApp: the stickers are made the way WhatsApp takes them, then WhatsApp's dialog.
+  await mainAdd.click();
+  await page.waitForFunction(() => !WAAS.ui._packs.PK.job && window.__bridgeCalls.some((c) => c[0] === "packAdd"), null, { timeout: 240000 });
+  await page.waitForTimeout(400);
+  const after = await root.locator(".body.lib").innerText();
+  const pk = await page.evaluate(() => window.__packs[0]);
+  check("packs: «Add to WhatsApp» opens WhatsApp's dialog and says where to find the pack", /Added to WhatsApp\./.test(after) && /To send one, open a chat in WhatsApp, tap the sticker button/.test(after) && !/Open a chat there/.test(after) && pk.pub && pk.pub.version === 1, after.slice(0, 500));
+  await page.screenshot({ path: path.join(OUT, "packs-4-added.png") });
+  // Every file as WhatsApp's own checks want it.
+  const files = await page.evaluate(async ({ ids }) => {
+    const P = window.__packs[0], F = window.__packFiles[P.id], out = [];
+    for (const s of P.pub.stickers) {
+      const b = F[s.file], w = WAAS.packs.webpInfo(b);
+      const dec = new ImageDecoder({ data: b, type: "image/webp" });
+      await dec.tracks.ready;
+      const fc = dec.tracks.selectedTrack.frameCount;
+      dec.close();
+      const snd = s.sound ? WAAS.packs.opusInfo(F[s.sound]) : null;
+      out.push({ file: s.file, emoji: s.emoji, kb: Math.round(b.length / 1024), w: w.w, h: w.h, animated: w.animated, frames: w.frames.length, fc, ms: w.ms, minMs: Math.min(...w.frames), meta: w.meta, sound: snd, soundKb: s.sound ? F[s.sound].length : 0 });
+    }
+    const tray = F[P.pub.tray], tb = await createImageBitmap(new Blob([tray]));
+    const src = await WAAS.lib.get(ids.a);
+    const same = s0 => { const b = F[P.pub.stickers[0].sound]; return b.length === s0.size; };
+    return { out, animated: P.pub.animated, tray: { w: tb.width, h: tb.height, kb: Math.round(tray.length / 1024) }, soundKept: same(src.ogg) };
+  }, { ids });
+  const okFiles = files.animated && files.out.length === 3 && files.out.every((f) => f.w === 512 && f.h === 512 && f.animated && f.frames >= 2 && f.fc >= 2 && f.kb <= 500 && f.minMs >= 8 && f.ms <= 10000 && !f.meta && f.emoji);
+  check("packs: every sticker is 512 × 512, animated, ≤ 500 KB, ≤ 10 s, without metadata", okFiles, JSON.stringify(files.out));
+  check("packs: a still photo becomes a 2-frame sticker in an animated pack", files.out[1].frames === 2, JSON.stringify(files.out[1]));
+  check("packs: a sticker too heavy for a pack is made lighter", bigKb > 500 && files.out[2].kb <= 500, JSON.stringify({ bigKb, packKb: files.out[2].kb }));
+  check("packs: sounds are Ogg Opus within 1 MB and 10 s, the sticker's own sound unchanged", files.out[0].sound && files.out[0].sound.ok && files.out[1].sound.ok && !files.out[2].sound && files.soundKept, JSON.stringify(files.out.map((f) => f.sound)));
+  check("packs: the tray icon is 96 × 96 and within 50 KB", files.tray.w === 96 && files.tray.h === 96 && files.tray.kb <= 50, JSON.stringify(files.tray));
+  const st1 = await root.locator(".body.lib .phead").innerText();
+  const inWa = root.locator(".body.lib").getByRole("button", { name: "In WhatsApp" });
+  check("packs: then the pack says it's in WhatsApp", /in WhatsApp/.test(st1) && (await inWa.isDisabled()), st1);
+
+  // Change an emoji: «Update in WhatsApp» sends just that (no sticker made again, no dialog).
+  const puts0 = await page.evaluate(() => window.__bridgeCalls.filter((c) => c[0] === "packPut").length);
+  await root.locator(".body.lib .lgrid .ltile").first().click();
+  await root.getByRole("button", { name: /Change emoji/ }).click();
+  await page.waitForSelector("#waas-root .egrid");
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: path.join(OUT, "packs-5-emoji.png") });
+  await root.locator(".egrid .eb", { hasText: "🔥" }).click();
+  await page.waitForTimeout(400);
+  const st2 = await root.locator(".body.lib .phead").innerText();
+  const upd = root.locator(".body.lib").getByRole("button", { name: "Update in WhatsApp" });
+  check("packs: a change shows «Update in WhatsApp»", /changes not sent yet/.test(st2) && (await upd.count()) === 1, st2);
+  const adds0 = await page.evaluate(() => window.__bridgeCalls.filter((c) => c[0] === "packAdd").length);
+  await upd.click();
+  await page.waitForFunction(() => !WAAS.ui._packs.PK.job && window.__packs[0].pub.version === 2, null, { timeout: 240000 });
+  await page.waitForTimeout(300);
+  const r2 = await page.evaluate(() => ({ puts: window.__bridgeCalls.filter((c) => c[0] === "packPut").length, adds: window.__bridgeCalls.filter((c) => c[0] === "packAdd").length, emoji: window.__packs[0].pub.stickers[0].emoji }));
+  const txt2 = await root.locator(".body.lib").innerText();
+  check("packs: updating sends the change without making stickers again or asking WhatsApp again", r2.puts === puts0 && r2.adds === adds0 && r2.emoji === "🔥" && /Updated in WhatsApp/.test(txt2), JSON.stringify({ ...r2, puts0, adds0 }));
+
+  // A pack in WhatsApp keeps at least 3 stickers.
+  await root.locator(".body.lib .lgrid .ltile").nth(2).click();
+  await root.getByRole("button", { name: "Take it out of the pack" }).click();
+  await page.waitForTimeout(300);
+  const refuse = await toastText();
+  check("packs: a pack in WhatsApp can't go below 3 stickers, and says so", /at least 3 stickers/.test(refuse) && (await page.evaluate(() => window.__packs[0].items.length)) === 3, refuse);
+
+  // A fourth sticker: a pack already in WhatsApp is updated there by itself, making only the new sticker.
+  await root.getByRole("button", { name: "Add stickers" }).click();
+  await page.waitForSelector("#waas-root .ltile[data-id]");
+  const inPackDim = await root.locator(`.ltile[data-id="${ids.a}"]`).evaluate((el) => el.classList.contains("inpack"));
+  await root.locator(`.ltile[data-id="${ids.b}"]`).click();
+  await root.getByRole("button", { name: "Add 1 sticker" }).click();
+  await page.waitForFunction(() => window.__packs[0].pub.version === 3 && !WAAS.ui._packs.PK.job, null, { timeout: 120000 });
+  const r3 = await page.evaluate((puts0) => ({ newPuts: window.__bridgeCalls.filter((c) => c[0] === "packPut").slice(puts0).map((c) => c[2]), n: window.__packs[0].pub.stickers.length, fast: WAAS.entries.filter((e) => e.event === "packs:publish").pop().data.made }), puts0);
+  check("packs: stickers already in the pack are marked in the chooser", inPackDim, "");
+  check("packs: adding to a pack in WhatsApp updates it there, making only the new sticker", r3.n === 4 && r3.newPuts.length === 2 && r3.newPuts.every((x) => x.startsWith(ids.b)), JSON.stringify(r3));
+  check("packs: a sticker already right for WhatsApp (512 px, light) only loses its metadata", r3.fast.length === 1 && r3.fast[0].webp.fast === true, JSON.stringify(r3.fast));
+
+  // Take one out, then Undo.
+  await root.locator(".body.lib .lgrid .ltile").nth(3).click();
+  await root.getByRole("button", { name: "Take it out of the pack" }).click();
+  await page.waitForTimeout(300);
+  const n4 = await page.evaluate(() => window.__packs[0].items.length);
+  await root.locator(".toast").getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(400);
+  const n5 = await page.evaluate(() => window.__packs[0].items.length);
+  check("packs: taking a sticker out can be undone", n4 === 3 && n5 === 4 && (await root.locator(".body.lib .lgrid .ltile").count()) === 4, JSON.stringify({ n4, n5 }));
+
+  // Back: chooser → pack → Packs → out.
+  await root.getByRole("button", { name: "Add stickers" }).click();
+  await page.waitForSelector("#waas-root .ltile[data-id]");
+  const steps = [];
+  for (let i = 0; i < 3; i++) { await page.evaluate(() => WAAS.ui.back()); await page.waitForTimeout(250); steps.push(await page.evaluate(() => WAAS.ui._lib.open ? (WAAS.ui._lib.detail ? (WAAS.ui._lib.detail.pick ? "pick" : "pack") : "grid:" + WAAS.ui._lib.tab) : "closed")); }
+  check("packs: Back goes from choosing stickers to the pack, to Packs, then out", steps.join() === "pack,grid:packs,closed", steps.join());
+
+  // From the Send step (WhatsApp Web not linked): a new sticker straight into the pack.
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "face.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0.5, 2));
+  await page.waitForTimeout(300);
+  await root.locator(".body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
+  const packRow = root.locator(".body").getByRole("button", { name: /Add to a WhatsApp pack/ });
+  const tipNow = await root.locator(".body section").last().innerText();
+  check("packs: the Send step offers «Add to a WhatsApp pack», even without WhatsApp Web linked", (await packRow.isVisible()) && !(await packRow.isDisabled()) && /add it to a WhatsApp pack/.test(tipNow), tipNow.slice(0, 300));
+  await packRow.click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, "packs-6-send.png") });
+  await root.locator(".asheet").getByRole("button", { name: /Funny noises/ }).click();
+  await page.waitForFunction(() => window.__packs[0].pub.version === 4 && !WAAS.ui._packs.PK.job, null, { timeout: 120000 });
+  await page.waitForTimeout(300);
+  const sendSt = await root.locator(".body section").last().locator(".status").innerText();
+  check("packs: from the Send step the sticker goes into the pack in WhatsApp, and it says so", /Updated in WhatsApp/.test(sendSt) && (await page.evaluate(() => window.__packs[0].pub.stickers.length)) === 5, sendSt);
+
+  // A second pack from a sticker's page; WhatsApp refuses it: the panel says why and logs it.
+  await page.evaluate(() => { window.__packAnswer = { added: false, error: "sticker pack name is empty" }; });
+  await libBtn.click();
+  await root.locator(".ltabs").getByRole("button", { name: "Mine" }).click();
+  await root.locator(`.ltile[data-id="${ids.b}"]`).click();
+  await root.getByRole("button", { name: /Add to a WhatsApp pack/ }).click();
+  await root.locator(".asheet").getByRole("button", { name: "New pack…" }).click();
+  await page.waitForSelector("#waas-root input.pname");
+  await root.locator("input.pname").fill("Second");
+  await root.getByRole("button", { name: "Make the pack" }).click();
+  await page.waitForTimeout(400);
+  const say1 = await root.locator(".body.lib .status").first().innerText();
+  check("packs: a new pack from a sticker's page says how many more it needs", /Add 2 more stickers/.test(say1) && (await page.evaluate(() => window.__packs.length)) === 2, say1);
+  await page.evaluate(async ({ ids }) => {
+    const p = window.__packs[1];
+    WAAS.packs.save({ id: p.id, items: p.items.concat([{ lib: ids.a, emoji: "😀" }, { lib: ids.still, emoji: "😀" }]) });
+  }, { ids });
+  await page.evaluate(() => WAAS.ui._packs.open(window.__packs[1].id));
+  await page.waitForTimeout(300);
+  await root.locator(".body.lib").getByRole("button", { name: "Add to WhatsApp" }).click();
+  await page.waitForFunction(() => !WAAS.ui._packs.PK.job && WAAS.entries.some((e) => e.event === "ui:pack-add" && e.data.error), null, { timeout: 120000 });
+  await page.waitForTimeout(300);
+  const refused = await root.locator(".body.lib .status.err").innerText();
+  check("packs: when WhatsApp refuses a pack, the panel says why (and the log has it)", /didn't take the pack: sticker pack name is empty/.test(refused), refused);
+  await page.evaluate(() => { window.__packAnswer = null; });
+
+  // Deleting a sticker that is in a pack: it says it stays there.
+  await page.evaluate(() => WAAS.ui._openLibrary("mine"));
+  await page.waitForSelector("#waas-root .ltile[data-id]");
+  await root.locator(`.ltile[data-id="${ids.b}"]`).click();
+  await root.getByRole("button", { name: "Delete from My stickers" }).click();
+  await page.waitForTimeout(350);
+  const delMsg = await root.locator(".asheet").innerText();
+  check("packs: deleting a sticker that's in a pack says it stays in the pack", /It stays in your packs/.test(delMsg), delMsg);
+  await root.locator(".asheet").getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(300);
+
+  // A WhatsApp too old for sounds: the Packs tab says so and offers the update.
+  await page.evaluate(() => { window.__waVersion = "2.26.40.1"; WAAS.ui._openLibrary("packs"); });
+  await page.waitForSelector("#waas-root .prow");
+  const old = await root.locator(".body.lib .note").first().innerText();
+  await root.locator(".body.lib .note").getByRole("button", { name: "Update WhatsApp" }).click();
+  check("packs: with an old WhatsApp, the Packs tab says which version it needs and opens the store", /2\.26\.48\.10 or newer/.test(old) && /2\.26\.40\.1/.test(old) && (await page.evaluate(() => (window.__store || []).join())) === "com.whatsapp", old);
+  await page.screenshot({ path: path.join(OUT, "packs-7-old.png") });
+  await root.locator(".prow").first().click();
+  await page.waitForTimeout(300);
+  const mainOld = root.locator(".body.lib .big").last();
+  check("packs: …and «Add to WhatsApp» waits for the update", await mainOld.isDisabled(), await mainOld.innerText());
+  await page.evaluate(() => { window.__waVersion = undefined; WAAS.ui._openLibrary("packs"); });
+  await page.waitForSelector("#waas-root .prow");
+  await page.screenshot({ path: path.join(OUT, "packs-8-list.png") });
+
+  // Delete a pack.
+  await root.locator(".prow").nth(1).click();
+  await page.waitForTimeout(300);
+  await root.getByRole("button", { name: /Delete pack/ }).click();
+  await page.waitForTimeout(300);
+  await root.locator(".asheet").getByRole("button", { name: "Delete" }).click();
+  await page.waitForTimeout(400);
+  const left = await page.evaluate(() => window.__packs.map((p) => p.name));
+  check("packs: a pack can be deleted (after asking)", left.join() === "Funny noises" && (await root.locator(".prow").count()) === 1, JSON.stringify(left));
+  await ctx.close();
+
+  // In Spanish: every text of the Packs screens is translated.
+  const es = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: "es-ES" });
+  const pe = await es.newPage();
+  await pe.goto(base + "/tools/test/harness.html?android=1&mockbridge=1");
+  await pe.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.packs);
+  await pe.evaluate(async () => {
+    WAAS.ui.show();
+    const libs = await WAAS.lib.list();
+    window.__packs = [{ id: "pes", name: "Prueba", publisher: "x", created: 1, items: libs.slice(0, 2).map((x) => ({ lib: x.id, emoji: "😀" })), pub: null }];
+    WAAS.ui._openLibrary("packs");
+  });
+  await pe.waitForSelector("#waas-root .prow");
+  await pe.evaluate(() => WAAS.ui._packs.open("pes"));
+  await pe.waitForTimeout(400);
+  await pe.evaluate(() => WAAS.ui._packs.pick("pes"));
+  await pe.waitForTimeout(800);
+  const miss = await pe.evaluate(() => [...WAAS.i18n.missing]);
+  const esTab = await pe.evaluate(() => [...WAAS.ui._root.querySelectorAll(".ltabs button")].map((b) => b.textContent).join());
+  check("packs: the Packs screens are in Spanish too", !miss.length, JSON.stringify(miss));
+  await pe.screenshot({ path: path.join(OUT, "packs-9-es.png") });
+  await es.close();
+}
+
 async function langTests(browser, base) {
   // T is the translation function in every panel script: a local variable named T would hide it there.
   const shadowed = [];
@@ -2729,6 +3031,7 @@ async function smartPageTests(browser, base) {
     if (want("parts")) await partsTests(browser, base);
     if (want("cutparts")) await cutPartsTests(browser, base);
     if (want("smart")) await smartTests(browser, base);
+    if (want("packs")) await packsTests(browser, base);
     if (want("lang")) await langTests(browser, base);
     if (want("link")) await linkTests(browser, base);
     if (want("zoom")) await zoomTests(browser, base);

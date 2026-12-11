@@ -91,6 +91,70 @@
         };
         later(step);
       },
+      // Sticker packs (straight into WhatsApp): kept here like the app keeps them (window.__packs, files as
+      // bytes in window.__packFiles). window.__waVersion: the installed WhatsApp's version (null: not installed);
+      // window.__packAnswer: how WhatsApp's «Add» dialog answers ({added, error}); window.__packAddDelay (ms).
+      packSupport() {
+        const v = window.__waVersion === undefined ? "2.26.49.3" : window.__waVersion;
+        const ge = (a, b) => { const x = a.split(".").map((n) => parseInt(n, 10) || 0), y = b.split(".").map(Number); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== y[i]) return (x[i] || 0) > y[i]; return true; };
+        const apps = v ? [{ pkg: "com.whatsapp", business: false, version: v, sounds: ge(v, "2.26.48.10") }] : [];
+        return JSON.stringify({ apps, installed: apps.length > 0, sounds: apps.some((a) => a.sounds), min: "2.26.48.10" });
+      },
+      packList() {
+        const P = (window.__packs = window.__packs || []);
+        const added = (window.__packAdded = window.__packAdded || {});
+        return JSON.stringify({ packs: P.map((p) => ({ ...p, where: p.pub ? { "com.whatsapp": !!added[p.id] } : undefined })), support: JSON.parse(this.packSupport()) });
+      },
+      packSave(json) {
+        const d = JSON.parse(json), P = (window.__packs = window.__packs || []);
+        __bridgeCalls.push(["packSave", d]);
+        let p = d.id ? P.find((x) => x.id === d.id) : null;
+        if (!p) {
+          if (P.length >= 10) return JSON.stringify({ error: "You can have up to 10 packs. Delete one to make another." });
+          p = { id: d.id || "p" + Date.now().toString(36) + P.length, created: Date.now(), items: [], pub: null, name: "Sound stickers", publisher: "Audio Stickers" };
+          P.push(p);
+        }
+        for (const k of ["name", "publisher", "items", "tray"]) if (k in d) p[k] = d[k];
+        return JSON.stringify({ pack: p });
+      },
+      packDelete(id) { __bridgeCalls.push(["packDelete", id]); window.__packs = (window.__packs || []).filter((p) => p.id !== id); return ""; },
+      packHave(id) { const F = (window.__packFiles = window.__packFiles || {}); return JSON.stringify(Object.keys(F[id] || {}).sort()); },
+      packPut(id, name, b64) {
+        const F = (window.__packFiles = window.__packFiles || {});
+        if (!/^[A-Za-z0-9_-]{1,100}\.(webp|opus|png)$/.test(name)) return "Bad file name";
+        const bin = atob(b64), b = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+        (F[id] = F[id] || {})[name] = b;
+        __bridgeCalls.push(["packPut", id, name, b.length]);
+        return "";
+      },
+      packPublish(id, json) {
+        const spec = JSON.parse(json), P = window.__packs || [], p = P.find((x) => x.id === id), F = (window.__packFiles || {})[id] || {};
+        __bridgeCalls.push(["packPublish", id, spec]);
+        if (!p) return JSON.stringify({ error: "This pack is no longer here." });
+        if (spec.stickers.length < 3 || spec.stickers.length > 30) return JSON.stringify({ error: "WhatsApp takes packs of 3 to 30 stickers" });
+        for (const s of spec.stickers) {
+          if (!F[s.file]) return JSON.stringify({ error: "missing " + s.file });
+          if (F[s.file].length > (spec.animated ? 500 * 1024 : 100 * 1024)) return JSON.stringify({ error: "big " + s.file });
+          if (s.sound && !F[s.sound]) return JSON.stringify({ error: "missing " + s.sound });
+        }
+        if (!F[spec.tray] || F[spec.tray].length > 50 * 1024) return JSON.stringify({ error: "tray " + spec.tray });
+        const old = p.pub, st = JSON.stringify(spec.stickers);
+        const same = old && old.animated === spec.animated && old.tray === spec.tray && JSON.stringify(old.stickers) === st && old.name === p.name;
+        p.pub = { version: (old ? old.version : 0) + (same ? 0 : 1), animated: spec.animated, tray: spec.tray, stickers: spec.stickers, name: p.name, publisher: p.publisher, at: Date.now() };
+        const used = new Set([spec.tray, ...spec.stickers.flatMap((s) => [s.file, s.sound]).filter(Boolean)]);
+        for (const k of Object.keys(F)) if (!used.has(k)) delete F[k];
+        return JSON.stringify({ pub: p.pub, where: { "com.whatsapp": !!(window.__packAdded || {})[id] } });
+      },
+      packAdd(id, packId) {
+        __bridgeCalls.push(["packAdd", packId]);
+        setTimeout(() => {
+          const a = window.__packAnswer || { added: true };
+          if (a.added) (window.__packAdded = window.__packAdded || {})[packId] = true;
+          WAAS.net._done(id, true, JSON.stringify({ added: !!a.added, code: a.added ? -1 : 0, error: a.error || null, where: { "com.whatsapp": !!(window.__packAdded || {})[packId] } }));
+        }, window.__packAddDelay || 60);
+      },
+      openStore(pkg) { (window.__store = window.__store || []).push(pkg); },
       takeShared() { return "[]"; },
       panelVisible() {},
       appAction(name) { (window.__appActions = window.__appActions || []).push(name); },
@@ -116,6 +180,7 @@
 <script src="/android/app/src/main/assets/waas/convert.js"></script>
 <script src="/android/app/src/main/assets/waas/wa.js"></script>
 <script src="/android/app/src/main/assets/waas/library.js"></script>
+<script src="/android/app/src/main/assets/waas/packs.js"></script>
 <script src="/android/app/src/main/assets/waas/ui.js"></script>
 <script src="/android/app/src/main/assets/waas/link.js"></script>
 <script src="/android/app/src/main/assets/waas/main.js"></script>

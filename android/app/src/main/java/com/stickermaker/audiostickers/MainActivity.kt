@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
         // Behind the status and navigation bars while the panel is open: the panel's own background.
         const val PANEL_LIGHT = 0xFFF2F2F7.toInt()
         const val PANEL_DARK = 0xFF000000.toInt()
-        val SCRIPT_FILES = listOf("i18n.js", "i18n-es.js", "theme.js", "logger.js", "effects.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "ui.js", "link.js", "main.js")
+        val SCRIPT_FILES = listOf("i18n.js", "i18n-es.js", "theme.js", "logger.js", "effects.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "packs.js", "ui.js", "link.js", "main.js")
         // Smart select for moving parts: EdgeTAM (Apache-2.0) as ONNX, fp16, from a pinned revision of
         // onnx-community/EdgeTAM-ONNX on Hugging Face. Downloaded once on request, checked byte for byte.
         const val SMART_URL = "https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/9c77c7bff7fd0f3079585fa17af7f730ddc531ed/onnx/"
@@ -160,6 +160,20 @@ class MainActivity : ComponentActivity() {
         if (clip != null) for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
         else data.data?.let { uris.add(it) }
         cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+    }
+
+    // WhatsApp's «Add sticker pack» dialog: the panel waits for its answer (request id, pack id).
+    private var pendingAdd: Pair<String, String>? = null
+    private val addPackDialog = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val (reqId, packId) = pendingAdd ?: return@registerForActivityResult
+        pendingAdd = null
+        // WhatsApp explains a refused pack in "validation_error" (meant for developers: it goes to the debug log).
+        val err = res.data?.getStringExtra("validation_error")
+        net.execute {
+            val out = JSONObject().put("added", res.resultCode == RESULT_OK).put("code", res.resultCode).put("error", err ?: JSONObject.NULL)
+                .put("where", packAddedJson(packId))
+            netReply(reqId, true, out.toString())
+        }
     }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -628,6 +642,13 @@ class MainActivity : ComponentActivity() {
         // Smart select: ONNX Runtime (bundled) and the model (downloaded), for the page's worker.
         val path = (url.path ?: "").removePrefix("/__waas_shared__/")
         if (path.startsWith("ort/") || path.startsWith("smart/")) return serveSmart(path)
+        if (path.startsWith("pack/")) {
+            val seg = path.split('/')
+            val f = if (seg.size == 3 && PackStore.validId(seg[1]) && PackStore.validFile(seg[2])) File(PackStore.packDir(this, seg[1]), seg[2]) else null
+            if (f == null || !f.isFile) return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
+            val type = when { f.name.endsWith(".webp") -> "image/webp"; f.name.endsWith(".png") -> "image/png"; else -> "audio/ogg" }
+            return WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "no-store"), f.inputStream())
+        }
         // Files bundled with the app (the meme caption font), served on WhatsApp's origin.
         val asset = s.removePrefix(SHARED_PREFIX).removePrefix("asset/")
         if (asset != s.removePrefix(SHARED_PREFIX)) {
@@ -979,6 +1000,61 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ sticker packs (into WhatsApp itself)
+
+    /** Whether each installed WhatsApp has the pack: {"com.whatsapp": true|false|null, …}. */
+    private fun packAddedJson(packId: String): JSONObject {
+        val o = JSONObject()
+        val sup = PackStore.support(this).getJSONArray("apps")
+        for (i in 0 until sup.length()) {
+            val pkg = sup.getJSONObject(i).getString("pkg")
+            o.put(pkg, PackStore.added(this, pkg, packId) ?: JSONObject.NULL)
+        }
+        return o
+    }
+
+    private fun packError(kind: String, what: String = ""): String = when (kind) {
+        "max" -> tr("You can have up to ${PackStore.MAX_PACKS} packs. Delete one to make another.", "Puedes tener hasta ${PackStore.MAX_PACKS} paquetes. Borra uno para hacer otro.")
+        "full" -> tr("A pack holds up to ${PackStore.MAX_STICKERS} stickers.", "Un paquete admite hasta ${PackStore.MAX_STICKERS} stickers.")
+        "gone" -> tr("This pack is no longer here.", "Este paquete ya no está.")
+        "count" -> tr("WhatsApp takes packs of ${PackStore.MIN_STICKERS} to ${PackStore.MAX_STICKERS} stickers (this one has $what).", "WhatsApp acepta paquetes de ${PackStore.MIN_STICKERS} a ${PackStore.MAX_STICKERS} stickers (este tiene $what).")
+        "missing" -> tr("A file of the pack is missing ($what). Try again.", "Falta un archivo del paquete ($what). Vuelve a intentarlo.")
+        "big" -> tr("A sticker is too big for WhatsApp ($what).", "Un sticker es demasiado grande para WhatsApp ($what).")
+        "tray" -> tr("The pack's icon is too big ($what).", "El icono del paquete es demasiado grande ($what).")
+        "sound" -> tr("WhatsApp would not take a sound ($what).", "WhatsApp no aceptaría un sonido ($what).")
+        else -> tr("WhatsApp would not take a sticker ($what).", "WhatsApp no aceptaría un sticker ($what).")
+    }
+
+    /** Opens WhatsApp's own «Add sticker pack» dialog; the answer goes to the panel (request id). */
+    private fun addPackToWhatsApp(reqId: String, packId: String) {
+        runOnUiThread {
+            val p = PackStore.get(this, packId)
+            val apps = PackStore.support(this).getJSONArray("apps")
+            if (p == null || p.optJSONObject("pub") == null) return@runOnUiThread netReply(reqId, false, packError("gone"))
+            if (apps.length() == 0) return@runOnUiThread netReply(reqId, false, tr("WhatsApp is not installed on this phone", "WhatsApp no está instalado en este móvil"))
+            val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK")
+                .putExtra("sticker_pack_id", packId)
+                .putExtra("sticker_pack_authority", PackStore.authority(this))
+                .putExtra("sticker_pack_name", p.optJSONObject("pub")?.optString("name") ?: p.optString("name"))
+            // With WhatsApp and WhatsApp Business both installed: straight to the one without the pack, or let the
+            // person choose (WhatsApp's own advice).
+            val missing = (0 until apps.length()).map { apps.getJSONObject(it).getString("pkg") }.filter { PackStore.added(this, it, packId) != true }
+            val launch = when {
+                missing.size == 1 -> intent.setPackage(missing[0])
+                apps.length() == 1 -> intent.setPackage(apps.getJSONObject(0).getString("pkg"))
+                else -> Intent.createChooser(intent, tr("Add to WhatsApp", "Añadir a WhatsApp"))
+            }
+            try {
+                pendingAdd?.let { netReply(it.first, false, tr("Cancelled", "Cancelado")) }
+                pendingAdd = reqId to packId
+                addPackDialog.launch(launch)
+            } catch (e: ActivityNotFoundException) {
+                pendingAdd = null
+                netReply(reqId, false, tr("This WhatsApp can't take sticker packs. Update WhatsApp and try again.", "Este WhatsApp no acepta paquetes de stickers. Actualiza WhatsApp y vuelve a intentarlo."))
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ JS bridge
 
     inner class Bridge {
@@ -1140,6 +1216,77 @@ class MainActivity : ComponentActivity() {
                 else -> HapticFeedbackConstants.KEYBOARD_TAP
             }
             runOnUiThread { web.performHapticFeedback(c) }
+        }
+
+        /** Sticker packs: which WhatsApps are installed and whether they take packs with sounds. */
+        @JavascriptInterface
+        fun packSupport(): String = PackStore.support(this@MainActivity).toString()
+
+        /** All packs (what they hold and what WhatsApp has), each with whether WhatsApp has it ("where"). */
+        @JavascriptInterface
+        fun packList(): String {
+            val ctx = this@MainActivity
+            val index = PackStore.load(ctx)
+            val arr = index.getJSONArray("packs")
+            for (i in 0 until arr.length()) {
+                val p = arr.getJSONObject(i)
+                if (p.optJSONObject("pub") != null) p.put("where", packAddedJson(p.getString("id")))
+            }
+            return index.put("support", PackStore.support(ctx)).toString()
+        }
+
+        /** Creates a pack, or changes its name, stickers, emoji or icon: {id?, name, publisher, items, tray}. */
+        @JavascriptInterface
+        fun packSave(json: String): String = try {
+            JSONObject().put("pack", PackStore.saveDraft(this@MainActivity, JSONObject(json)) { packError(it) }).toString()
+        } catch (e: Exception) {
+            JSONObject().put("error", e.message ?: e.toString()).toString()
+        }
+
+        @JavascriptInterface
+        fun packDelete(id: String): String = try {
+            PackStore.delete(this@MainActivity, id)
+            PackStore.notifyChanged(this@MainActivity, id)
+            ""
+        } catch (e: Exception) { e.message ?: e.toString() }
+
+        /** The files already made for a pack (so stickers that did not change are not made again). */
+        @JavascriptInterface
+        fun packHave(id: String): String = PackStore.have(this@MainActivity, id).toString()
+
+        /** One file of a pack (base64). Returns "" or what went wrong. */
+        @JavascriptInterface
+        fun packPut(id: String, name: String, base64: String): String = try {
+            PackStore.put(this@MainActivity, id, name, Base64.decode(base64, Base64.DEFAULT))
+            ""
+        } catch (e: Exception) { e.message ?: e.toString() }
+
+        /** Makes {animated, tray, stickers} what WhatsApp gets for the pack: {pub} or {error}. */
+        @JavascriptInterface
+        fun packPublish(id: String, json: String): String = try {
+            val pub = PackStore.publish(this@MainActivity, id, JSONObject(json)) { k, w -> packError(k, w) }
+            PackStore.notifyChanged(this@MainActivity, id)
+            JSONObject().put("pub", pub).put("where", packAddedJson(id)).toString()
+        } catch (e: Exception) {
+            Log.w("AudioStickers", "packPublish", e)
+            JSONObject().put("error", e.message ?: e.toString()).toString()
+        }
+
+        /** Opens WhatsApp's «Add sticker pack» dialog; answers {added, code, error, where} through WAAS.net._done. */
+        @JavascriptInterface
+        fun packAdd(id: String, packId: String) = addPackToWhatsApp(id, packId)
+
+        /** Opens WhatsApp's page in the Play Store (to update it). */
+        @JavascriptInterface
+        fun openStore(pkg: String) {
+            if (pkg !in PackStore.WHATSAPPS) return
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: ActivityNotFoundException) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))) } catch (e2: Exception) { /* ignore */ }
+                }
+            }
         }
 
         /** Hides the floating button while the panel is open (it would cover the panel's buttons). */

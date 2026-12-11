@@ -93,6 +93,28 @@
   .ltabs { margin: 0 0 14px; }
   .ltile .len { position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 9px; background: rgba(0,0,0,.55); color: #fff; font-variant-numeric: tabular-nums; }
   .lhead { margin: 2px 4px 10px; }
+  /* Packs (into WhatsApp) */
+  .pico { display: inline-flex; flex: none; width: 46px; height: 46px; border-radius: 12px; overflow: hidden; align-items: center; justify-content: center;
+          background: repeating-conic-gradient(var(--chk1) 0 25%, var(--chk2) 0 50%) 50% / 12px 12px; color: var(--muted); position: relative; }
+  .pico img { width: 100%; height: 100%; object-fit: contain; }
+  .pico .ic { width: 24px; height: 24px; }
+  .phead { display: flex; align-items: center; gap: 12px; }
+  .phead .pico { width: 56px; height: 56px; }
+  .phead b { display: block; font-size: 17px; overflow: hidden; text-overflow: ellipsis; }
+  .ltile .emo { position: absolute; left: 5px; top: 4px; font-size: 18px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
+  .ltile .pick { position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.25);
+                 display: inline-flex; align-items: center; justify-content: center; color: transparent; }
+  .ltile .pick .ic { width: 14px; height: 14px; }
+  .ltile.sel { box-shadow: inset 0 0 0 3px var(--accent); }
+  .ltile.sel .pick { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .ltile.inpack, .ltile.cant { opacity: .38; }
+  .ltile.inpack .pick { background: var(--muted); border-color: var(--muted); color: #fff; }
+  .ltile.cant .pick { display: none; }
+  .egrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 0 10px 12px; }
+  .eb { font-size: 28px; min-height: 52px; border: none; border-radius: 12px; background: none; }
+  .eb.on { background: var(--tint); }
+  input.pname { width: 100%; box-sizing: border-box; }
+  .pjob { margin-top: 12px; }
   .empty { text-align: center; padding: 56px 20px 24px; }
   .empty .ic { width: 56px; height: 56px; color: var(--muted); stroke-width: 1.6; }
   .empty b { display: block; margin: 14px 0 6px; font-size: 20px; font-weight: 700; }
@@ -4018,12 +4040,15 @@
     const sendFwdBtn = sendRow("forward", T("Send to «You», then choose chats…"), T("Opens WhatsApp's Forward window"));
     const sendSelfBtn = sendRow("person", T("Only save to «You» chat"), T("Keep it to send later"));
     const saveBtn = sendRow("save", T("Save files to Downloads"), T("As files you can share anywhere"));
+    // Into WhatsApp's own sticker tray (a pack), where WhatsApp is installed. Doesn't need WhatsApp Web.
+    const packBtn = sendRow("library", T("Add to a WhatsApp pack"), T("Into WhatsApp's own sticker tray, with its sound"));
+    packBtn.style.display = "none";
     const sendStatus = h("div", { class: "status" });
     const waNote = h("div", { class: "note" });
+    const keepTip = h("span", null, T("To keep a sticker for later, send it to «You», then long-press it in WhatsApp and add it to favourites."));
     const sendSection = h("section", { style: "display:none" }, h("h2", null, h("span", { class: "n" }, "4"), T("Send")),
-      waNote, h("div", { class: "slist", style: "margin-top:2px" }, sendOpenBtn, sendFwdBtn, sendSelfBtn, saveBtn), sendStatus,
-      h("div", { class: "muted tip" }, ic("info"),
-        h("span", null, T("To keep a sticker for later, send it to «You», then long-press it in WhatsApp and add it to favourites."))));
+      waNote, h("div", { class: "slist", style: "margin-top:2px" }, sendOpenBtn, packBtn, sendFwdBtn, sendSelfBtn, saveBtn), sendStatus,
+      h("div", { class: "muted tip" }, ic("info"), keepTip));
 
     const activeChatName = () => {
       try {
@@ -4084,6 +4109,13 @@
         statusEl.textContent = T("Could not save: ") + e.message;
       }
     }
+    packBtn.addEventListener("click", async () => {
+      if (!S.result) return;
+      const say = (txt, err) => { sendStatus.className = "status" + (err ? " err" : ""); sendStatus.textContent = txt; };
+      if (!S.result.libId) await keepInLibrary(S.result);
+      if (!S.result.libId) { say(T("Keep it in My stickers first (it couldn't be saved there)."), true); return; }
+      addToPackSheet(S.result.libId, say);
+    });
     saveBtn.addEventListener("click", () => { if (S.result) saveFiles(S.result, baseName(S.visual && S.visual.file) + (S.result.ogg ? "-sound" : "-sticker"), sendStatus); });
 
     // ---------------------------------------------------------------- frame
@@ -4104,11 +4136,12 @@
     const toastEl = h("div", { class: "toast", role: "status" });
     let toastTimer = 0;
     // Short message inside the panel (the Android toast is for when the panel closes).
-    // withUndo: the message carries an «Undo» button (and stays a little longer).
+    // withUndo: the message carries an «Undo» button (and stays a little longer); a function: what Undo does
+    // (otherwise it undoes the last change in the editor).
     const ptoast = (txt, withUndo) => {
       if (withUndo) {
         const u = h("button", { class: "tu" }, T("Undo"));
-        u.addEventListener("click", () => { toastEl.classList.remove("on"); step(-1); });
+        u.addEventListener("click", () => { toastEl.classList.remove("on"); if (typeof withUndo === "function") withUndo(); else step(-1); });
         toastEl.replaceChildren(h("span", { class: "grow" }, txt), u);
       } else toastEl.textContent = txt;
       toastEl.classList.toggle("act", !!withUndo);
@@ -4278,13 +4311,15 @@
       const on = LIB.open || SET.open;
       backBtn.style.display = on ? "" : "none";
       header.classList.toggle("sub", on);
-      titleEl.textContent = SET.open ? T("Settings") : !on ? T("Audio sticker") : LIB.detail ? T("Sticker") : LIB.tab === "chat" ? T("Stickers in this chat") : T("My stickers");
+      titleEl.textContent = SET.open ? T("Settings") : !on ? T("Audio sticker") : LIB.detail && LIB.detail.pick ? T("Add stickers")
+        : LIB.detail && LIB.detail.pack ? LIB.detail.name : LIB.detail ? T("Sticker") : LIB.tab === "chat" ? T("Stickers in this chat") : LIB.tab === "packs" ? T("Packs") : T("My stickers");
       for (const b of [undoBtn, redoBtn, libBtn]) b.style.display = on ? "none" : "";
       setBtn.style.display = SET.open ? "none" : "";
       sheet.classList.remove("scrolled");
     };
     function openLibrary(tab) {
       if (tab) LIB.tab = tab;
+      if (WAAS.packs) WAAS.packs.support(true); // WhatsApp may have been updated meanwhile
       if (SET.open) closeSettings();
       vTrim.stop(); aTrim.stop(); stopAll();
       try { resAudio.pause(); } catch (e) { /* ignore */ }
@@ -4313,10 +4348,11 @@
         b.addEventListener("click", () => { if (LIB.tab !== id) { LIB.tab = id; renderGrid(); } });
         return b;
       };
-      return h("div", { class: "seg ltabs" }, mk("mine", T("Mine")), mk("chat", T("In this chat")));
+      return h("div", { class: "seg ltabs" }, mk("mine", T("Mine")), packsOn() ? mk("packs", T("Packs")) : null, mk("chat", T("In this chat")));
     }
     async function renderGrid() {
       if (LIB.tab === "chat") return renderChat();
+      if (LIB.tab === "packs") { if (packsOn()) return renderPacks(); LIB.tab = "mine"; }
       const gen = ++LIB.gen;
       LIB.detail = null;
       setHeader();
@@ -4385,7 +4421,9 @@
     }
     // Asks first (an action sheet with the red Delete apart from Cancel).
     function askDelete(rec, onErr) {
-      actionSheet(T("Delete this sticker?"), T("It goes from My stickers. Copies already sent in WhatsApp stay."), [
+      let inPacks = [];
+      try { if (packsOn()) inPacks = WAAS.packs.list().filter((p) => p.items.some((x) => x.lib === rec.id)); } catch (e) { /* ignore */ }
+      actionSheet(T("Delete this sticker?"), T("It goes from My stickers. Copies already sent in WhatsApp stay.") + (inPacks.length ? " " + T("It stays in your packs.") : ""), [
         { label: T("Delete"), icon: "trash", danger: true, run: async () => {
           try {
             await WAAS.lib.remove(rec.id);
@@ -4410,9 +4448,10 @@
       actionSheet(rec.ogg ? T("Sound sticker") : T("Sticker"), fmtDate(rec.created), [
         { label: chat ? T("Send to ") + chat.slice(0, 24) : T("Send to open chat"), icon: "send", disabled: !WAAS.waReady || !chat, run: async () => sent(await sendSticker(res, "abierto", false, st, false)) },
         { label: T("Send to «You», then choose chats…"), icon: "forward", disabled: !WAAS.waReady, run: async () => sent(await sendSticker(res, "propio", true, st, false)) },
+        packsOn() ? { label: T("Add to a WhatsApp pack…"), icon: "library", run: () => setTimeout(() => addToPackSheet(rec.id, (txt) => ptoast(txt)), 280) } : null,
         { label: T("Edit again"), icon: "edit", disabled: !rec.editable, run: () => editFromLib(rec) },
         { label: T("Delete…"), icon: "trash", danger: true, run: () => setTimeout(() => askDelete(rec), 280) },
-      ]);
+      ].filter(Boolean));
     }
     async function openDetail(id) {
       const gen = ++LIB.gen;
@@ -4441,6 +4480,8 @@
       const sFwd = sendRow("forward", T("Send to «You», then choose chats…"), T("Opens WhatsApp's Forward window"));
       const edit = sendRow("edit", T("Edit again"), T("Opens it in the editor as you left it"));
       const save = sendRow("save", T("Save files to Downloads"), T("The sticker") + (rec.ogg ? T(" and its sound") : "") + T(", as files"));
+      const toPack = packsOn() ? sendRow("library", T("Add to a WhatsApp pack"), T("Into WhatsApp's own sticker tray, with its sound")) : null;
+      if (toPack) toPack.addEventListener("click", () => addToPackSheet(rec.id, (txt, err) => { st.className = "status" + (err ? " err" : ""); st.textContent = txt; }));
       const del = sendRow("trash", T("Delete from My stickers"), null);
       del.classList.add("danger");
       sOpen.disabled = !WAAS.waReady || !chat;
@@ -4470,8 +4511,390 @@
         au,
         ...notes.map((t) => h("div", { class: "note", style: "margin-top:12px" }, t)),
         h("div", { style: "margin-top:16px" }, sOpen),
-        h("div", { class: "slist", style: "margin-top:12px" }, sFwd, edit, save), st,
+        h("div", { class: "slist", style: "margin-top:12px" }, ...[toPack, sFwd, edit, save].filter(Boolean)), st,
         h("div", { class: "slist", style: "margin-top:22px" }, del));
+    }
+
+    // ---------------------------------------------------------------- packs (straight into WhatsApp)
+    // Stickers from My stickers grouped into packs that go into WhatsApp's own sticker tray, sounds included
+    // (WhatsApp's official way for sticker apps; packs.js makes the files, the app hands them to WhatsApp).
+    // Shown only where WhatsApp is installed; adding needs a WhatsApp that takes sticker sounds.
+    const PK = { job: null, last: null };
+    const packsOn = () => !!(WAAS.packs && WAAS.packs.available());
+    const nStickers = (n) => (n === 1 ? T("1 sticker") : T("{0} stickers", n));
+    const moreNeeded = (n) => (WAAS.packs.LIM.min - n === 1 ? T("add 1 more") : T("add {0} more", WAAS.packs.LIM.min - n));
+    function packStatus(p) {
+      const n = p.items.length, where = WAAS.packs.whereIs(p);
+      if (n < WAAS.packs.LIM.min) return nStickers(n) + " · " + moreNeeded(n);
+      if (where === "yes" || where === "some") return nStickers(n) + " · " + (WAAS.packs.changed(p) ? T("in WhatsApp, changes not sent yet") : T("in WhatsApp"));
+      return nStickers(n) + " · " + T("not in WhatsApp yet");
+    }
+    // A note when WhatsApp is too old for packs with sound (with a button to update it), or null.
+    function packSupportNote(sup) {
+      if (!sup || sup.sounds) return null;
+      const apps = sup.apps || [];
+      const up = h("button", { class: "btn", style: "margin-top:10px" }, ic("update"), T("Update WhatsApp"));
+      up.addEventListener("click", () => { try { bridge().openStore((apps[0] && apps[0].pkg) || "com.whatsapp"); } catch (e) { log("warn", "ui:pack-store", e); } });
+      return h("div", { class: "note", style: "margin-bottom:12px" },
+        h("div", null, T("Packs with sound need WhatsApp {0} or newer. This phone has {1}. Update WhatsApp, then come back here.", sup.min, apps.map((a) => a.version).join(", ") || "?")),
+        bridge() && bridge().openStore ? up : null);
+    }
+    // Thumbnails: My stickers' own, or (for a sticker only left in a pack) the pack's copy.
+    async function libThumbs() {
+      const m = new Map();
+      try { for (const it of await WAAS.lib.list()) m.set(it.id, it); } catch (e) { log("warn", "ui:pack-thumbs", e); }
+      return m;
+    }
+    const thumbImg = (packId, item, libs) => {
+      const s = libs.get(item.lib);
+      if (s && s.thumb) return h("img", { src: libUrl(s.thumb), alt: "" });
+      if (item.key) return h("img", { src: "/__waas_shared__/pack/" + packId + "/" + item.key + ".webp", alt: "" });
+      return h("span", { class: "spin" }, "?");
+    };
+    const packIcon = (p, libs) => {
+      const it = p.items.find((x) => x.lib === p.tray) || p.items[0];
+      return h("span", { class: "pico" }, it ? thumbImg(p.id, it, libs) : ic("library"));
+    };
+    // A sheet with any content (a name to type, emoji to pick), like the action sheet. Resolves with what run gives.
+    function panelSheet(title, msg, build) {
+      return new Promise((resolve) => {
+        if (AS.close) AS.close();
+        let result = null;
+        const close = () => {
+          if (AS.close !== close) return;
+          AS.close = null;
+          asheet.classList.remove("on");
+          setTimeout(() => { if (!AS.close) { asheet.style.display = "none"; asheet.replaceChildren(); } }, 260);
+          resolve(result);
+        };
+        const done = (v) => { result = v; close(); };
+        const card = h("div", { class: "asc" }, h("div", { class: "ash" }, h("b", null, title), msg ? h("span", null, msg) : null), build(done));
+        const cancel = h("button", { class: "asb cancel" }, T("Cancel"));
+        cancel.addEventListener("click", close);
+        const back = h("div", { class: "asback" });
+        back.addEventListener("click", close);
+        asheet.replaceChildren(back, h("div", { class: "aswrap", role: "dialog", "aria-label": title }, card, cancel));
+        asheet.style.display = "";
+        AS.close = close;
+        requestAnimationFrame(() => requestAnimationFrame(() => asheet.classList.add("on")));
+      });
+    }
+    const nameSheet = (title, value, okLabel) => panelSheet(title, T("WhatsApp shows this name in its sticker tray."), (done) => {
+      const inp = h("input", { type: "text", class: "pname", maxLength: 60, value: value || "", enterKeyHint: "done", "aria-label": T("Pack name") });
+      const ok = h("button", { class: "asb" }, ic("check"), okLabel);
+      const go = () => { const v = inp.value.trim(); if (v) done(v); else inp.focus(); };
+      ok.addEventListener("click", go);
+      inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
+      setTimeout(() => { inp.focus(); inp.select(); }, 350);
+      return h("div", null, h("div", { style: "padding:0 14px 12px" }, inp), ok);
+    });
+    const emojiSheet = (current) => panelSheet(T("Emoji for this sticker"), T("WhatsApp uses it to find the sticker when you search."), (done) =>
+      h("div", { class: "egrid" }, ...WAAS.packs.EMOJI.map((e) => {
+        const b = h("button", { class: "eb" + (e === current ? " on" : ""), "aria-label": e }, e);
+        b.addEventListener("click", () => done(e));
+        return b;
+      })));
+    function packList() {
+      try { return WAAS.packs.list(); } catch (e) { log("warn", "ui:pack-list", e); ptoast(T("Could not open the packs: ") + friendly(e)); return null; }
+    }
+    function savePack(d) {
+      try { return WAAS.packs.save(d); } catch (e) { ptoast(friendly(e)); return null; }
+    }
+    // Makes a pack (asks its name). Returns it, or null.
+    async function newPack(firstLib) {
+      const packs = packList();
+      if (!packs) return null;
+      if (packs.length >= WAAS.packs.LIM.maxPacks) { ptoast(T("You can have up to 10 packs. Delete one to make another.")); return null; }
+      const base = T("My sound stickers");
+      let name = base;
+      for (let k = 2; packs.some((p) => p.name === name); k++) name = base + " " + k;
+      name = await nameSheet(T("New pack"), name, T("Make the pack"));
+      if (!name) return null;
+      const p = savePack({ name, publisher: (authorInput.value || "").trim() || "Audio Stickers", items: firstLib ? [{ lib: firstLib, emoji: WAAS.packs.DEFAULT_EMOJI }] : [], tray: firstLib || null });
+      if (p) log("info", "ui:pack-new", { id: p.id, withSticker: !!firstLib });
+      return p;
+    }
+
+    // Gets the pack ready and gives it to WhatsApp: WhatsApp's own «Add» dialog the first time (or add: true),
+    // then updates in place. Resolves with {ok, text}. onProgress(text, fraction) while it works.
+    async function syncPack(id, { add = false, onProgress } = {}) {
+      if (PK.job) return { ok: false, text: T("Another pack is being prepared. Wait for it to finish.") };
+      const ac = new AbortController();
+      PK.job = { id, ac, text: T("Getting the stickers ready…"), frac: 0 };
+      const tell = () => { if (onProgress) onProgress(PK.job.text, PK.job.frac); paintPackJob(id); };
+      tell();
+      let out;
+      const t0 = performance.now();
+      try {
+        const p = await WAAS.packs.publish(id, { signal: ac.signal, onProgress: (t, f) => { PK.job.text = t; PK.job.frac = f; tell(); } });
+        const where = WAAS.packs.whereIs(p);
+        if (add || where === "no" || where === "unknown") {
+          PK.job.text = T("Waiting for WhatsApp: tap «Add» there."); PK.job.frac = 1; PK.job.waiting = true; tell();
+          const ans = JSON.parse(await netCall("packAdd", id, 30 * 60000));
+          const inWa = Object.values(ans.where || {}).some((x) => x === true);
+          log(ans.error ? "warn" : "info", "ui:pack-add", { id, added: ans.added, code: ans.code, error: ans.error, where: ans.where, n: p.items.length });
+          if (ans.added || (inWa && !ans.error)) { buzz("success"); out = { ok: true, short: T("Added to WhatsApp."), text: T("In WhatsApp. Open a chat there, tap the sticker button and find «{0}»: tap a sticker to send it, with its sound.", p.name) }; }
+          else if (ans.error) { buzz("error"); out = { ok: false, text: T("WhatsApp didn't take the pack: {0}", ans.error) }; }
+          else out = { ok: false, text: T("Not added. If you didn't cancel it, update WhatsApp and try again.") };
+        } else {
+          buzz("success");
+          out = { ok: true, text: T("Updated in WhatsApp. If you don't see the change yet, close WhatsApp's stickers and open them again.") };
+        }
+      } catch (e) {
+        if (e.name === "AbortError") out = { ok: false, text: T("Stopped. Nothing changed in WhatsApp.") };
+        else { log("warn", "ui:pack-sync", e); buzz("error"); out = { ok: false, text: T("Could not prepare the pack: ") + friendly(e) }; }
+      }
+      log("info", "ui:pack-sync", { id, ok: out.ok, ms: Math.round(performance.now() - t0) });
+      PK.job = null;
+      PK.last = { id, ...out };
+      if (LIB.open && LIB.detail && LIB.detail.pack === id) openPack(id, true);
+      return out;
+    }
+    // The progress of a pack being prepared, on its page (if open).
+    function paintPackJob(id) {
+      const el = libView.querySelector(".pjob");
+      if (!el || !PK.job || PK.job.id !== id) return;
+      el.querySelector(".pjt").textContent = PK.job.text;
+      el.querySelector(".bar > div").style.width = Math.round(PK.job.frac * 100) + "%";
+      el.querySelector("button").style.display = PK.job.waiting ? "none" : "";
+    }
+
+    // Adds a sticker of My stickers to a pack (from the sticker's page, its quick actions or the Send step).
+    // say(text, isErr): where to tell how it went.
+    async function addToPackSheet(libId, say) {
+      if (!packsOn()) return;
+      let rec, c;
+      try { rec = await WAAS.lib.get(libId); c = await WAAS.packs.check(rec); } catch (e) { say(friendly(e), true); return; }
+      if (!c.ok) { say(c.why, true); return; }
+      const packs = packList();
+      if (!packs) return;
+      const full = (p) => p.items.length >= WAAS.packs.LIM.max;
+      actionSheet(T("Add to a WhatsApp pack"), T("Packs go into WhatsApp's own sticker tray, sounds included."), [
+        ...packs.map((p) => {
+          const inIt = p.items.some((x) => x.lib === libId);
+          return { label: p.name + (inIt ? " ✓" : full(p) ? " · " + T("full") : " (" + p.items.length + ")"), icon: "library", disabled: inIt || full(p), run: () => addToPack(p.id, libId, say) };
+        }),
+        packs.length < WAAS.packs.LIM.maxPacks ? { label: T("New pack…"), icon: "plus", run: () => setTimeout(async () => { const p = await newPack(libId); if (p) afterAdd(p, say); }, 280) } : null,
+      ].filter(Boolean));
+    }
+    function addToPack(id, libId, say) {
+      const p = (packList() || []).find((x) => x.id === id);
+      if (!p) return;
+      p.items.push({ lib: libId, emoji: WAAS.packs.DEFAULT_EMOJI });
+      const saved = savePack({ id, items: p.items });
+      if (saved) afterAdd({ ...p, ...saved, where: p.where, pub: p.pub }, say);
+    }
+    // After a sticker went into a pack: a pack already in WhatsApp is updated there; a new one with enough
+    // stickers goes to WhatsApp (its «Add» dialog); a small one says how many more it needs.
+    async function afterAdd(p, say) {
+      const n = p.items.length, where = WAAS.packs.whereIs(p), sup = WAAS.packs.support();
+      log("info", "ui:pack-added-sticker", { id: p.id, n, where });
+      if (n < WAAS.packs.LIM.min) {
+        say(WAAS.packs.LIM.min - n === 1 ? T("Added to «{0}». Add 1 more sticker, then it can go into WhatsApp.", p.name) : T("Added to «{0}». Add {1} more stickers, then it can go into WhatsApp.", p.name, WAAS.packs.LIM.min - n));
+        return;
+      }
+      if (!sup || !sup.sounds) { say(T("Added to «{0}». Update WhatsApp to put the pack in it (My stickers → Packs).", p.name)); return; }
+      say(T("Adding to «{0}»…", p.name));
+      const r = await syncPack(p.id, { onProgress: (t) => say(t) });
+      say(r.text, !r.ok);
+    }
+
+    async function renderPacks() {
+      const gen = ++LIB.gen;
+      LIB.detail = null;
+      setHeader();
+      libRevoke();
+      libView.scrollTop = 0;
+      const packs = packList();
+      if (!packs) return;
+      const sup = WAAS.packs.support();
+      const libs = await libThumbs();
+      if (gen !== LIB.gen) return;
+      const newBtn = h("button", { class: "big" + (packs.length ? " alt" : ""), style: "margin-top:14px" }, ic("plus"), T("New pack"));
+      newBtn.disabled = packs.length >= WAAS.packs.LIM.maxPacks;
+      newBtn.addEventListener("click", async () => { const p = await newPack(null); if (p) openPack(p.id); });
+      if (!packs.length) {
+        libView.replaceChildren(libTabs(), packSupportNote(sup) || "", h("div", { class: "empty" }, ICONS.library(), h("b", null, T("Your stickers in WhatsApp")),
+          h("div", { class: "muted" }, T("Put your stickers in a pack and add it to WhatsApp: they show in WhatsApp's own sticker tray, sounds included, ready to send from any chat.")),
+          newBtn), tip(T("A pack holds 3 to 30 stickers, each up to 10 seconds. You can have up to 10 packs.")));
+        return;
+      }
+      const rows = packs.map((p) => {
+        const b = h("button", { class: "srow prow" }, packIcon(p, libs), h("span", { class: "tl" }, p.name, h("small", null, packStatus(p))), lab(h("span", { class: "chev" }), "right"));
+        b.addEventListener("click", () => openPack(p.id));
+        return b;
+      });
+      libView.replaceChildren(libTabs(), packSupportNote(sup) || "",
+        h("div", { class: "slist" }, ...rows), newBtn,
+        tip(T("Packs show in WhatsApp's own sticker tray, sounds included. A pack holds 3 to 30 stickers, each up to 10 seconds.")));
+    }
+
+    async function openPack(id, keepScroll) {
+      const gen = ++LIB.gen;
+      const p = (packList() || []).find((x) => x.id === id);
+      if (!p) { renderPacks(); return; }
+      const scroll = keepScroll ? libView.scrollTop : 0;
+      LIB.detail = { pack: id, name: p.name };
+      setHeader();
+      const libs = await libThumbs();
+      if (gen !== LIB.gen) return;
+      libRevoke();
+      const sup = WAAS.packs.support(true);
+      const L = WAAS.packs.LIM, n = p.items.length, where = WAAS.packs.whereIs(p), inWa = where === "yes" || where === "some";
+      const job = PK.job && PK.job.id === id ? PK.job : null;
+      const last = PK.last && PK.last.id === id ? PK.last : null;
+      PK.last = null;
+      // The stickers: tap one for its emoji, the pack's icon, its place, or to take it out.
+      const tiles = p.items.map((it, i) => {
+        const s = libs.get(it.lib);
+        const b = h("button", { class: "ltile", "aria-label": T("Sticker {0}", i + 1) + " " + (it.emoji || "") },
+          thumbImg(id, it, libs), h("span", { class: "emo" }, it.emoji || WAAS.packs.DEFAULT_EMOJI),
+          s && s.info && (s.info.oggBytes || s.info.soundSha256) ? h("span", { class: "snd", style: "left:auto;right:6px", title: T("With sound") }, ic("speaker")) : null,
+          p.tray === it.lib || (!p.tray && i === 0) ? h("span", { class: "len" }, T("icon")) : null,
+          !s ? h("span", { class: "len", style: "left:6px;right:auto" }, T("deleted")) : null);
+        b.addEventListener("click", () => packItemActions(p, i));
+        return b;
+      });
+      const addBtn = h("button", { class: "big alt", style: "margin-top:12px" }, ic("plus"), T("Add stickers"));
+      addBtn.disabled = n >= L.max || !!job;
+      addBtn.addEventListener("click", () => pickForPack(id));
+      // The main action: put it in WhatsApp, or update it there.
+      const st = h("div", { class: "status" + (last && !last.ok ? " err" : "") }, last ? last.short || last.text : "");
+      const main = h("button", { class: "big", style: "margin-top:16px" });
+      const changed = WAAS.packs.changed(p);
+      if (n < L.min) lab(main, "send", T("Add to WhatsApp")), main.disabled = true;
+      else if (inWa && !changed) lab(main, "check", T("In WhatsApp")), main.disabled = true;
+      else if (inWa) lab(main, "update", T("Update in WhatsApp"));
+      else lab(main, "send", T("Add to WhatsApp"));
+      if (!sup || !sup.sounds || job) main.disabled = true;
+      main.addEventListener("click", () => syncPack(id));
+      const other = where === "some" && !changed && sup && sup.sounds ? sendRow("forward", T("Add to the other WhatsApp too"), T("WhatsApp and WhatsApp Business each have their own stickers")) : null;
+      if (other) other.addEventListener("click", () => syncPack(id, { add: true }));
+      const jobEl = job ? h("div", { class: "pjob" }, h("div", { class: "pjt status" }, job.text), h("div", { class: "bar" }, h("div", { style: "width:" + Math.round(job.frac * 100) + "%" })),
+        h("button", { class: "btn", style: "margin-top:10px" + (job.waiting ? ";display:none" : "") }, ic("stop"), T("Stop"))) : null;
+      if (jobEl) jobEl.querySelector("button").addEventListener("click", () => job.ac.abort());
+      const rename = h("button", { class: "link" }, ic("edit"), T("Rename"));
+      rename.addEventListener("click", async () => {
+        const name = await nameSheet(T("Rename the pack"), p.name, T("Rename"));
+        if (!name || name === p.name) return;
+        if (savePack({ id, name })) { log("info", "ui:pack-rename", { id }); openPack(id, true); }
+      });
+      const del = sendRow("trash", T("Delete pack"), inWa ? T("WhatsApp drops it when it next checks") : null);
+      del.classList.add("danger");
+      del.disabled = !!job;
+      del.addEventListener("click", () => actionSheet(T("Delete this pack?"), inWa ? T("It goes from here, and WhatsApp drops it from its sticker tray when it next checks (you can also remove it there). Your stickers stay in My stickers.") : T("Your stickers stay in My stickers."), [
+        { label: T("Delete"), icon: "trash", danger: true, run: () => {
+          try { WAAS.packs.remove(id); log("info", "ui:pack-delete", { id, inWa }); buzz("success"); ptoast(T("Pack deleted")); renderPacks(); } catch (e) { ptoast(T("Could not delete: ") + friendly(e)); }
+        } },
+      ]));
+      const notes = [
+        n < L.min ? (L.min - n === 1 ? T("Add 1 more sticker: WhatsApp takes packs of 3 to 30.") : T("Add {0} more stickers: WhatsApp takes packs of 3 to 30.", L.min - n)) : "",
+        p.items.some((it) => !libs.get(it.lib)) ? T("A sticker marked «deleted» was removed from My stickers. The pack keeps its copy; if adding the pack fails, take it out.") : "",
+      ].filter(Boolean);
+      libView.replaceChildren(
+        packSupportNote(sup) || "",
+        h("div", { class: "lcard phead" }, packIcon(p, libs), h("div", { class: "grow" }, h("b", null, p.name), h("div", { class: "muted" }, packStatus(p))), rename),
+        n ? h("div", { class: "lgrid", style: "margin-top:14px" }, ...tiles) : h("div", { class: "muted", style: "margin:16px 4px 0" }, T("No stickers in this pack yet.")),
+        addBtn,
+        ...notes.map((t) => h("div", { class: "note", style: "margin-top:12px" }, t)),
+        main, jobEl || "", st,
+        other ? h("div", { class: "slist", style: "margin-top:12px" }, other) : "",
+        tip(inWa ? T("To send one, open a chat in WhatsApp, tap the sticker button, pick this pack and tap a sticker. It plays with its sound in the chat.")
+          : T("Tap a sticker to change its emoji, make it the pack's icon or take it out.")),
+        h("div", { class: "slist", style: "margin-top:22px" }, del));
+      libView.scrollTop = scroll;
+    }
+    // A sticker of a pack: emoji, icon, place, or out (out can be undone).
+    function packItemActions(p, i) {
+      if (PK.job && PK.job.id === p.id) return;
+      const it = p.items[i], n = p.items.length;
+      const change = (items, tray, what) => {
+        const d = { id: p.id, items };
+        if (tray !== undefined) d.tray = tray;
+        if (savePack(d)) { log("info", "ui:pack-edit", { id: p.id, what }); openPack(p.id, true); return true; }
+        return false;
+      };
+      const move = (d) => { const items = p.items.slice(); items.splice(i + d, 0, items.splice(i, 1)[0]); change(items, undefined, "move"); };
+      actionSheet(T("Sticker {0} of {1}", i + 1, n), null, [
+        { label: T("Change emoji ({0})", it.emoji || WAAS.packs.DEFAULT_EMOJI), icon: "tag", run: () => setTimeout(async () => {
+          const e = await emojiSheet(it.emoji);
+          if (e && e !== it.emoji) change(p.items.map((x, k) => (k === i ? { ...x, emoji: e } : x)), undefined, "emoji");
+        }, 280) },
+        { label: T("Make it the pack's icon"), icon: "photo", disabled: p.tray === it.lib || (!p.tray && i === 0), run: () => change(p.items, it.lib, "icon") },
+        { label: T("Move earlier"), icon: "left", disabled: i === 0, run: () => move(-1) },
+        { label: T("Move later"), icon: "right", disabled: i === n - 1, run: () => move(1) },
+        { label: T("Take it out of the pack"), icon: "trash", danger: true, run: () => {
+          const inWa = ["yes", "some"].includes(WAAS.packs.whereIs(p));
+          if (inWa && n <= WAAS.packs.LIM.min) { ptoast(T("A pack in WhatsApp needs at least 3 stickers. Add another first, or delete the pack.")); return; }
+          const before = p.items.slice(), tray = p.tray;
+          if (change(p.items.filter((_, k) => k !== i), p.tray === it.lib ? null : undefined, "remove"))
+            ptoast(T("Taken out of the pack"), () => { if (savePack({ id: p.id, items: before, tray })) openPack(p.id, true); });
+        } },
+      ]);
+    }
+    // Choose stickers of My stickers to add to a pack.
+    async function pickForPack(id) {
+      const gen = ++LIB.gen;
+      const p = (packList() || []).find((x) => x.id === id);
+      if (!p) { renderPacks(); return; }
+      LIB.detail = { pick: id, name: p.name };
+      setHeader();
+      libRevoke();
+      libView.scrollTop = 0;
+      let items;
+      try { items = await WAAS.lib.list(); } catch (e) { ptoast(friendly(e)); openPack(id); return; }
+      if (gen !== LIB.gen) return;
+      const inPack = new Set(p.items.map((x) => x.lib));
+      const room = WAAS.packs.LIM.max - p.items.length;
+      const sel = [];
+      const go = h("button", { class: "big", style: "margin-top:14px" });
+      const sync = () => {
+        lab(go, "plus", sel.length === 1 ? T("Add 1 sticker") : T("Add {0} stickers", sel.length));
+        go.disabled = !sel.length;
+      };
+      sync();
+      if (!items.length) {
+        libView.replaceChildren(h("div", { class: "empty" }, ICONS.library(), h("b", null, T("No stickers yet")), h("div", { class: "muted" }, T("Make a sticker first: every sticker you create is kept in My stickers."))));
+        return;
+      }
+      const why = new Map();
+      const tiles = items.map((it) => {
+        const mark = h("span", { class: "pick" }, ic("check"));
+        const b = h("button", { class: "ltile" + (inPack.has(it.id) ? " inpack" : ""), "data-id": it.id, "aria-label": T("Sticker, ") + fmtT(it.info.duracion) },
+          it.thumb ? h("img", { src: libUrl(it.thumb), alt: "" }) : h("span", { class: "muted" }, "?"), h("span", { class: "len" }, fmtT(it.info.duracion)), mark);
+        b.addEventListener("click", () => {
+          if (inPack.has(it.id)) { ptoast(T("Already in this pack")); return; }
+          if (why.has(it.id)) { ptoast(why.get(it.id)); return; }
+          const k = sel.indexOf(it.id);
+          if (k >= 0) sel.splice(k, 1);
+          else if (sel.length >= room) { ptoast(T("A pack holds up to 30 stickers.")); return; }
+          else sel.push(it.id);
+          b.classList.toggle("sel", k < 0);
+          sync();
+        });
+        // Stickers that can't go in a pack (too long) say so.
+        WAAS.lib.get(it.id).then((rec) => WAAS.packs.check(rec)).then((c) => {
+          if (c.ok || gen !== LIB.gen) return;
+          why.set(it.id, c.why);
+          b.classList.add("cant");
+        }).catch(() => {});
+        return b;
+      });
+      go.addEventListener("click", () => {
+        const fresh = (packList() || []).find((x) => x.id === id);
+        if (!fresh) return;
+        const items2 = fresh.items.concat(sel.filter((x) => !fresh.items.some((y) => y.lib === x)).map((lib) => ({ lib, emoji: WAAS.packs.DEFAULT_EMOJI })));
+        if (!savePack({ id, items: items2 })) return;
+        log("info", "ui:pack-pick", { id, added: sel.length, n: items2.length });
+        const where = WAAS.packs.whereIs(fresh), sup = WAAS.packs.support();
+        openPack(id);
+        if ((where === "yes" || where === "some") && items2.length >= WAAS.packs.LIM.min && sup && sup.sounds) syncPack(id);
+        else ptoast(items2.length >= WAAS.packs.LIM.min ? T("Added. Now tap «Add to WhatsApp».") : T("Added"));
+      });
+      libView.replaceChildren(
+        h("div", { class: "muted lhead" }, T("Tap the stickers to add to «{0}» (room for {1} more).", p.name, room)),
+        h("div", { class: "lgrid" }, ...tiles), go,
+        tip(T("Stickers longer than 10 seconds can't go in a pack: WhatsApp doesn't take them.")));
     }
 
     // ---- stickers in the open chat: pick one to remix (its picture and sound open in the editor)
@@ -4619,7 +5042,9 @@
       }
     }
     libBtn.addEventListener("click", () => openLibrary("mine"));
-    backBtn.addEventListener("click", () => (SET.open ? closeSettings() : LIB.detail ? renderGrid() : closeLibrary()));
+    // Back inside My stickers: from choosing stickers to the pack, from a sticker or a pack to the grid, then out.
+    const libBack = () => (LIB.detail && LIB.detail.pick ? openPack(LIB.detail.pick) : LIB.detail ? renderGrid() : closeLibrary());
+    backBtn.addEventListener("click", () => (SET.open ? closeSettings() : libBack()));
 
     // Is the element (mostly) out of view inside the scrolling body?
     const offScreen = (el) => {
@@ -5026,6 +5451,11 @@
       sendOpenBtn.disabled = busy || !S.result || !WAAS.waReady || !chat;
       sendFwdBtn.disabled = sendSelfBtn.disabled = busy || !S.result || !WAAS.waReady;
       saveBtn.disabled = busy || !S.result;
+      const pk = packsOn();
+      packBtn.style.display = pk ? "" : "none";
+      packBtn.disabled = busy || !S.result || !!PK.job;
+      keepTip.textContent = pk ? T("To keep a sticker for later, add it to a WhatsApp pack: it then shows in WhatsApp's own sticker tray, with its sound.")
+        : T("To keep a sticker for later, send it to «You», then long-press it in WhatsApp and add it to favourites.");
       const unlinked = !WAAS.waReady && !!(WAAS.link && WAAS.link.needed);
       linkHelp.style.display = unlinked && !S.result ? "" : "none";
       if (unlinked) waNote.replaceChildren(T("WhatsApp isn't linked yet: link it to send stickers (it takes about a minute)."), " ", waHow);
@@ -5142,8 +5572,7 @@
         if (AS.close) AS.close();
         else if (SET.open) closeSettings();
         else if (PT.mode && editingParts() && !LIB.open) { if (PT.mode === "shape") endShape(); PT.mode = null; refresh(); drawParts(); renderPreview(); }
-        else if (LIB.detail) renderGrid();
-        else if (LIB.open) closeLibrary();
+        else if (LIB.open) libBack();
         else hide();
         return true;
       },
@@ -5156,6 +5585,7 @@
       _history: H,
       _lib: LIB,
       _openLibrary: (tab) => openLibrary(tab),
+      _packs: { PK, sync: (id, o) => syncPack(id, o), open: (id) => openPack(id), pick: (id) => pickForPack(id), list: () => renderPacks() },
       _aTrim: aTrim,
       _setFx: (patch) => setFx(patch),
       _setAfx: (patch) => setAfx(patch),

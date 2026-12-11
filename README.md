@@ -111,6 +111,7 @@ The guide can be made small (**˅**) and brought back from the button at the bot
    - **Send to «You», then choose chats…:** opens WhatsApp's Forward window so you can pick several chats.
    - **Only save to «You» chat**
    - **Save files to Downloads** saves the `.webp` sticker and `.ogg` sound (if it has one) to `Downloads/AudioStickers`.
+   - **Add to a WhatsApp pack** (with a WhatsApp that takes packs with sounds) puts the sticker in one of your packs, which live in WhatsApp's own sticker tray (see *Packs* below). It doesn't need WhatsApp Web to be linked.
 
 **Undo / Redo** (the arrows at the top of the panel) go back and forward through your changes: picture, framing, effects, sound, trims, extra sounds, cut-out, moving parts. A short message says what was undone. Messages about something you removed or reset (*Effects reset*, *Part removed*, *Background removed*…) have their own **Undo** button.
 
@@ -119,13 +120,22 @@ The phone gives a light tick when you pick an option, and a short buzz when a st
 **My stickers** (the grid button at the top): every sticker you create is kept on the phone, newest first, with what it was made from.
 - Tap one to play it, send it again (to the open chat or to several chats), save its files, or **Edit again**: it opens in the panel exactly as you left it. Creating it again right after a change updates the same entry, unless it was already sent.
 - **Press and hold** a sticker for quick actions: send it to the open chat or to several chats, *Edit again*, or *Delete*.
-- *Delete from My stickers* asks first (at the bottom of the screen, with *Cancel* apart), then removes it from the list; copies already sent in WhatsApp stay.
+- *Delete from My stickers* asks first (at the bottom of the screen, with *Cancel* apart), then removes it from the list; copies already sent in WhatsApp stay, and so does its copy in any pack.
+
+**Packs: your stickers in WhatsApp's own sticker tray.** With WhatsApp 2.26.48.10 or newer, the app can add packs of your stickers straight into WhatsApp, sounds included, the official way sticker apps do. They then show in the sticker tray of every chat, ready to send, and you don't need WhatsApp Web for them. The **Packs** tab of My stickers has them:
+- **New pack**: give it a name, then **Add stickers** and tap the ones you want. A pack holds 3 to 30 stickers, each up to 10 seconds (longer ones are greyed out and say why).
+- **Add to WhatsApp** gets each sticker ready the way WhatsApp wants it, then opens WhatsApp's own *Add sticker pack* window: tap **Add** there. Big stickers are made lighter (WhatsApp takes 500 KB at most), and still photos get a short animation so they fit in a pack of moving stickers. This takes a few seconds per sticker; the pack's page shows the progress, with **Stop**.
+- To send one, open a chat in WhatsApp, tap the sticker button, pick the pack and tap a sticker. It plays with its sound in the chat.
+- Tap a sticker in a pack to change its emoji (WhatsApp uses it to suggest stickers), make it the pack's icon, move it earlier or later, or take it out (its message has **Undo**). Then **Update in WhatsApp** sends the changes; stickers already prepared aren't made again. If WhatsApp still shows the old pack, close its sticker tray and open it again.
+- A sticker's page, its press-and-hold menu and the *Send* step all have **Add to a WhatsApp pack**. If that pack is already in WhatsApp, it's updated there straight away; a new pack gets added once it has 3 stickers.
+- Up to 10 packs. **Delete pack** removes it here; WhatsApp drops it when it next checks (you can also remove it in WhatsApp). The stickers stay in My stickers.
+- With WhatsApp and WhatsApp Business both installed, the app asks which one; *Add to the other WhatsApp too* puts the pack in the other one. With an older WhatsApp, the Packs tab says which version it needs, and **Update WhatsApp** opens its store page.
 
 **Remix:** the **In this chat** tab of My stickers lists the stickers in the open chat (a speaker marks sound stickers). Tap one to play it with its sound, **Remix it** to open its picture and sound in the panel (then change anything and send your version), or *Keep in My stickers*. Only stickers WhatsApp has loaded show up: scroll up in the chat to load older ones.
 
 While you scroll through the options, a bar at the bottom keeps the next step in reach: **Create sticker**, the progress while it works, then **Send**.
 
-To reuse a sticker later: send it to «You», then in the normal WhatsApp app long-press it and **add it to favourites**.
+To reuse a sticker later: put it in a pack (above), or send it to «You», then in the normal WhatsApp app long-press it and **add it to favourites**.
 
 You can also share a photo, video or audio from your gallery and choose **Make audio sticker**.
 
@@ -148,7 +158,8 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 - **The feature is switched on locally.** The app turns on WhatsApp Web's sound-sticker switches in its own session and sends through WhatsApp Web's internal code. That isn't an official API: a WhatsApp update can break it, and it may go against WhatsApp's terms. Use it at your own risk.
 - **Everything stays on the phone.** Converting, the cut-out, smart select and My stickers all run on the phone. The app only talks to WhatsApp, to myinstants.com when you search sounds, to GitHub to check for updates, and to Hugging Face once if you download smart select's model.
 - **Cut-out needs Google Play services** (on almost every Android phone). Without it, the *Cut out* tab only appears for pictures that are already see-through.
-- **My stickers lives in the app's storage.** Uninstalling the app (or clearing its data) deletes it. Updating keeps it.
+- **My stickers lives in the app's storage**, and so do your packs. Uninstalling the app (or clearing its data) deletes them, and WhatsApp then drops the packs too. Updating keeps them.
+- **Packs are WhatsApp's official way** for apps to add stickers, so they keep working when WhatsApp Web changes. If WhatsApp refuses a pack, the pack's page says why; share the debug log if it isn't clear.
 
 ## How it works
 
@@ -163,6 +174,7 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 | My stickers (IndexedDB: the stickers, their projects and source files) | `android/app/src/main/assets/waas/library.js` |
 | Background removal: ML Kit subject segmentation on the phone, called from the panel through the app | `MainActivity.kt` (`cutout`, `cutoutMasks`) |
 | GIF/video cut-out: per-frame masks, saved compressed, drawn with outline and shadow in the preview and the sticker | `matte.js` |
+| Sticker packs: WhatsApp's official way for apps to add packs (a content provider WhatsApp reads, and its *Add sticker pack* intent); the panel makes each sticker fit WhatsApp's pack rules (512 px WebP ≤ 500 KB, Ogg Opus ≤ 10 s, 96 px tray icon) and the app keeps the files | `StickerPacks.kt`, `MainActivity.kt` (`pack*`), `waas/packs.js` |
 | Update check and install from the GitHub release | `android/app/src/main/java/.../Updater.kt` |
 | Sound effects: speed (pitch kept with WSOLA time-stretch), pitch, loop / perfect loop, overlapping copies, filters (Web Audio), fades, loudness | `android/app/src/main/assets/waas/audiofx.js` |
 | WhatsApp Web integration: upload the audio, send `stickerMessage` with `stickerAudio`, open Forward; list the open chat's stickers and download (and decrypt) them for remixing | `android/app/src/main/assets/waas/wa.js` |

@@ -45,11 +45,19 @@ Puedes hacer pequeña la guía (**˅**) y volver a abrirla con el botón de abaj
 
    **Sonidos extra:** pon sonidos cortos encima, cada uno en su momento (un golpe en el remate, una risa al final).
 4. **Crear:** la app elige el tamaño y los fotogramas por segundo que caben en el límite de 1 MB de WhatsApp. **Detalles del sticker** guarda el nombre del paquete, el autor y *Fotogramas de vídeo exactos*.
-5. **Enviar** (aparece cuando el sticker está hecho): **Enviar al chat abierto**, **Enviar a «Tú» y elegir chats…**, **Solo guardar en el chat «Tú»** o **Guardar archivos en Descargas**.
+5. **Enviar** (aparece cuando el sticker está hecho): **Enviar al chat abierto**, **Enviar a «Tú» y elegir chats…**, **Solo guardar en el chat «Tú»**, **Guardar archivos en Descargas** o **Añadir a un paquete de WhatsApp** (mira *Paquetes* más abajo; no necesita WhatsApp Web).
 
 **Deshacer / Rehacer** (las flechas de arriba) recorren tus cambios. Los mensajes de algo que quitaste o restableciste tienen su propio botón **Deshacer**. El móvil da un toque suave al elegir una opción y una vibración corta cuando un sticker está listo o enviado.
 
 **Mis stickers** (el botón de cuadrícula de arriba): cada sticker que creas se guarda en el móvil. Tócalo para reproducirlo, enviarlo otra vez, guardar sus archivos o **Editar de nuevo** tal como lo dejaste. **Mantén pulsado** un sticker para acciones rápidas. Borrar pregunta antes.
+
+**Paquetes: tus stickers en la bandeja de stickers de WhatsApp.** Con WhatsApp 2.26.48.10 o más nuevo, la app puede añadir paquetes de tus stickers directamente a WhatsApp, con sus sonidos, de la forma oficial que usan las apps de stickers. Salen en la bandeja de stickers de todos los chats, listos para enviar, y no necesitan WhatsApp Web. Están en la pestaña **Paquetes** de Mis stickers:
+- **Paquete nuevo**: ponle nombre, luego **Añadir stickers** y toca los que quieras. Un paquete lleva de 3 a 30 stickers, de hasta 10 segundos cada uno (los más largos salen en gris y dicen por qué).
+- **Añadir a WhatsApp** prepara cada sticker como lo quiere WhatsApp y abre la ventana de WhatsApp para añadir el paquete: toca **Añadir** allí. Los stickers grandes se aligeran (WhatsApp acepta 500 KB como mucho) y las fotos fijas reciben una animación corta para caber en un paquete de stickers animados. Tarda unos segundos por sticker; la página del paquete muestra el progreso, con **Parar**.
+- Para enviar uno, abre un chat en WhatsApp, toca el botón de stickers, elige el paquete y toca un sticker. En el chat se oye su sonido.
+- Toca un sticker del paquete para cambiar su emoji, hacerlo el icono del paquete, moverlo o sacarlo (con **Deshacer**). Luego **Actualizar en WhatsApp** envía los cambios. Si WhatsApp sigue mostrando el paquete antiguo, cierra su bandeja de stickers y ábrela otra vez.
+- La página de un sticker, su menú de pulsación larga y el paso *Enviar* tienen **Añadir a un paquete de WhatsApp**.
+- Hasta 10 paquetes. **Borrar paquete** lo quita de aquí; WhatsApp lo quita la próxima vez que mire. Los stickers se quedan en Mis stickers. Con un WhatsApp antiguo, la pestaña dice qué versión hace falta y **Actualizar WhatsApp** abre su página en la tienda.
 
 **Remezclar:** la pestaña **En este chat** de Mis stickers muestra los stickers del chat abierto; **Remezclar** abre su imagen y su sonido en el panel.
 
@@ -68,7 +76,8 @@ También puedes compartir una foto, un vídeo o un audio desde tu galería y ele
 - **Quien no tenga stickers con sonido** ve «Este mensaje no es compatible con tu versión de WhatsApp» hasta que actualice WhatsApp.
 - **La función se activa localmente.** La app activa los interruptores de stickers con sonido de WhatsApp Web en su propia sesión y envía con el código interno de WhatsApp Web. No es una API oficial: una actualización de WhatsApp puede romperlo, y puede ir en contra de las condiciones de WhatsApp. Úsala bajo tu responsabilidad.
 - **Todo se queda en el móvil.** La conversión, el recorte, la selección inteligente y Mis stickers funcionan en el móvil. La app solo habla con WhatsApp, con myinstants.com al buscar sonidos, con GitHub para las actualizaciones y con Hugging Face una vez si descargas el modelo de la selección inteligente.
-- **Mis stickers vive en el almacenamiento de la app.** Desinstalar la app (o borrar sus datos) lo borra. Actualizar lo conserva.
+- **Mis stickers vive en el almacenamiento de la app**, igual que tus paquetes. Desinstalar la app (o borrar sus datos) los borra, y WhatsApp quita también los paquetes. Actualizar los conserva.
+- **Los paquetes son la forma oficial de WhatsApp** para que las apps añadan stickers, así que siguen funcionando cuando WhatsApp Web cambia. Si WhatsApp rechaza un paquete, la página del paquete dice por qué; comparte el registro de depuración si no está claro.
 
 ## Créditos y licencia
 

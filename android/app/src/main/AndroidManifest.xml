@@ -50,6 +50,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Sticker packs for WhatsApp (its official API for sticker apps). Only WhatsApp may read it. -->
+        <provider
+            android:name=".StickerPackProvider"
+            android:authorities="${applicationId}.stickercontentprovider"
+            android:enabled="true"
+            android:exported="true"
+            android:readPermission="com.whatsapp.sticker.READ" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
