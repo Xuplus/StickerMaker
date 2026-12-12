@@ -3568,7 +3568,38 @@
       NET.pending.set(id, { resolve, reject, timer, onProgress });
       try { A[method](id, url); } catch (e) { clearTimeout(timer); NET.pending.delete(id); reject(e); }
     });
-    const API = "https://www.myinstants.com/api/v1/instants/";
+    // The sounds come from myinstants.com's own search and trending pages, the ones anyone sees in a browser (its
+    // API asks for a key since December 2026). The panel can't parse HTML (Trusted Types), so parseSounds picks
+    // the sounds out of the page's text.
+    const SITE = "https://www.myinstants.com";
+    const soundsUrl = (q, page) => (q ? SITE + "/en/search/?name=" + encodeURIComponent(q) + (page > 1 ? "&page=" + page : "")
+      : SITE + "/en/index/" + (WAAS.i18n.lang === "es" ? "es" : "us") + "/" + (page > 1 ? "?page=" + page : ""));
+    const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+    const htmlText = (t) => t.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (m, e) => {
+      if (e[0] !== "#") return ENT[e.toLowerCase()] ?? m;
+      const n = /x/i.test(e[1]) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+    }).replace(/\s+/g, " ").trim();
+    // [{name, sound, color}] from a page of sounds: each «instant» has play('/media/sounds/…'), its name and colour.
+    function parseSounds(html) {
+      const out = [], seen = new Set();
+      const add = (path, name, color) => {
+        const sound = SITE + path;
+        if (seen.has(sound)) return;
+        seen.add(sound);
+        out.push({ name: htmlText(name || ""), sound, color: color || "" });
+      };
+      for (const b of html.split(/<div class="instant"[^>]*>/).slice(1)) {
+        const m = /play\(\s*'(\/media\/sounds\/[^'"\s<>]+)'/.exec(b);
+        if (!m) continue;
+        const nm = /class="instant-link[^"]*"[^>]*>([^<]*)</.exec(b) || /title="Play ([^"]*) sound"/.exec(b);
+        const col = /background-color:\s*#([0-9a-f]{6})/i.exec(b);
+        add(m[1], nm && nm[1], col && col[1]);
+      }
+      // If the page changed its layout: any play button on it.
+      if (!out.length) for (const m of html.matchAll(/play\(\s*'(\/media\/sounds\/[^'"\s<>]+)'[^>]*?title="Play ([^"]*) sound"/g)) add(m[1], m[2]);
+      return out;
+    }
     const SR = { q: "", page: 0, next: false, loading: false, loaded: false, items: [], selected: null, files: new Map(), playing: null };
     const preview = h("audio", { preload: "auto" });
     preview.addEventListener("ended", () => { if (SR.playing) { lab(SR.playing, "play"); SR.playing = null; } });
@@ -3640,19 +3671,25 @@
       moreBtn.style.display = "none";
       try {
         const page = SR.page + 1;
-        const url = API + "?format=json&page=" + page + (SR.q ? "&name=" + encodeURIComponent(SR.q) : "");
-        const data = JSON.parse(await netCall("soundsApi", url));
-        const items = (data.results || []).filter((r) => r && typeof r.sound === "string" && r.sound.startsWith("https://www.myinstants.com/media/sounds/"));
+        // An empty answer: the site has nothing (more) for it.
+        const html = await netCall("soundsPage", soundsUrl(SR.q, page));
+        const items = parseSounds(html).filter((r) => !SR.items.some((x) => x.sound === r.sound));
+        if (html && !items.length && page === 1) log("warn", "ui:sound-search-page", { q: SR.q, bytes: html.length, instants: (html.match(/class="instant"/g) || []).length });
         SR.page = page;
-        SR.next = !!data.next;
+        // Full pages hold about 36 sounds; a short one is the last.
+        SR.next = items.length >= 24;
         SR.items.push(...items);
         items.forEach((it) => results.append(renderResult(it)));
         SR.loaded = true;
-        searchInfo.textContent = SR.items.length ? (SR.q ? T("{0} results for «{1}»", data.count || SR.items.length, SR.q) : T("Popular sounds")) : T("Nothing found for «{0}»", SR.q);
+        searchInfo.textContent = !SR.items.length ? (html && !SR.q ? T("No sounds came back. Try a search, or try again later.") : T("Nothing found for «{0}»", SR.q))
+          : !SR.q ? T("Popular sounds")
+          : SR.next ? T("Sounds for «{0}»", SR.q)
+          : T("{0} results for «{1}»", SR.items.length, SR.q);
         moreBtn.style.display = SR.next ? "" : "none";
         log("info", "ui:sound-search", { q: SR.q, page, results: items.length });
       } catch (e) {
-        searchInfo.textContent = T("Search failed: ") + e.message;
+        const code = /^HTTP (\d+)$/.exec(e.message || "");
+        searchInfo.textContent = code ? T("The sound site didn't answer (error {0}). Try again in a moment.", code[1]) : T("Search failed: ") + e.message;
         log("warn", "ui:sound-search-error", e);
       }
       SR.loading = false;

@@ -14,14 +14,23 @@
     window.__bridgeCalls = [];
     const later = (fn) => setTimeout(fn, 50);
     window.WAASAndroid = {
-      soundsApi(id, url) {
-        __bridgeCalls.push(["soundsApi", url]);
-        const name = new URL(url).searchParams.get("name") || "";
-        const results = [
-          { name: (name || "Popular") + " one", sound: "https://www.myinstants.com/media/sounds/one.mp3", color: "ff0000" },
-          { name: (name || "Popular") + " two", sound: "https://www.myinstants.com/media/sounds/two.mp3", color: "00ff00" },
-        ];
-        later(() => WAAS.net._done(id, true, JSON.stringify({ count: 2, next: null, results })));
+      // A page of myinstants.com, laid out like the real one; "" (what the app answers for the site's 404) when
+      // there's nothing: a search for «zzz», or past the first page.
+      soundsPage(id, url) {
+        __bridgeCalls.push(["soundsPage", url]);
+        const u = new URL(url), name = u.searchParams.get("name") || "";
+        if (name === "zzz" || +(u.searchParams.get("page") || 1) > 1) return later(() => WAAS.net._done(id, true, ""));
+        const one = (file, title, color) => `<div class="instant">
+<div class="circle small-button-background" style="background-color:#${color};"></div>
+<button class="small-button" onclick="play('/media/sounds/${file}', 'loader-1', '${file}-1')" title="Play ${title} sound" type="button"></button>
+<div id="loader-1" class="loader"></div>
+<a href="/en/instant/${file}-1/" class="instant-link link-secondary">${title}</a>
+<div class="result-page-instant-sharebox"><button type="button" class="webshare instant-action-button" onclick="share('${title}', 'x', '/media/sounds/${file}', 'y')"></button></div>
+</div>`;
+        const html = `<!doctype html><html><body><div id="instants_container"><div class="instants result-page">
+${one("one.mp3", (name || "Popular") + " one", "ff0000")}${one("two.mp3", (name || "Popular") + " two", "00ff00")}${one("three.mp3", "Tom &amp; Jerry&#x27;s", "0000ff")}
+</div></div><script>play('/media/sounds/not-a-result.mp3')<\/script></body></html>`;
+        later(() => WAAS.net._done(id, true, html));
       },
       soundDownload(id, url) {
         __bridgeCalls.push(["soundDownload", url]);

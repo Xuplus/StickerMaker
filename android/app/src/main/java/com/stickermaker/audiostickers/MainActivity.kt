@@ -85,8 +85,10 @@ class MainActivity : ComponentActivity() {
         val LAYOUT_LABELS = arrayOf("Narrow (600 px, bigger text)", "Medium (760 px)", "Wide (980 px, like a laptop)")
         val LAYOUT_LABELS_ES = arrayOf("Estrecha (600 px, texto más grande)", "Media (760 px)", "Ancha (980 px, como un portátil)")
         const val DEFAULT_LAYOUT = 760
-        // Online meme sounds (MyInstants public API). The bridge only fetches from these prefixes.
-        const val SOUNDS_API = "https://www.myinstants.com/api/v1/instants/"
+        // Online meme sounds: myinstants.com's search and trending pages (its API asks for a key since December
+        // 2026), and the sound files. The bridge only fetches these.
+        val SOUNDS_PAGE = Regex("^https://www\\.myinstants\\.com/[a-z]{2}/(search|index)/[^#\\s]*$")
+        const val MAX_PAGE_BYTES = 3 * 1024 * 1024
         const val SOUNDS_MEDIA = "https://www.myinstants.com/media/sounds/"
         const val MAX_SOUND_BYTES = 15 * 1024 * 1024
         const val KEY_FAB_BOTTOM = "fabBottom"
@@ -803,20 +805,32 @@ class MainActivity : ComponentActivity() {
         c.readTimeout = 20000
         c.instanceFollowRedirects = true
         c.setRequestProperty("User-Agent", "AudioStickers/${appVersion()} (Android)")
-        c.setRequestProperty("Accept", "application/json, audio/*;q=0.9, */*;q=0.5")
+        c.setRequestProperty("Accept", "text/html, application/json;q=0.9, audio/*;q=0.9, */*;q=0.5")
         if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
         return c
     }
 
-    private fun fetchJson(id: String, url: String) {
-        if (!url.startsWith(SOUNDS_API)) return netReply(id, false, "URL not allowed")
+    /** A page of sounds as text; "" when the site has none (it answers 404 for no results and past the last page). */
+    private fun fetchPage(id: String, url: String) {
+        if (!SOUNDS_PAGE.matches(url)) return netReply(id, false, "URL not allowed")
         net.execute {
             try {
                 val c = httpOpen(url)
-                val text = c.inputStream.bufferedReader().use { it.readText() }
+                if ((c.contentLengthLong) > MAX_PAGE_BYTES) throw Exception("Page too big")
+                val text = c.inputStream.bufferedReader().use { r ->
+                    val sb = StringBuilder()
+                    val buf = CharArray(16 * 1024)
+                    while (true) {
+                        val n = r.read(buf)
+                        if (n < 0) break
+                        sb.appendRange(buf, 0, n)
+                        if (sb.length > MAX_PAGE_BYTES) throw Exception("Page too big")
+                    }
+                    sb.toString()
+                }
                 netReply(id, true, text)
             } catch (e: Exception) {
-                netReply(id, false, e.message ?: e.toString())
+                if (e.message == "HTTP 404") netReply(id, true, "") else netReply(id, false, e.message ?: e.toString())
             }
         }
     }
@@ -1058,9 +1072,9 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------ JS bridge
 
     inner class Bridge {
-        /** Async GET of a MyInstants API URL; the answer arrives through WAAS.net._done(id, ok, text). */
+        /** Async GET of a myinstants.com page of sounds; the answer (the page, or "" for none) arrives through WAAS.net._done(id, ok, text). */
         @JavascriptInterface
-        fun soundsApi(id: String, url: String) = fetchJson(id, url)
+        fun soundsPage(id: String, url: String) = fetchPage(id, url)
 
         /** Async download of a MyInstants sound; answers with {url, type, size} (url is same-origin for the page). */
         @JavascriptInterface

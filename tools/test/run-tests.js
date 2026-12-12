@@ -539,7 +539,13 @@ async function featureTests(browser, base) {
 
   // --- online sounds (mock bridge): popular list, search, use.
   await page.getByRole("button", { name: "Search", exact: true }).first().click();
-  await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".res").length === 2, null, { timeout: 10000 });
+  await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".res").length === 3, null, { timeout: 10000 });
+  const popular = await page.evaluate(() => ({ names: [...WAAS.ui._root.querySelectorAll(".res .name")].map((e) => e.textContent), info: WAAS.ui._root.querySelector(".results").previousElementSibling?.textContent || "" }));
+  check("sound search: the site's page becomes a list of sounds, names as shown on the site", popular.names.join("|") === "Popular one|Popular two|Tom & Jerry's" && popular.info === "Popular sounds", JSON.stringify(popular));
+  await page.locator("#waas-root input[type=search]").fill("zzz");
+  await page.locator("#waas-root input[type=search]").press("Enter");
+  await page.waitForFunction(() => /Nothing found for «zzz»/.test(WAAS.ui._root.querySelector(".results").previousElementSibling.textContent), null, { timeout: 10000 });
+  check("sound search: a search with no results says so", await page.evaluate(() => !WAAS.ui._root.querySelectorAll(".res").length));
   await page.locator("#waas-root input[type=search]").fill("bruh");
   await page.locator("#waas-root input[type=search]").press("Enter");
   await page.waitForFunction(() => /bruh one/.test(WAAS.ui._root.querySelector(".results").textContent), null, { timeout: 10000 });
@@ -549,7 +555,7 @@ async function featureTests(browser, base) {
   const calls = await page.evaluate(() => window.__bridgeCalls.map((c) => c[0] + " " + c[1]));
   const srch = await page.evaluate(() => ({ len: WAAS.ui._aTrim.len, summary: [...WAAS.ui._root.querySelectorAll(".muted")].map((e) => e.textContent).find((t) => /Sticker length/.test(t)) }));
   check("sound search: popular list, search and «Use» work through the bridge",
-    calls.some((c) => /soundsApi .*page=1$/.test(c)) && calls.some((c) => /name=bruh/.test(c)) && calls.some((c) => /soundDownload .*one\.mp3/.test(c)) && Math.abs(srch.len - 4) < 0.05,
+    calls.some((c) => /^soundsPage https:\/\/www\.myinstants\.com\/en\/index\/us\/$/.test(c)) && calls.some((c) => /^soundsPage https:\/\/www\.myinstants\.com\/en\/search\/\?name=bruh$/.test(c)) && calls.some((c) => /soundDownload .*one\.mp3/.test(c)) && Math.abs(srch.len - 4) < 0.05,
     JSON.stringify({ calls, ...srch }));
   await page.evaluate(() => WAAS.ui._root.querySelector(".results").scrollIntoView({ block: "start" }));
   await page.screenshot({ path: path.join(OUT, "ui-8-search.png") });

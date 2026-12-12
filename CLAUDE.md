@@ -116,6 +116,7 @@ Logs are JSON arrays of `{t, level, event, data}`. Useful events: `ui:*` (panel 
 ## Gotchas
 
 - WhatsApp Web internals change without notice; `wa.js` is the fragile part.
+- Sound search: myinstants.com's API asks for a key since December 2026 (HTTP 401), so the panel reads its public search and trending pages (`/en/search/?name=…`, `/en/index/<country>/`; 404 = no results or past the last page) through the `soundsPage` bridge call, and `parseSounds` in `ui.js` picks the sounds out of the HTML with regexes (no DOMParser: Trusted Types). If the site changes its layout, check `ui:sound-search-page` warnings in the log.
 - The WebView may refuse to start workers; smart select falls back to running ONNX on the page (`ort-page.js`).
 - Cut-out uses ML Kit subject segmentation via Google Play services (downloaded on first use; the app checks it once per session).
 - `AudioStickers-1.0.8.apk` in the repo root and `*.apk` are git-ignored leftovers; ignore them.
