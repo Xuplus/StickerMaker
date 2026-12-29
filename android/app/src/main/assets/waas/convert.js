@@ -788,10 +788,11 @@
     log("info", "audio:capas", { capas: mixed });
   }
 
-  async function encodeOpus(pcm, bitrate = 32000) {
+  async function encodeOpus(pcm, bitrate = 32000, music = false) {
     if (typeof AudioEncoder === "undefined") throw new Error(T("This browser lacks WebCodecs (AudioEncoder). Use an up-to-date Chrome or Edge."));
     const base = { codec: "opus", sampleRate: SAMPLE_RATE, numberOfChannels: 1, bitrate };
     const candidates = [
+      ...(music ? [{ ...base, bitrateMode: "variable", opus: { frameDuration: 20000, complexity: 10, application: "audio", signal: "music" } }] : []),
       { ...base, bitrateMode: "variable", opus: { frameDuration: 20000, complexity: 10, application: "voip", signal: "voice" } },
       { ...base, bitrateMode: "variable", opus: { frameDuration: 20000 } },
       base,

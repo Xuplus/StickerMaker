@@ -91,6 +91,12 @@ class MainActivity : ComponentActivity() {
         const val MAX_PAGE_BYTES = 3 * 1024 * 1024
         const val SOUNDS_MEDIA = "https://www.myinstants.com/media/sounds/"
         const val MAX_SOUND_BYTES = 15 * 1024 * 1024
+        // YouTube sounds (youtube.js): its search and player answers, and pieces of its sound files.
+        val YT_APIS = setOf("search", "player", "visitor_id")
+        val YT_HEADERS = setOf("User-Agent", "X-Goog-Visitor-Id", "X-Youtube-Client-Name", "X-Youtube-Client-Version")
+        val YT_ID = Regex("[A-Za-z0-9_-]{11}")
+        const val MAX_YT_JSON = 8 * 1024 * 1024
+        const val MAX_YT_PIECE = 4 * 1024 * 1024L
         const val KEY_FAB_BOTTOM = "fabBottom"
         const val KEY_THEME = "theme"
         val THEMES = arrayOf("auto", "light", "dark")
@@ -107,7 +113,7 @@ class MainActivity : ComponentActivity() {
         // Behind the status and navigation bars while the panel is open: the panel's own background.
         const val PANEL_LIGHT = 0xFFF2F2F7.toInt()
         const val PANEL_DARK = 0xFF000000.toInt()
-        val SCRIPT_FILES = listOf("i18n.js", "i18n-es.js", "theme.js", "logger.js", "focus.js", "effects.js", "cutedit.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "packs.js", "ui.js", "link.js", "main.js")
+        val SCRIPT_FILES = listOf("i18n.js", "i18n-es.js", "theme.js", "logger.js", "focus.js", "effects.js", "cutedit.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "youtube.js", "wa.js", "library.js", "packs.js", "ui.js", "link.js", "main.js")
         // Smart select for moving parts: EdgeTAM (Apache-2.0) as ONNX, fp16, from a pinned revision of
         // onnx-community/EdgeTAM-ONNX on Hugging Face. Downloaded once on request, checked byte for byte.
         const val SMART_URL = "https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/9c77c7bff7fd0f3079585fa17af7f730ddc531ed/onnx/"
@@ -664,6 +670,7 @@ class MainActivity : ComponentActivity() {
         // Smart select: ONNX Runtime (bundled) and the model (downloaded), for the page's worker.
         val path = (url.path ?: "").removePrefix("/__waas_shared__/")
         if (path.startsWith("ort/") || path.startsWith("smart/")) return serveSmart(path)
+        if (path.startsWith("yt/")) return youtubeThumb(path.removePrefix("yt/"))
         if (path.startsWith("pack/")) {
             val seg = path.split('/')
             val f = if (seg.size == 3 && PackStore.validId(seg[1]) && PackStore.validFile(seg[2])) File(PackStore.packDir(this, seg[1]), seg[2]) else null
@@ -893,6 +900,89 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ YouTube sounds (youtube.js)
+
+    private fun readMax(input: java.io.InputStream, max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toByteArray()
+            out.write(buf, 0, n)
+            if (out.size() > max) throw Exception("Answer too big")
+        }
+    }
+
+    /** One of YouTube's own answers: json = {api, headers, body}. */
+    private fun youtubeAsk(id: String, json: String) = net.execute {
+        try {
+            val o = JSONObject(json)
+            val api = o.getString("api")
+            if (api !in YT_APIS) throw Exception("Not allowed")
+            val c = URL("https://www.youtube.com/youtubei/v1/$api?prettyPrint=false").openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 20000
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            o.optJSONObject("headers")?.let { h -> for (k in h.keys()) if (k in YT_HEADERS) c.setRequestProperty(k, h.getString(k)) }
+            c.outputStream.use { it.write(o.getString("body").toByteArray()) }
+            if (c.responseCode != 200) throw Exception("HTTP ${c.responseCode}")
+            netReply(id, true, String(c.inputStream.use { readMax(it, MAX_YT_JSON) }, Charsets.UTF_8))
+        } catch (e: Exception) {
+            netReply(id, false, netProblem(e))
+        }
+    }
+
+    /** Bytes from..to of a YouTube sound file: json = {url, from, to, ua}; answers {url} (a file the page fetches). */
+    private fun youtubePiece(id: String, json: String) = net.execute {
+        try {
+            val o = JSONObject(json)
+            val url = URL(o.getString("url"))
+            val from = o.getLong("from")
+            val to = o.getLong("to")
+            if (url.protocol != "https" || !url.host.endsWith(".googlevideo.com") || from < 0 || to < from || to - from >= MAX_YT_PIECE) throw Exception("Not allowed")
+            val c = url.openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 20000
+            c.setRequestProperty("User-Agent", o.getString("ua"))
+            c.setRequestProperty("Range", "bytes=$from-$to")
+            if (c.responseCode != 206) throw Exception("HTTP ${c.responseCode}")
+            val data = c.inputStream.use { readMax(it, MAX_YT_PIECE.toInt()) }
+            val dir = File(cacheDir, "youtube").apply { mkdirs() }
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 600_000 }?.forEach { it.delete() }
+            val key = UUID.randomUUID().toString()
+            val f = File(dir, key)
+            f.writeBytes(data)
+            sharedUris[key] = Uri.fromFile(f)
+            sharedTypes[key] = "application/octet-stream"
+            netReply(id, true, JSONObject().put("url", SHARED_PREFIX + key).toString())
+        } catch (e: Exception) {
+            netReply(id, false, netProblem(e))
+        }
+    }
+
+    private fun netProblem(e: Exception): String = when (e) {
+        is java.net.UnknownHostException, is java.net.ConnectException -> tr("No internet connection. Try again when you are online.", "No hay conexión a internet. Vuelve a intentarlo cuando la tengas.")
+        is java.net.SocketTimeoutException -> tr("The connection is too slow. Try again.", "La conexión va demasiado lenta. Vuelve a intentarlo.")
+        else -> e.message ?: e.toString()
+    }
+
+    /** A video's picture for the list of results. */
+    private fun youtubeThumb(name: String): WebResourceResponse {
+        val v = name.removeSuffix(".jpg")
+        if (YT_ID.matches(v)) try {
+            val c = URL("https://i.ytimg.com/vi/$v/mqdefault.jpg").openConnection() as HttpURLConnection
+            c.connectTimeout = 8000
+            c.readTimeout = 8000
+            if (c.responseCode == 200) {
+                val b = c.inputStream.use { readMax(it, 1024 * 1024) }
+                return WebResourceResponse("image/jpeg", null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), b.inputStream())
+            }
+        } catch (e: Exception) { /* no picture */ }
+        return WebResourceResponse("text/plain", "utf-8", 404, "Not found", mapOf(), null)
+    }
+
     // ------------------------------------------------------------------ cut-out (background removal)
 
     /** Progress of a pending JS request: WAAS.net._progress(id, text). */
@@ -1099,6 +1189,13 @@ class MainActivity : ComponentActivity() {
         /** Async download of a MyInstants sound; answers with {url, type, size} (url is same-origin for the page). */
         @JavascriptInterface
         fun soundDownload(id: String, url: String) = downloadSound(id, url)
+
+        /** YouTube's search and player answers, and pieces of a video's sound (see youtube.js). */
+        @JavascriptInterface
+        fun youtube(id: String, json: String) = youtubeAsk(id, json)
+
+        @JavascriptInterface
+        fun youtubeBytes(id: String, json: String) = youtubePiece(id, json)
 
         /** Async background removal of a picture (base64 JPEG/PNG); answers with {url, width, height}. */
         @JavascriptInterface

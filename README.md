@@ -86,6 +86,7 @@ The guide can be made small (**˅**) and brought back from the button at the bot
    - *Record* uses the microphone.
    - *None* (or no sound at all) makes a regular, silent sticker. *How long it lasts* sets its length (*Auto* picks one). A photo without moving parts or an *Animate* effect becomes a still sticker; a video plays without its sound.
    - *Search* finds meme sounds on [myinstants.com](https://www.myinstants.com) without downloading anything yourself: ▶ to listen, **Use** to pick one.
+     - **YouTube** (above the search box): search for videos, or just paste a link (with *Meme sounds* chosen too; a link that starts at a moment starts there). Tap a video to hear it right there, slide to the moment you want and tap **Use from 0:42**. The sound around that moment (15 seconds before, 45 after) goes to the trimmer, already starting there, to choose the exact part. **Use** next to a video takes it from the start. For an extra sound, choose how much of it (1 to 10 s) and it is added as it is. Only the parts you listen to or use are downloaded, so long videos are as quick as short ones. No account needed. Live videos, and those YouTube only shows signed in, can't be used. YouTube changes often, so this may stop working until an update; its terms and the rights to the sound are up to you.
 
    **Sound effects** (the tools under the sound; ▶ next to them plays the processed sound, *Reset sound effects* undoes everything):
    - **Trim:** see *Trimming* below. **⟷ Match picture length** makes the sound exactly as long as the video clip or GIF.
@@ -157,7 +158,7 @@ You can also share a photo, video or audio from your gallery and choose **Make a
 
 - **People without sound-sticker support** see "This message is not supported in your version of WhatsApp" until they update WhatsApp. Your own phone may be one of them if sound stickers haven't reached your account yet.
 - **The feature is switched on locally.** The app turns on WhatsApp Web's sound-sticker switches in its own session and sends through WhatsApp Web's internal code. That isn't an official API: a WhatsApp update can break it, and it may go against WhatsApp's terms. Use it at your own risk.
-- **Everything stays on the phone.** Converting, the cut-out, smart select and My stickers all run on the phone. The app only talks to WhatsApp, to myinstants.com when you search sounds, to GitHub to check for updates, and to Hugging Face once if you download smart select's model.
+- **Everything stays on the phone.** Converting, the cut-out, smart select and My stickers all run on the phone. The app only talks to WhatsApp, to myinstants.com when you search sounds, to YouTube when you use a sound from there, to GitHub to check for updates, and to Hugging Face once if you download smart select's model.
 - **Cut-out needs Google Play services** (on almost every Android phone). Without it, the *Cut out* tab only appears for pictures that are already see-through.
 - **My stickers lives in the app's storage**, and so do your packs. Uninstalling the app (or clearing its data) deletes them, and WhatsApp then drops the packs too. Updating keeps them.
 - **Packs are WhatsApp's official way** for apps to add stickers, so they keep working when WhatsApp Web changes. If WhatsApp refuses a pack, the pack's page says why; share the debug log if it isn't clear.

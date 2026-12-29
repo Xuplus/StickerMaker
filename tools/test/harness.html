@@ -36,6 +36,38 @@ ${one("one.mp3", (name || "Popular") + " one", "ff0000")}${one("two.mp3", (name 
         __bridgeCalls.push(["soundDownload", url]);
         later(() => WAAS.net._done(id, true, JSON.stringify({ url: "/media/tone.mp3", type: "audio/mpeg", size: 1 })));
       },
+      // YouTube: search answers with four videos (one live, without a length) and one more page; every video's
+      // sound is /media/yt.mp4. Ids starting "refused" are refused; window.__ytExpired: that many «403»s first.
+      youtube(id, json) {
+        const o = JSON.parse(json), body = JSON.parse(o.body), base = { responseContext: { visitorData: "V1" } };
+        __bridgeCalls.push(["youtube", o.api, body, o.headers]);
+        const ok = (x) => later(() => WAAS.net._done(id, true, JSON.stringify({ ...base, ...x })));
+        if (window.__ytDown) return later(() => WAAS.net._done(id, false, "HTTP 500"));
+        if (o.api === "visitor_id") return ok({});
+        if (o.api === "search") {
+          const v = (vid, title, len) => ({ videoRenderer: { videoId: vid, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: "Channel" }] }, ...(len ? { lengthText: { simpleText: len } } : {}) } });
+          if (body.continuation) return ok({ onResponseReceivedCommands: [{ appendContinuationItemsAction: { continuationItems: [v("morevideo01", "Another page", "3:00")] } }] });
+          if (body.query === "zzz") return ok({ contents: {} });
+          return ok({ contents: { x: [{ itemSectionRenderer: { contents: [v("tonesvideo1", body.query + " one", "1:30"), v("refusedvid1", "Not available", "0:10"), v("livevideo01", "Live now"), v("tonesvideo2", "Two", "1:02:03")] } }, { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: "NEXT" } } } }] } });
+        }
+        if (/^refused/.test(body.videoId)) return ok({ playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you’re not a bot" } });
+        (async () => {
+          const f = new Uint8Array(await (window.__ytFile = window.__ytFile || fetch("/media/yt.mp4").then((r) => r.arrayBuffer())));
+          const at = {}; // ftyp moov sidx moof mdat …
+          for (let p = 0; p < f.length;) { const n = new DataView(f.buffer).getUint32(p), k = String.fromCharCode(...f.subarray(p + 4, p + 8)); at[k] = at[k] || [p, p + n - 1]; p += n; }
+          const r = ([start, end]) => ({ start: String(start), end: String(end) });
+          ok({ playabilityStatus: { status: "OK" }, videoDetails: { title: "Tones / a test", author: "Channel", lengthSeconds: "90" }, streamingData: { adaptiveFormats: [
+            { itag: 137, mimeType: 'video/mp4; codecs="avc1"', url: "x" },
+            { itag: 140, mimeType: 'audio/mp4; codecs="opus"', url: "https://dub.googlevideo.com/videoplayback", initRange: r([0, at.moov[1]]), indexRange: r(at.sidx), audioTrack: { displayName: "Dub", audioIsDefault: false } },
+            { itag: 140, mimeType: 'audio/mp4; codecs="opus"', url: "https://a" + (window.__ytN = (window.__ytN || 0) + 1) + ".googlevideo.com/videoplayback", initRange: r([0, at.moov[1]]), indexRange: r(at.sidx) }] } });
+        })();
+      },
+      youtubeBytes(id, json) {
+        const o = JSON.parse(json);
+        __bridgeCalls.push(["youtubeBytes", o.url, o.from, o.to]);
+        if (window.__ytExpired > 0) { window.__ytExpired--; return later(() => WAAS.net._done(id, false, "HTTP 403")); }
+        window.__ytFile.then((f) => later(() => WAAS.net._done(id, true, JSON.stringify({ url: URL.createObjectURL(new Blob([f.slice(o.from, o.to + 1)])) }))));
+      },
       // Background removal: keeps an ellipse in the middle (window.__cutFail: answers that error;
       // window.__cutEmpty: keeps nothing).
       cutout(id, b64) {
@@ -195,6 +227,7 @@ ${one("one.mp3", (name || "Popular") + " one", "ff0000")}${one("two.mp3", (name 
 <script src="/android/app/src/main/assets/waas/audiofx.js"></script>
 <script src="/android/app/src/main/assets/waas/slides.js"></script>
 <script src="/android/app/src/main/assets/waas/convert.js"></script>
+<script src="/android/app/src/main/assets/waas/youtube.js"></script>
 <script src="/android/app/src/main/assets/waas/wa.js"></script>
 <script src="/android/app/src/main/assets/waas/library.js"></script>
 <script src="/android/app/src/main/assets/waas/packs.js"></script>

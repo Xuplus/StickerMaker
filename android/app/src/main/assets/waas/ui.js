@@ -361,6 +361,22 @@
   .res .play .ic { width: 18px; height: 18px; }
   .res .use { min-height: 36px; padding: 6px 16px; border-radius: 18px; border: none; background: var(--accent); color: var(--accent-fg); font-weight: 600; flex: none; }
 
+  .res.yt { flex-wrap: wrap; }
+  .ytopen { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 0; border: none; background: none; color: var(--fg); font: inherit; text-align: left; }
+  .thumb { position: relative; flex: none; width: 92px; height: 52px; border-radius: 8px; overflow: hidden; background: var(--fill2); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .badge { position: absolute; right: 4px; bottom: 4px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,.75); color: #fff; font-size: 11px; font-weight: 600; }
+  .ytopen .tx { min-width: 0; flex: 1; font-size: 15px; line-height: 1.25; }
+  .ytopen .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .ytopen small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .results.ytlist { max-height: 460px; }
+  .res.yt.sel > .use { display: none; }
+  .ytp { flex-basis: 100%; padding: 2px 0 4px; }
+  .ytp .range { flex: 1; min-width: 0; }
+  .ytp .yttime { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .ytp .big { margin: 8px 0; }
+  .ytp .muted:not(.err), .ytp .yttime, .res.yt.sel small { color: var(--fg); }
+
   /* Bottom bar: the next step stays in reach. */
   .dock { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--card); box-shadow: 0 -.5px 0 var(--line); animation: rise .25s cubic-bezier(.2,.8,.3,1); }
   .sheet.dark .dock { background: #1c1c1e; }
@@ -1045,6 +1061,8 @@
     const CUT = { working: false, msg: "", progress: "", cache: new Map() };
     // Adjusting the cut-out by hand (see «adjusting a photo's cut-out» below).
     const CE = { on: false, closing: false, tool: "remove", size: 0.05, ptrs: new Map(), undo: [], redo: [], sh: null, view: { z: 1, x: 0.5, y: 0.5 } };
+    // YouTube in the sound search (see «YouTube» below). site: where the search box looks.
+    const YT = { site: store.get("waas-sound-site", "memes"), q: null, find: 0, tok: 0, items: [], rows: [], next: null, loading: false, sel: null, tr: null, pl: null, pos: 0, want: false, len: 3, err: "", linked: "" };
     const cutStop = h("button", { class: "link", style: "display:none;margin-top:6px" }, T("Cancel"));
     // Video: a new trim may reach parts that were not cut out yet.
     const cutRest = h("button", { class: "btn", style: "display:none;margin-top:10px" });
@@ -1439,7 +1457,7 @@
       if (was && S.visual && S.visual.kind === "video") { vTrim.media.pause(); vTrim.setMuted(S.audioMode !== "own"); }
       renderPreview();
     }
-    function stopAll() { stopPreview(); stopPcm(); SP.tok++; SP.starting = false; soundBtn(); }
+    function stopAll() { if (YT.want) { ytPause(); ytRefresh(); } stopPreview(); stopPcm(); SP.tok++; SP.starting = false; soundBtn(); }
     playFab.addEventListener("click", () => {
       if (!S.visual) return;
       if (PV.playing || PV.starting || (S.visual.kind === "video" && !vTrim.media.paused)) { vTrim.stop(); stopPreview(); }
@@ -3114,9 +3132,16 @@
     const searchInfo = h("div", { class: "muted", style: "margin-top:6px" });
     const results = h("div", { class: "results" });
     const moreBtn = h("button", { class: "btn", textContent: T("More results"), style: "display:none;margin-top:8px" });
-    const searchBox = h("div", { style: "display:none" },
-      h("div", { class: "row nowrap", style: "margin-top:0" }, qInput, qBtn), searchInfo, results, moreBtn,
-      tip(T("Sounds from myinstants.com (community uploads). Tap play to listen, «Use» to add it.")));
+    const siteBtns = [["memes", T("Meme sounds")], ["youtube", "YouTube"]].map(([id, label]) => ({ id, b: h("button", { onclick: () => setSite(id, qInput.value.trim()) }, label) }));
+    const siteSeg = h("div", { class: "seg", style: "margin-bottom:10px" }, siteBtns.map((x) => x.b));
+    const ytInfo = h("div", { class: "muted", style: "margin-top:6px" });
+    const ytResults = h("div", { class: "results ytlist" });
+    const ytMore = h("button", { class: "btn", textContent: T("More results"), style: "display:none;margin-top:8px" });
+    const webTip = tip(T("Sounds from myinstants.com (community uploads). Tap play to listen, «Use» to add it."));
+    const ytTip = tip(T("The sound comes from YouTube, only the part you use. YouTube changes often, so this may stop working until an update."));
+    const searchBox = h("div", { style: "display:none" }, siteSeg,
+      h("div", { class: "row nowrap", style: "margin-top:0" }, qInput, qBtn), searchInfo, results, moreBtn, ytInfo, ytResults, ytMore,
+      webTip, ytTip);
     const soundSummary = h("div", { class: "muted", style: "margin-top:10px" });
     const ownNote = h("div", { class: "muted", style: "display:none;margin-top:8px" }, T("The sticker uses the clip you chose above, with its sound."));
 
@@ -3370,7 +3395,7 @@
       LAY.msg = "";
       if (m) LAY.sel = null;
       placeAddBoxes();
-      if (m === "search" && !SR.loaded && !SR.loading) runSearch("");
+      if (m === "search") firstSearch();
       refresh();
     }
     layAddBtn.addEventListener("click", () => setAdding("choose"));
@@ -3531,6 +3556,7 @@
     const setMode = (m) => {
       if (LAY.adding) setAdding(null);
       if (S.audioMode === "mic" && m !== "mic") stopRecording(true);
+      if (m !== "search") ytPause();
       S.audioMode = m;
       if (m !== "own" && S.audioFile && S.audioFileFrom !== m) { /* keep the file: lets the user switch tabs freely */ }
       vTrim.setMuted(m !== "own");
@@ -3539,7 +3565,7 @@
     ownBtn.addEventListener("click", () => setMode("own"));
     fileBtn.addEventListener("click", () => setMode("file"));
     micBtn.addEventListener("click", () => setMode("mic"));
-    webBtn.addEventListener("click", () => { setMode("search"); if (!SR.loaded && !SR.loading) runSearch(""); });
+    webBtn.addEventListener("click", () => { setMode("search"); firstSearch(); });
     noneBtn.addEventListener("click", () => setMode("none"));
     audPick.addEventListener("click", () => audInput.click());
     audInput.addEventListener("change", () => {
@@ -3713,7 +3739,7 @@
           : !SR.q ? T("Popular sounds")
           : SR.next ? T("Sounds for «{0}»", SR.q)
           : T("{0} results for «{1}»", SR.items.length, SR.q);
-        moreBtn.style.display = SR.next ? "" : "none";
+        moreBtn.style.display = SR.next && !ytOn() ? "" : "none";
         log("info", "ui:sound-search", { q: SR.q, page, results: items.length });
       } catch (e) {
         const code = /^HTTP (\d+)$/.exec(e.message || "");
@@ -3722,9 +3748,226 @@
       }
       SR.loading = false;
     }
-    qBtn.addEventListener("click", () => { qInput.blur(); runSearch(qInput.value.trim()); });
-    qInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); qInput.blur(); runSearch(qInput.value.trim()); } });
+    // What shows before searching anything.
+    const firstSearch = () => { if (ytOn()) { if (YT.q == null) ytSearch(""); } else if (!SR.loaded && !SR.loading) runSearch(""); };
+    qBtn.addEventListener("click", () => { qInput.blur(); goSearch(); });
+    qInput.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); qInput.blur(); goSearch(); } });
     moreBtn.addEventListener("click", () => runSearch(SR.q, true));
+
+    // ---------------------------------------------------------------- YouTube (in the same search)
+    // Search or paste a link, tap a video to hear it right there, slide to the moment and «Use from 0:42».
+    // The section around that moment (up to a minute) goes to the sound trimmer below, starting there.
+    const YT_BEFORE = 15, YT_AFTER = 45, YT_LENS = [1, 2, 3, 5, 10];
+    const canYt = () => { const A = bridge(); return !!(A && typeof A.youtube === "function" && WAAS.youtube); };
+    let ytInst = null;
+    const youtube = () => ytInst || (ytInst = WAAS.youtube.create({ call: (...a) => netCall(...a) }));
+    const ytAudio = h("audio", { preload: "auto" });
+    const mmss = (t) => { t = Math.max(0, Math.floor(t)); const s = String(t % 60).padStart(2, "0"), m = Math.floor(t / 60); return m < 60 ? m + ":" + s : Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") + ":" + s; };
+    const ytOn = () => YT.site === "youtube" && canYt();
+    function ytPause() { YT.want = false; ytAudio.pause(); }
+    function ytCloseItem() {
+      YT.tok++;
+      ytPause();
+      if (YT.pl) YT.pl.close();
+      Object.assign(YT, { sel: null, tr: null, pl: null, pos: 0, opening: false, taking: false, err: "" });
+    }
+    // The player under the chosen video.
+    const ytPlay = h("button", { class: "play" });
+    const ytSeek = slider(0, 100, 0.1);
+    ytSeek.setAttribute("aria-label", T("Where in the video"));
+    const ytTime = h("span", { class: "yttime" });
+    const ytUse = h("button", { class: "big" });
+    const ytNote = h("div", { class: "muted" });
+    const ytLenBtns = YT_LENS.map((n) => ({ n, b: h("button", { onclick: () => { YT.len = n; ytRefresh(); } }, n + " s") }));
+    const ytLenBox = h("div", null, h("label", { class: "f", style: "margin-top:8px" }, T("How much of it")), h("div", { class: "seg" }, ytLenBtns.map((x) => x.b)));
+    const ytBox = h("div", { class: "ytp" }, h("div", { class: "row nowrap", style: "margin-top:0" }, ytPlay, ytSeek, ytTime), ytLenBox, ytUse, ytNote);
+    function ytRefresh() {
+      const on = ytOn(), it = YT.sel;
+      siteSeg.style.display = canYt() ? "" : "none";
+      for (const x of siteBtns) x.b.classList.toggle("on", (x.id === "youtube") === on);
+      qInput.placeholder = on ? T("Search YouTube, or paste a link") : T("Meme sounds: bruh, vine boom…");
+      searchInfo.style.display = results.style.display = on ? "none" : "";
+      moreBtn.style.display = !on && SR.next && !SR.loading ? "" : "none";
+      ytInfo.style.display = on ? "" : "none";
+      ytResults.style.display = on && YT.items.length ? "" : "none";
+      ytMore.style.display = on && YT.next && !YT.loading ? "" : "none";
+      webTip.style.display = on ? "none" : "";
+      ytTip.style.display = on ? "" : "none";
+      for (const r of YT.rows) r.row.classList.toggle("sel", r.it === it);
+      if (!it) return;
+      const dur = YT.tr ? YT.tr.dur : it.dur || 0, playing = YT.want;
+      ytPlay.replaceChildren(YT.opening || (playing && ytAudio.readyState < 3 && !ytAudio.ended) ? "…" : ic(playing ? "pause" : "play"));
+      ytPlay.title = playing ? T("Pause") : T("Listen"); ytPlay.setAttribute("aria-label", ytPlay.title);
+      ytPlay.disabled = YT.opening || !YT.tr;
+      ytSeek.max = String(Math.max(1, dur));
+      ytSeek.disabled = !YT.tr;
+      setSlider(ytSeek, YT.pos);
+      ytTime.textContent = mmss(YT.pos) + " / " + mmss(dur);
+      const layer = LAY.adding === "search";
+      ytLenBox.style.display = layer ? "" : "none";
+      for (const x of ytLenBtns) x.b.classList.toggle("on", x.n === YT.len);
+      ytUse.disabled = !YT.tr || YT.taking || G.busy;
+      ytUse.textContent = YT.taking ? T("Getting the sound…") : YT.pos >= 1 ? T("Use from {0}", mmss(YT.pos)) : T("Use this sound");
+      ytNote.textContent = YT.err || (YT.opening ? T("Opening the video…") : layer ? T("Listen or slide to the moment you want, choose how much of it, and add it.")
+        : T("Listen or slide to the moment you want and tap the button. Then you choose the exact part below, with some room before and after."));
+      ytNote.classList.toggle("err", !!YT.err);
+    }
+    function ytSetPos(t) {
+      YT.pos = clamp(t, 0, Math.max(0, (YT.tr ? YT.tr.dur : 0) - 0.2));
+      if (YT.pl) ytAudio.currentTime = YT.pos;
+      ytRefresh();
+    }
+    async function ytStart() {
+      if (!YT.tr) return;
+      stopAll(); vTrim.stop(); aTrim.stop(); preview.pause();
+      YT.want = true; YT.err = "";
+      if (!YT.pl) {
+        const tok = YT.tok;
+        YT.pl = youtube().player(YT.tr, ytAudio, (e) => {
+          if (tok !== YT.tok) return;
+          log("warn", "yt:player", String(e.message || e));
+          YT.want = false; YT.pl.close(); YT.pl = null;
+          YT.err = T("Could not play it: ") + friendly(e);
+          ytRefresh();
+        });
+        ytAudio.currentTime = YT.pos;
+      } else if (ytAudio.ended) ytSetPos(0);
+      ytRefresh();
+      try { await ytAudio.play(); } catch (e) { if (e.name !== "AbortError" && YT.want) { YT.want = false; log("warn", "yt:play", String(e)); } }
+      ytRefresh();
+    }
+    ytPlay.addEventListener("click", () => { if (YT.want) { ytPause(); ytRefresh(); } else ytStart(); });
+    ytSeek.addEventListener("input", () => { YT.pos = +ytSeek.value; YT.sliding = true; ytTime.textContent = mmss(YT.pos) + " / " + mmss(YT.tr ? YT.tr.dur : 0); ytSeek.style.setProperty("--p", (YT.pos / +ytSeek.max) * 100 + "%"); });
+    // Letting go of the slider plays from there.
+    ytSeek.addEventListener("change", () => { YT.sliding = false; ytSetPos(+ytSeek.value); if (!YT.want) ytStart(); });
+    ytAudio.addEventListener("timeupdate", () => { if (YT.pl && YT.want && !YT.sliding && !ytAudio.seeking) { YT.pos = ytAudio.currentTime; ytRefresh(); } });
+    for (const k of ["playing", "waiting", "canplay"]) ytAudio.addEventListener(k, () => ytRefresh());
+    ytAudio.addEventListener("ended", () => { YT.want = false; YT.pos = 0; ytRefresh(); });
+    // Opens a video under its row, playing. use: take its sound straight away.
+    async function ytPick(it, o = {}) {
+      if (YT.sel === it && !YT.err) { if (o.use) return ytTake(); if (YT.want) { ytPause(); ytRefresh(); } else ytStart(); return; }
+      ytCloseItem();
+      const tok = YT.tok, r = YT.rows.find((x) => x.it === it);
+      YT.sel = it; YT.opening = true; YT.pos = o.t || 0;
+      if (r) r.row.append(ytBox);
+      ytRefresh();
+      try {
+        const tr = await youtube().open(it.id);
+        if (tok !== YT.tok) return;
+        YT.tr = tr; YT.opening = false;
+        YT.pos = Math.min(YT.pos, Math.max(0, tr.dur - 1));
+        if (!it.title) { it.title = tr.title; it.by = tr.by; it.dur = tr.dur; if (r) r.label(); }
+        ytRefresh();
+        if (o.use) ytTake(); else ytStart();
+      } catch (e) {
+        if (tok !== YT.tok) return;
+        YT.opening = false;
+        YT.err = ytWhy(e);
+        log("warn", "yt:open-error", { id: it.id, why: String(e.message || e) });
+        ytRefresh();
+      }
+    }
+    const ytWhy = (e) => { const m = /^HTTP (\d+)$/.exec(e.message || ""); return m ? T("YouTube didn't answer (error {0}). Try again in a moment.", m[1]) : friendly(e); };
+    async function ytTake() {
+      const tr = YT.tr, tok = YT.tok, pos = YT.pos;
+      if (!tr || YT.taking || G.busy) return;
+      ytPause();
+      YT.taking = true; YT.err = "";
+      ytRefresh();
+      try {
+        const layer = LAY.adding === "search";
+        const a = layer ? pos : tr.dur <= YT_BEFORE + YT_AFTER ? 0 : Math.max(0, pos - YT_BEFORE), b = layer ? pos + YT.len : tr.dur <= YT_BEFORE + YT_AFTER ? tr.dur : pos + YT_AFTER;
+        const s = await youtube().section(tr, a, b);
+        if (tok !== YT.tok) return;
+        YT.taking = false;
+        if (layer) { await addLayer(s.file, LAY.cursor); ytRefresh(); return; }
+        await setAudioFile(s.file, "search", { own: true });
+        if (S.audioFile !== s.file) throw new Error(T("The sound of this video can't be read. Try another one."));
+        const start = pos - s.a;
+        aTrim.setRange(start, Math.min(aTrim.dur, start + (tr.dur <= 30 && pos < 0.5 ? 30 : DEFAULT_LEN)));
+        ptoast(T("Sound added. Choose the exact part here."));
+        refresh();
+        requestAnimationFrame(() => aTrim.el.scrollIntoView({ behavior: "smooth", block: "center" }));
+      } catch (e) {
+        if (tok !== YT.tok) return;
+        YT.err = T("Could not get it: ") + ytWhy(e);
+        log("warn", "yt:take-error", String(e.message || e));
+      }
+      YT.taking = false;
+      ytRefresh();
+    }
+    ytUse.addEventListener("click", ytTake);
+    function ytRow(it) {
+      const img = h("img", { alt: "", loading: "lazy", src: "/__waas_shared__/yt/" + it.id + ".jpg" });
+      img.addEventListener("error", () => { img.style.visibility = "hidden"; });
+      const badge = h("span", { class: "badge" }), name = h("span", { class: "t" }), by = h("small");
+      const open = h("button", { class: "ytopen" }, h("span", { class: "thumb" }, img, badge), h("span", { class: "tx" }, name, by));
+      const use = h("button", { class: "use", textContent: T("Use") });
+      const row = h("div", { class: "res yt" }, open, use);
+      const label = () => { name.textContent = it.title || T("YouTube video"); by.textContent = it.by || ""; badge.textContent = it.dur ? mmss(it.dur) : ""; badge.style.display = it.dur ? "" : "none"; };
+      label();
+      open.addEventListener("click", () => ytPick(it));
+      use.addEventListener("click", () => ytPick(it, { use: true }));
+      return { it, row, label };
+    }
+    function ytList(items) {
+      for (const it of items) { YT.items.push(it); const r = ytRow(it); YT.rows.push(r); ytResults.append(r.row); }
+    }
+    function ytClear() { ytCloseItem(); YT.items = []; YT.rows = []; YT.next = null; ytResults.replaceChildren(); }
+    async function ytSearch(q, more) {
+      const lk = !more && WAAS.youtube.link(q);
+      if (lk) {
+        YT.find++; YT.loading = false;
+        ytClear(); YT.q = q; ytInfo.textContent = "";
+        const it = { id: lk.id, title: "", by: "", dur: 0 };
+        ytList([it]);
+        ytPick(it, { t: lk.t });
+        return;
+      }
+      if (more && YT.loading) return;
+      const n = ++YT.find;
+      if (!more) { ytClear(); YT.q = q; }
+      if (!q) { YT.loading = false; ytInfo.textContent = T("Search for a video, or paste its link."); ytRefresh(); return; }
+      YT.loading = true;
+      ytInfo.textContent = more ? T("Loading more…") : T("Searching «{0}»…", q);
+      ytRefresh();
+      try {
+        const r = await youtube().search(q, more ? YT.next : null);
+        if (n !== YT.find) return;
+        const items = r.items.filter((x) => !YT.items.some((y) => y.id === x.id));
+        ytList(items);
+        YT.next = items.length ? r.next : null;
+        ytInfo.textContent = YT.items.length ? T("Tap a video to listen.") : T("Nothing found for «{0}»", q);
+        log(r.any ? "info" : "warn", "yt:search", { q, results: items.length, any: r.any });
+      } catch (e) {
+        if (n !== YT.find) return;
+        ytInfo.textContent = ytWhy(e);
+        log("warn", "yt:search-error", String(e.message || e));
+      }
+      YT.loading = false;
+      ytRefresh();
+    }
+    ytMore.addEventListener("click", () => ytSearch(YT.q, true));
+    function setSite(id, q) {
+      if (id !== YT.site) { YT.site = id; store.set("waas-sound-site", id); if (id !== "youtube") ytPause(); else preview.pause(); }
+      if (ytOn()) { if (q !== YT.q) ytSearch(q); } else if (q !== SR.q || !SR.loaded) runSearch(q);
+      ytRefresh();
+    }
+    // The search box: on the site chosen above it. A pasted YouTube link opens by itself, on either.
+    function goSearch() {
+      const q = qInput.value.trim();
+      if (canYt() && WAAS.youtube.link(q)) { YT.site = "youtube"; store.set("waas-sound-site", "youtube"); }
+      if (ytOn()) ytSearch(q); else runSearch(q);
+    }
+    qInput.addEventListener("input", () => {
+      const lk = canYt() && WAAS.youtube.link(qInput.value);
+      if (!lk) { YT.linked = ""; return; }
+      if (YT.linked === lk.id) return;
+      YT.linked = lk.id;
+      qInput.blur();
+      goSearch();
+    });
+    refreshers.add(ytRefresh);
 
     async function setAudioFile(file, from, o = {}) {
       await run("audio", async () => {
@@ -6047,6 +6290,7 @@
       _history: H,
       _lib: LIB,
       _openLibrary: (tab) => openLibrary(tab),
+      _yt: { YT, audio: ytAudio, start: () => ytStart(), seek: (t) => ytSetPos(t) },
       _packs: { PK, sync: (id, o) => syncPack(id, o), open: (id) => openPack(id), pick: (id) => pickForPack(id), list: () => renderPacks() },
       _aTrim: aTrim,
       _setFx: (patch) => setFx(patch),

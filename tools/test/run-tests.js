@@ -52,6 +52,9 @@ d.ellipse((168, 368, 214, 414), fill=(235, 180, 140))
 d.ellipse((245, 95, 355, 205), fill=(235, 180, 140))
 d.ellipse((275, 135, 290, 150), fill=(30, 30, 30)); d.ellipse((310, 135, 325, 150), fill=(30, 30, 30))
 im.save(${JSON.stringify(path.join(MEDIA, "figure.png"))})`]);
+  // A «YouTube» sound: 90 s in 10 s pieces with an index, a different note every 5 s (300, 400, 500… Hz).
+  if (!fs.existsSync(path.join(MEDIA, "yt.mp4")))
+    ff(["-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*(300+100*floor(t/5))*t):s=48000:d=90", "-c:a", "libopus", "-b:a", "64k", "-strict", "-2", "-movflags", "+frag_keyframe+empty_moov+default_base_moof+global_sidx", "-frag_duration", "10000000", "yt.mp4"]);
   // Two people: standing apart, and side by side touching.
   for (const [name, dx] of [["two.png", 0], ["touching.png", 100]]) if (!fs.existsSync(path.join(MEDIA, name)))
     execFileSync("python3", ["-c", `
@@ -1652,6 +1655,137 @@ async function cutoutTests(browser, base) {
   await page.waitForFunction(() => WAAS.ui._state.visual?.file.name === "lr.png", null, { timeout: 30000 });
   await page.waitForTimeout(200);
   check("cut-out: no tab when it cannot be used", await tab.isHidden(), "");
+  await ctx.close();
+}
+
+// Sounds from YouTube: search or paste a link, listen at any moment, use the section around it.
+async function youtubeTests(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => { errors.push(e.message); console.log("pageerror:", e.message); });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1&wa=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.youtube);
+  const links = await page.evaluate(() => ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtu.be/dQw4w9WgXcQ?si=abc&t=43", "https://m.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ&t=1m5s", "https://youtube.com/shorts/dQw4w9WgXcQ?feature=share", "Look: https://youtu.be/dQw4w9WgXcQ", "bruh", "https://example.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/short"].map((x) => { const l = WAAS.youtube.link(x); return l ? l.id + "@" + l.t : null; }));
+  check("youtube: understands every kind of link, with its moment", links.join() === "dQw4w9WgXcQ@0,dQw4w9WgXcQ@43,dQw4w9WgXcQ@65,dQw4w9WgXcQ@0,dQw4w9WgXcQ@0,,,", links.join());
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "wide.png"));
+  await page.waitForFunction(() => WAAS.ui._state.visual, null, { timeout: 30000 });
+  await page.getByRole("button", { name: "Search", exact: true }).first().click();
+  const box = page.locator("#waas-root input[type=search]").first();
+  const yt = (fn, arg) => page.evaluate(`(${fn})(WAAS.ui._yt, ${JSON.stringify(arg ?? null)})`);
+  // (Not waitForFunction: with WhatsApp's page rules it can't take a function put together here.)
+  const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (!(await yt(fn))) { if (Date.now() - t0 > ms) throw new Error("waited too long for " + fn + ": " + JSON.stringify(await yt((y) => ({ t: y.audio.currentTime, err: y.YT.err, n: y.YT.items.length, want: y.YT.want })))); await page.waitForTimeout(50); } };
+  const big = page.locator("#waas-root .ytp .big");
+  // The note (Hz) of the sound chosen, d seconds into the clip.
+  const note = (d) => page.evaluate(async (d) => {
+    const b = await WAAS._internals.decodeAudioFile(WAAS.ui._state.audioFile), x = b.getChannelData(0), s0 = Math.round((WAAS.ui._aTrim.start + d) * b.sampleRate), n = Math.round(b.sampleRate / 2);
+    let up = 0; for (let i = s0 + 1; i < s0 + n; i++) if (x[i - 1] < 0 && x[i] >= 0) up++;
+    return up * 2;
+  }, d);
+
+  await page.locator("#waas-root .seg button", { hasText: "YouTube" }).click();
+  check("youtube: the search says what it takes", await box.getAttribute("placeholder") === "Search YouTube, or paste a link", "");
+  await box.fill("boom"); await box.press("Enter");
+  await until((y) => y.YT.items.length === 3);
+  const list = await page.evaluate(() => [...WAAS.ui._root.querySelectorAll(".ytlist .res")].map((r) => r.querySelector(".t").textContent + "|" + r.querySelector("small").textContent + "|" + r.querySelector(".badge").textContent));
+  check("youtube: results with title, channel and length; live videos are left out", list.join() === "boom one|Channel|1:30,Not available|Channel|0:10,Two|Channel|1:02:03", list.join());
+  await page.locator("#waas-root button", { hasText: "More results" }).locator("visible=true").click();
+  await until((y) => y.YT.items.length === 4);
+  check("youtube: «More results» adds the next page", await page.locator("#waas-root .ytlist").getByText("Another page").isVisible(), "");
+
+  // Tap a video: it opens in place and plays.
+  await page.locator("#waas-root .ytopen").first().click();
+  await until((y) => y.YT.pos > 1.1);
+  check("youtube: tapping a video plays it right there", await yt((y) => y.YT.want && !y.audio.paused) && /^Use from 0:0/.test(await big.textContent()), await big.textContent());
+  const client = await page.evaluate(() => __bridgeCalls.filter((c) => c[0] === "youtube" && c[1] === "player").map((c) => [c[2].videoId, c[3]["X-Goog-Visitor-Id"]]));
+  check("youtube: asks for the sound once, and never for the whole file", client.length === 1 && client[0][0] === "tonesvideo1" && client[0][1] === "V1" && await page.evaluate(() => __bridgeCalls.filter((c) => c[0] === "youtubeBytes").length < 6 && __bridgeCalls.every((c) => c[0] !== "youtubeBytes" || !/dub/.test(c[1]))), JSON.stringify(client));
+  await page.screenshot({ path: path.join(OUT, "youtube-1-playing.png") });
+  await yt((y) => y.seek(52));
+  await until((y) => y.audio.currentTime > 52.4);
+  await page.locator("#waas-root .ytp .play").click();
+  check("youtube: jump to any moment, and pause", await yt((y) => y.audio.paused && !y.YT.want), "");
+  await yt((y) => y.seek(52));
+  check("youtube: the button says from when", await big.textContent() === "Use from 0:52", await big.textContent());
+  await big.click();
+  await page.waitForFunction(() => WAAS.ui._state.audioFile && !WAAS.ui._yt.YT.taking, null, { timeout: 30000 });
+  const u = await page.evaluate(() => ({ name: WAAS.ui._state.audioFile.name, a: WAAS.ui._aTrim.start, len: WAAS.ui._aTrim.len, dur: WAAS.ui._aTrim.dur }));
+  const n0 = await note(0.2), n1 = await note(3.2);
+  check("youtube: the section starts at that very moment, with room to move it", Math.abs(u.a - 15) < 0.05 && Math.abs(u.len - 10) < 0.05 && Math.abs(u.dur - 53) < 0.3 && u.name === "Tones a test.ogg" && Math.abs(n0 - 1300) < 15 && Math.abs(n1 - 1400) < 15, JSON.stringify({ ...u, n0, n1 }));
+  await page.waitForFunction(() => { const r = WAAS.ui._root.querySelector(".track.audio").getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }, null, { timeout: 5000 });
+  check("youtube: and the trimmer comes into view, saying what to do", /Choose the exact part/.test(await page.evaluate(() => WAAS.ui._root.querySelector(".toast").textContent)), "");
+  await page.screenshot({ path: path.join(OUT, "youtube-2-used.png") });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(18, 20));
+
+  // The sticker, and My stickers.
+  const settled = () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 15000 });
+  await settled();
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
+  const st = await page.evaluate(async () => {
+    const r = WAAS.ui._state.result, b = await new OfflineAudioContext(1, 48000, 48000).decodeAudioData(await r.ogg.arrayBuffer()), x = b.getChannelData(0);
+    let up = 0; for (let i = 24001; i < 72000; i++) if (x[i - 1] < 0 && x[i] >= 0) up++;
+    const rec = await WAAS.lib.get(r.libId);
+    return { dur: b.duration, hz: up, files: rec.fileIds.length };
+  });
+  check("youtube: the sticker has exactly the part chosen", Math.abs(st.dur - 2) < 0.1 && Math.abs(st.hz - 1400) < 15, JSON.stringify(st));
+  await page.reload();
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.lib);
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator("#waas-root header").getByRole("button", { name: "My stickers" }).click();
+  await page.locator("#waas-root .ltile").first().click();
+  await page.getByRole("button", { name: "Edit again" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.audioFile && !WAAS.ui._history.restoring, null, { timeout: 30000 });
+  await settled();
+  check("youtube: «Edit again» brings the section back without asking YouTube", Math.abs(await page.evaluate(() => WAAS.ui._aTrim.start) - 18) < 0.05 && await page.evaluate(() => !__bridgeCalls.some((c) => c[0] === "youtubeBytes")), "");
+
+  // Pasting a link opens it by itself, at its moment. An old link to the sound is renewed.
+  await page.evaluate(() => { window.__ytExpired = 1; });
+  await box.fill("https://youtu.be/tonesvideo9?t=31");
+  await until((y) => y.audio.currentTime > 31.3);
+  check("youtube: a pasted link plays from its moment, without pressing Search", await page.locator("#waas-root .ytlist .t").textContent() === "Tones / a test" && await page.evaluate(() => __bridgeCalls.filter((c) => c[0] === "youtube" && c[1] === "player").length) === 2, "");
+  await page.evaluate(() => WAAS.ui.hide());
+  await page.waitForTimeout(100);
+  check("youtube: closing the panel stops it", await yt((y) => y.audio.paused), "");
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator("#waas-root .srcseg").getByRole("button", { name: "File" }).click();
+  await page.locator("#waas-root .srcseg").getByRole("button", { name: "Search" }).click();
+  await page.locator("#waas-root .ytp .play").click();
+  await until((y) => !y.audio.paused);
+  await page.locator("#waas-root .srcseg").getByRole("button", { name: "File" }).click();
+  check("youtube: another sound source stops it too", await yt((y) => y.audio.paused), "");
+  await page.locator("#waas-root .srcseg").getByRole("button", { name: "Search" }).click();
+
+  // As an extra sound: just that much of it.
+  await page.evaluate(() => { WAAS.ui._yt.seek(61); });
+  await page.getByRole("button", { name: /^Add a sound/ }).first().click();
+  await page.locator("#waas-root").getByRole("button", { name: "Search", exact: true }).locator("visible=true").nth(1).click().catch(() => {});
+  await page.waitForFunction(() => WAAS.ui._lay.adding === "search", null, { timeout: 5000 });
+  await page.locator("#waas-root .ytp .seg button", { hasText: /^2 s$/ }).click();
+  await big.click();
+  await page.waitForFunction(() => WAAS.ui._state.layers.length === 1, null, { timeout: 30000 });
+  const ly = await page.evaluate(() => ({ len: WAAS.ui._state.layers[0].len, name: WAAS.ui._state.layers[0].name }));
+  check("youtube: as an extra sound, exactly the length chosen", Math.abs(ly.len - 2) < 0.1, JSON.stringify(ly));
+
+  // What can go wrong is explained.
+  await box.fill("refused"); await box.press("Enter");
+  await until((y) => y.YT.items.length === 3);
+  await page.locator("#waas-root .ytopen").nth(1).click();
+  await until((y) => !!y.YT.err);
+  check("youtube: a refused video says so and what to try", /Try another one/.test(await page.locator("#waas-root .ytp .err").textContent()) && await big.isDisabled(), "");
+  await page.locator("#waas-root .ytlist .use").first().click();
+  await page.waitForFunction(() => WAAS.ui._state.audioFile && WAAS.ui._aTrim.start === 0 && !WAAS.ui._yt.YT.taking, null, { timeout: 30000 });
+  check("youtube: «Use» on a result takes it from the start in one tap", Math.abs(await note(0.2) - 300) < 15, "");
+  await box.fill("zzz"); await box.press("Enter");
+  await page.getByText("Nothing found for «zzz»").waitFor({ timeout: 5000 });
+  await page.evaluate(() => { window.__ytDown = true; });
+  await box.fill("down"); await box.press("Enter");
+  await page.getByText(/YouTube didn't answer \(error 500\)/).waitFor({ timeout: 5000 });
+  check("youtube: nothing found, and YouTube not answering, are told apart", true, "");
+  await page.locator("#waas-root .seg button", { hasText: "Meme sounds" }).click();
+  await page.waitForFunction(() => WAAS.ui._root.querySelectorAll(".results:not(.ytlist) .res").length === 3, null, { timeout: 5000 });
+  check("youtube: meme sounds are one tap away, with the same search", await page.getByText(/results for «down»/).isVisible(), "");
+  check("youtube: no errors", errors.length === 0, errors.join("; "));
   await ctx.close();
 }
 
@@ -3300,6 +3434,7 @@ async function smartPageTests(browser, base) {
     if (want("parts")) await partsTests(browser, base);
     if (want("cutparts")) await cutPartsTests(browser, base);
     if (want("smart")) await smartTests(browser, base);
+    if (want("youtube")) await youtubeTests(browser, base);
     if (want("packs")) await packsTests(browser, base);
     if (want("lang")) await langTests(browser, base);
     if (want("link")) await linkTests(browser, base);
