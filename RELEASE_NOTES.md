@@ -1,7 +1,11 @@
-- **Sound search works again.** myinstants.com, where the meme sounds come from, started refusing apps without a key, so searching showed "HTTP 401". The app now reads the site's normal search pages instead, as a browser would.
-- With the app in Spanish, the sounds listed before you search are the ones popular in Spain.
+- **Choose who stays in the sticker.** After *Remove the background*, tap **Take out or bring back parts**: tap a person to take them out, keep only one, or bring something back. **Erase** and **Restore** are brushes for the details, and pinching zooms in.
+- When people touch, **Smart select** (the same optional download as in Parts) tells them apart.
+- **The button that opens the panel no longer disappears** after changing the language or reloading WhatsApp.
+- **Text boxes, like the sound search, keep the cursor.** WhatsApp's page could take it away, so the keyboard didn't come up.
 
 **Español**
 
-- **La búsqueda de sonidos vuelve a funcionar.** myinstants.com, de donde vienen los sonidos de memes, empezó a rechazar las apps sin clave, así que la búsqueda mostraba «HTTP 401». Ahora la app lee las páginas de búsqueda normales de la web, como lo haría un navegador.
-- Con la app en español, los sonidos que salen antes de buscar son los populares en España.
+- **Elige quién se queda en el sticker.** Después de *Quitar el fondo*, toca **Quitar o recuperar partes**: toca a una persona para quitarla, deja solo a una o recupera algo. **Borrar** y **Restaurar** son pinceles para los detalles, y al pellizcar te acercas.
+- Si las personas se tocan, la **Selección inteligente** (la misma descarga opcional que en Partes) las distingue.
+- **El botón que abre el panel ya no desaparece** al cambiar de idioma o recargar WhatsApp.
+- **Los cuadros de texto, como la búsqueda de sonidos, conservan el cursor.** La página de WhatsApp podía quitárselo y el teclado no salía.

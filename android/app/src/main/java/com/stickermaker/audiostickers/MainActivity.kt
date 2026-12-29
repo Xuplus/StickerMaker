@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
         // Behind the status and navigation bars while the panel is open: the panel's own background.
         const val PANEL_LIGHT = 0xFFF2F2F7.toInt()
         const val PANEL_DARK = 0xFF000000.toInt()
-        val SCRIPT_FILES = listOf("i18n.js", "i18n-es.js", "theme.js", "logger.js", "effects.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "packs.js", "ui.js", "link.js", "main.js")
+        val SCRIPT_FILES = listOf("i18n.js", "i18n-es.js", "theme.js", "logger.js", "focus.js", "effects.js", "cutedit.js", "matte.js", "parts.js", "smart.js", "audiofx.js", "slides.js", "convert.js", "wa.js", "library.js", "packs.js", "ui.js", "link.js", "main.js")
         // Smart select for moving parts: EdgeTAM (Apache-2.0) as ONNX, fp16, from a pinned revision of
         // onnx-community/EdgeTAM-ONNX on Hugging Face. Downloaded once on request, checked byte for byte.
         const val SMART_URL = "https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/9c77c7bff7fd0f3079585fa17af7f730ddc531ed/onnx/"
@@ -400,6 +400,12 @@ class MainActivity : ComponentActivity() {
                 return true
             }
 
+            // A new page starts with the panel closed (it may have been open: Settings can reload WhatsApp),
+            // so the button that opens it has to be there again.
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                showPanel(false)
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 if (!docStartInjected && url.startsWith(WA_URL)) view.evaluateJavascript(injectedScript, null)
                 deliverShared()
@@ -533,6 +539,20 @@ class MainActivity : ComponentActivity() {
         }
         // After the zoom-out has been applied: no more pinching while the panel is open.
         web.postDelayed({ if (panelOpen) s.setSupportZoom(false) }, 250)
+    }
+
+    /** The panel opened or closed: colours, zoom and the floating button follow. */
+    private fun showPanel(visible: Boolean) {
+        panelOpen = visible
+        applyTheme()
+        lockZoom(visible)
+        if (visible) fab.visibility = View.GONE
+        else if (fab.visibility != View.VISIBLE) {
+            // Pops back in once the panel has slid away.
+            fab.scaleX = 0.6f; fab.scaleY = 0.6f; fab.alpha = 0f
+            fab.visibility = View.VISIBLE
+            fab.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(180).setDuration(220).start()
+        }
     }
 
     private fun layoutWidth(): Int = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_LAYOUT, DEFAULT_LAYOUT)
@@ -1306,18 +1326,7 @@ class MainActivity : ComponentActivity() {
         /** Hides the floating button while the panel is open (it would cover the panel's buttons). */
         @JavascriptInterface
         fun panelVisible(visible: Boolean) {
-            runOnUiThread {
-                panelOpen = visible
-                applyTheme()
-                lockZoom(visible)
-                if (visible) fab.visibility = View.GONE
-                else if (fab.visibility != View.VISIBLE) {
-                    // Pops back in once the panel has slid away.
-                    fab.scaleX = 0.6f; fab.scaleY = 0.6f; fab.alpha = 0f
-                    fab.visibility = View.VISIBLE
-                    fab.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(180).setDuration(220).start()
-                }
-            }
+            runOnUiThread { showPanel(visible) }
         }
     }
 }

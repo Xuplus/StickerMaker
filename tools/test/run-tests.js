@@ -52,6 +52,19 @@ d.ellipse((168, 368, 214, 414), fill=(235, 180, 140))
 d.ellipse((245, 95, 355, 205), fill=(235, 180, 140))
 d.ellipse((275, 135, 290, 150), fill=(30, 30, 30)); d.ellipse((310, 135, 325, 150), fill=(30, 30, 30))
 im.save(${JSON.stringify(path.join(MEDIA, "figure.png"))})`]);
+  // Two people: standing apart, and side by side touching.
+  for (const [name, dx] of [["two.png", 0], ["touching.png", 100]]) if (!fs.existsSync(path.join(MEDIA, name)))
+    execFileSync("python3", ["-c", `
+from PIL import Image, ImageDraw
+im = Image.new('RGB', (800, 600), (150, 200, 240)); d = ImageDraw.Draw(im)
+def person(x, shirt, hair):
+    d.rectangle((x - 45, 420, x - 8, 580), fill=(60, 60, 70)); d.rectangle((x + 8, 420, x + 45, 580), fill=(60, 60, 70))
+    d.rounded_rectangle((x - 75, 220, x + 75, 440), 30, fill=shirt)
+    d.rectangle((x - 20, 200, x + 20, 230), fill=(235, 180, 140))
+    d.ellipse((x - 55, 90, x + 55, 210), fill=hair); d.ellipse((x - 45, 110, x + 45, 210), fill=(235, 180, 140))
+    d.ellipse((x - 25, 145, x - 12, 158), fill=(30, 30, 30)); d.ellipse((x + 12, 145, x + 25, 158), fill=(30, 30, 30))
+person(${220 + dx}, (200, 40, 50), (90, 50, 20)); person(${580 - dx + (dx ? -15 : 0)}, (40, 60, 200), (240, 210, 90))
+im.save(${JSON.stringify(path.join(MEDIA, name))})`]);
   if (!fs.existsSync(path.join(MEDIA, "face.png")))
     execFileSync("python3", ["-c", `
 from PIL import Image, ImageDraw
@@ -1642,6 +1655,251 @@ async function cutoutTests(browser, base) {
   await ctx.close();
 }
 
+// Adjusting a photo's cut-out: take a person out, keep only one, bring back, brush; one undo step; My stickers.
+async function cutAdjustSetup(browser, base, media) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => { errors.push(e.message); console.log("pageerror:", e.message); });
+  await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1&wa=1");
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.cutedit);
+  await page.evaluate(() => { window.__cutBg = [150, 200, 240]; WAAS.ui.show(); });
+  const T = {
+    ctx, page, errors,
+    settled: () => page.waitForFunction(() => { const H = WAAS.ui._history; return H.idx >= 0 && H.stack[H.idx].key === JSON.stringify(WAAS.ui._snapshot()); }, null, { timeout: 15000 }),
+    toast: () => page.evaluate(() => WAAS.ui._root.querySelector(".toast").textContent),
+    pane: () => page.locator("#waas-root .pane:visible").first(),
+    finger: (steps) => page.evaluate(async (steps) => {
+      const el = WAAS.ui._root.querySelector(".crop"), r = el.getBoundingClientRect();
+      for (const [type, id, x, y] of steps) {
+        el.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: r.left + x * r.width, clientY: r.top + y * r.height, bubbles: true, composed: true, pointerType: "touch", isPrimary: id === 1 }));
+        await new Promise((res) => setTimeout(res, 15));
+      }
+    }, steps),
+    // Is this spot of the photo (in its own pixels, 800×600) in the cut-out being adjusted?
+    on: (x, y) => page.evaluate(([x, y]) => { const C = WAAS.ui._parts.CE; return C.mask[Math.floor((y / 600) * C.h) * C.w + Math.floor((x / 800) * C.w)] > 127; }, [x, y]),
+    // How much of the current picture is each shirt's colour (red, blue).
+    shirts: (blob = "WAAS.ui._state.visual.file") => page.evaluate(async (what) => {
+      const b = await createImageBitmap((0, eval)(what)), c = new OffscreenCanvas(b.width, b.height), x = c.getContext("2d"); x.drawImage(b, 0, 0);
+      const d = x.getImageData(0, 0, b.width, b.height).data;
+      let red = 0, blue = 0, sky = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { if (d[i] > 160 && d[i + 1] < 90 && d[i + 2] < 100) red++; if (d[i] < 90 && d[i + 1] < 100 && d[i + 2] > 160) blue++; if (Math.abs(d[i] - 150) < 12 && Math.abs(d[i + 1] - 200) < 12 && Math.abs(d[i + 2] - 240) < 12) sky++; }
+      const n = b.width * b.height; return { red: +(red / n).toFixed(3), blue: +(blue / n).toFixed(3), sky: +(sky / n).toFixed(3), w: b.width, h: b.height };
+    }, blob),
+    ready: () => page.waitForFunction(() => { const C = WAAS.ui._parts.CE; return !WAAS.ui._root.querySelector("#create").disabled && (!C.on || !C.closing); }, null, { timeout: 30000 }),
+  };
+  // Photo pixels → the square (0..1), the whole photo showing.
+  T.at = (x, y) => [x / 800, (y + 100) / 800];
+  T.tap = (x, y) => { const p = T.at(x, y); return T.finger([["pointerdown", 1, ...p], ["pointerup", 1, ...p]]); };
+  T.open = async () => { await T.pane().getByRole("button", { name: "Take out or bring back parts" }).click(); await page.waitForFunction(() => WAAS.ui._parts.CE.on); await T.ready(); };
+  T.done = async () => { await page.locator("#waas-root .pdone").click(); await page.waitForFunction(() => !WAAS.ui._parts.CE.on, null, { timeout: 30000 }); await T.settled(); };
+  T.undo = () => page.locator("#waas-root header").getByRole("button", { name: "Undo" });
+  T.redo = () => page.locator("#waas-root header").getByRole("button", { name: "Redo" });
+  await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, media));
+  await page.waitForFunction(() => WAAS.ui._state.visual && WAAS.ui._state.visual.kind === "image", null, { timeout: 30000 });
+  await page.locator('#waas-root input[accept="audio/*,video/*"]').setInputFiles(path.join(MEDIA, "tone.mp3"));
+  await page.waitForFunction(() => WAAS.ui._state.audioFile, null, { timeout: 30000 });
+  await page.evaluate(() => WAAS.ui._aTrim.setRange(0, 2));
+  await page.locator("#waas-root .tabs").getByRole("button", { name: "Cut out" }).click();
+  await page.getByRole("button", { name: /Remove the background/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.edge && WAAS.ui._state.visual.edge.orig && !WAAS.ui._root.querySelector("#create").disabled, null, { timeout: 30000 });
+  await T.settled();
+  return T;
+}
+
+async function cutAdjustTests(browser, base) {
+  const T = await cutAdjustSetup(browser, base, "two.png"), { page } = T;
+  const s0 = await T.shirts();
+  check("adjust: the automatic cut-out has both people, and the tab offers to adjust it", s0.red > 0.05 && s0.blue > 0.05 && /Take out or bring back parts/.test(await T.pane().innerText()), JSON.stringify(s0));
+  // A moving part on the person who stays: it must stay on them.
+  const spot = () => page.evaluate(() => { // where the part is, in the original photo's pixels
+    const v = WAAS.ui._state.visual, e = v.edge, p = WAAS.ui._state.parts[0], er = WAAS.fx.edgeRect(e.bw, e.bh, e.outline, e.shadow), L = Math.max(v.info.width, v.info.height);
+    const ix = 0.5 + ((p.x - 0.5) * L) / v.info.width, iy = 0.5 + ((p.y - 0.5) * L) / v.info.height;
+    return [(e.box.x + (er.x + ix * er.w) * e.box.w) * 800, (e.box.y + (er.y + iy * er.h) * e.box.h) * 600].map(Math.round);
+  });
+  await page.evaluate(() => { const B = WAAS.ui._root.querySelector(".crop").clientWidth; WAAS.ui._parts.addAt(B * 0.75, B * 0.5); });
+  await page.locator("#waas-root .tabs").getByRole("button", { name: "Cut out" }).click();
+  await T.settled();
+  const p0 = await spot();
+
+  await T.open();
+  await page.screenshot({ path: path.join(OUT, "adjust-1-open.png") });
+  const pane1 = await T.pane().innerText();
+  check("adjust: it opens with tap tools, the brush and what to do, and hides the rest", /Take out/.test(pane1) && /Keep only/.test(pane1) && /Bring back/.test(pane1) && /Erase/.test(pane1) && /Restore/.test(pane1) && /tap the one you don't want/.test(pane1) && !/White outline/.test(pane1), pane1);
+  await T.tap(220, 320);
+  check("adjust: tapping one of two people takes out exactly them (no download needed)",
+    !(await T.on(220, 320)) && !(await T.on(220, 150)) && !(await T.on(195, 560)) && (await T.on(580, 320)) && (await T.on(580, 150)) && (await T.on(555, 560)), "");
+  await page.screenshot({ path: path.join(OUT, "adjust-2-one.png") });
+  await T.tap(220, 320);
+  check("adjust: tapping what is already out says so", /already out/.test(await T.toast()), await T.toast());
+  await T.undo().click();
+  check("adjust: the undo arrow takes back the last tap", (await T.on(220, 320)) && await T.undo().isDisabled(), "");
+  await T.redo().click();
+  check("adjust: and redo repeats it", !(await T.on(220, 320)), "");
+  await T.pane().getByRole("button", { name: "Bring back" }).click();
+  await T.tap(220, 320);
+  check("adjust: «Bring back» returns a person whole", (await T.on(220, 320)) && (await T.on(220, 100)) && (await T.on(195, 570)), "");
+  await T.pane().getByRole("button", { name: "Keep only" }).click();
+  await T.tap(580, 320);
+  check("adjust: «Keep only» leaves just the one you tap", !(await T.on(220, 320)) && (await T.on(580, 320)), "");
+  await T.tap(580, 320);
+  check("adjust: with one person left, a tap changes nothing and says what to do", /all one piece/i.test(await T.toast()), await T.toast());
+
+  // The brush: restore a bit of the wall, erase a leg. A pinch that starts as a dab leaves no paint.
+  await T.pane().getByRole("button", { name: "Restore" }).click();
+  await T.finger([["pointerdown", 1, ...T.at(400, 300)], ["pointermove", 1, ...T.at(430, 300)], ["pointermove", 1, ...T.at(460, 300)], ["pointerup", 1, ...T.at(460, 300)]]);
+  check("adjust: «Restore» paints the photo back, even what the phone cut away", (await T.on(400, 300)) && (await T.on(445, 300)) && !(await T.on(400, 400)), "");
+  await T.pane().getByRole("button", { name: "Erase" }).click();
+  await T.pane().getByRole("button", { name: "Large" }).click();
+  await T.finger([["pointerdown", 1, ...T.at(400, 300)], ["pointermove", 1, ...T.at(455, 300)], ["pointerup", 1, ...T.at(455, 300)]]);
+  check("adjust: «Erase» paints it away, with the size chosen", !(await T.on(400, 300)) && !(await T.on(455, 300)) && (await T.on(580, 320)), "");
+  await T.finger([["pointerdown", 1, 0.7, 0.5], ["pointerdown", 2, 0.75, 0.5], ["pointermove", 2, 0.85, 0.5], ["pointerup", 2, 0.85, 0.5], ["pointerup", 1, 0.7, 0.5]]);
+  const z = await page.evaluate(() => WAAS.ui._parts.CE.view.z);
+  check("adjust: two fingers zoom in and paint nothing", z > 2 && (await T.on(580, 320)) && (await T.on(560, 300)) && await page.locator("#waas-root .pzoom").isVisible(), String(z));
+  await page.locator("#waas-root .pzoom").click();
+  await T.finger([["pointerdown", 1, 0, 0.5], ...Array.from({ length: 60 }, (_, i) => ["pointermove", 1, i % 2, 0.1 + i / 70]), ["pointerup", 1, 1, 1]]);
+  check("adjust: erasing everything is refused", /leave nothing/.test(await T.toast()) && (await T.on(580, 320)), await T.toast());
+
+  const h0 = await page.evaluate(() => WAAS.ui._history.idx);
+  await T.done();
+  const s1 = await T.shirts(), p1 = await spot(), h1 = await page.evaluate(() => WAAS.ui._history.idx);
+  check("adjust: «Done» makes the picture of just that person, trimmed to them, with its outline", s1.red === 0 && s1.blue > s0.blue * 1.5 && s1.w < s0.w * 0.7 && /Cut-out changed/.test(await T.toast()), JSON.stringify({ s0, s1 }));
+  check("adjust: no scraps of the background are left", s1.sky < 0.004, JSON.stringify(s1));
+  check("adjust: a moving part stays on the same spot of the photo", Math.hypot(p0[0] - p1[0], p0[1] - p1[1]) < 4, JSON.stringify({ p0, p1 }));
+  check("adjust: it is one undo step", h1 === h0 + 1, JSON.stringify({ h0, h1 }));
+  await page.screenshot({ path: path.join(OUT, "adjust-3-done.png") });
+  await T.undo().click();
+  await page.waitForFunction(() => !WAAS.ui._history.restoring && !WAAS.ui._state.visual.edge.auto, null, { timeout: 30000 });
+  const s2 = await T.shirts();
+  check("adjust: undo brings the other person back", s2.red === s0.red && /Undone: cut-out/.test(await T.toast()), JSON.stringify(s2) + await T.toast());
+  await T.redo().click();
+  await page.waitForFunction(() => !WAAS.ui._history.restoring && WAAS.ui._state.visual.edge.auto, null, { timeout: 30000 });
+  check("adjust: redo takes them out again", (await T.shirts()).red === 0, "");
+
+  // Outline changes keep the adjustment; adjusting again can still bring the person back.
+  await T.pane().getByRole("button", { name: "Thick" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual.edge.outline === "thick" && !WAAS.ui._root.querySelector("#create").disabled, null, { timeout: 30000 });
+  check("adjust: a new outline keeps the adjustment", (await T.shirts()).red === 0, "");
+  await T.settled();
+
+  // The sticker and My stickers.
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
+  const st = await T.shirts("WAAS.ui._state.result.webp");
+  check("adjust: the sticker has only that person", st.red === 0 && st.blue > 0.05, JSON.stringify(st));
+  const libId = await page.evaluate(() => WAAS.ui._state.result.libId);
+  await page.reload();
+  await page.waitForFunction(() => window.WAAS && WAAS.ui && WAAS.lib);
+  await page.evaluate(() => WAAS.ui.show());
+  await page.locator("#waas-root header").getByRole("button", { name: "My stickers" }).click();
+  await page.locator("#waas-root .ltile").first().click();
+  await page.getByRole("button", { name: "Edit again" }).click();
+  await page.waitForFunction(() => WAAS.ui._state.visual?.edge?.auto && !WAAS.ui._history.restoring, null, { timeout: 30000 });
+  await T.settled();
+  await page.locator("#waas-root .tabs").getByRole("button", { name: "Cut out" }).click();
+  await T.open();
+  check("adjust: «Edit again» opens it as you left it", !(await T.on(220, 320)) && (await T.on(580, 320)), libId);
+  await T.pane().getByRole("button", { name: "Start again" }).click();
+  check("adjust: «Start again» goes back to the automatic cut-out", (await T.on(220, 320)) && (await T.on(580, 320)), "");
+  // Cancel asks, and changes nothing.
+  await T.pane().getByRole("button", { name: "Cancel" }).click();
+  await page.locator("#waas-root .asheet").getByRole("button", { name: "Discard changes" }).click();
+  await page.waitForFunction(() => !WAAS.ui._parts.CE.on);
+  check("adjust: «Cancel» drops the changes", (await T.shirts()).red === 0, "");
+  // Another tool, or «Create», while adjusting: what you did counts.
+  await T.open();
+  await T.pane().getByRole("button", { name: "Start again" }).click();
+  await page.locator("#waas-root .tabs:not(.stabs) .tab", { hasText: "Filters" }).click();
+  await page.waitForFunction(() => !WAAS.ui._parts.CE.on && !WAAS.ui._root.querySelector("#create").disabled, null, { timeout: 30000 });
+  check("adjust: going to another tool keeps what you did", (await T.shirts()).red > 0.03, "");
+  await page.locator("#waas-root .tabs").getByRole("button", { name: "Cut out" }).click();
+  await T.open();
+  await T.tap(220, 320);
+  await page.locator("#waas-root .body").getByRole("button", { name: /Create sticker/ }).click();
+  await page.waitForFunction(() => WAAS.ui._state.result && WAAS.ui._state.result.libId, null, { timeout: 240000 });
+  const st2 = await T.shirts("WAAS.ui._state.result.webp");
+  check("adjust: «Create» while adjusting uses what you did", st2.red === 0 && st2.blue > 0.05, JSON.stringify(st2));
+  check("adjust: no errors", T.errors.length === 0, T.errors.join("; "));
+  await T.ctx.close();
+}
+
+// Two people who touch: smart select tells them apart.
+async function cutSmartTests(browser, base) {
+  if (!fs.existsSync(path.join(SMART_DIR, "vision_encoder_fp16.onnx_data"))) { check("adjust+smart: model present (run tools/test/get-smart-model.sh)", false, SMART_DIR); return; }
+  const T = await cutAdjustSetup(browser, base, "touching.png"), { page } = T;
+  await T.open();
+  await page.waitForFunction(() => WAAS.ui._parts.SM.st === "absent", null, { timeout: 10000 });
+  await T.tap(320, 320);
+  check("adjust+smart: people who touch: a tap explains what is needed and changes nothing", /all one piece/.test(await T.toast()) && (await T.on(320, 320)), await T.toast());
+  const pane = await T.pane().innerText();
+  check("adjust+smart: the download is offered right there", /Smart select/.test(pane) && /even when they touch/.test(pane) && /Download \(20 MB\)/.test(pane), pane);
+  await page.screenshot({ path: path.join(OUT, "adjust-4-offer.png") });
+  await T.pane().getByRole("button", { name: "Download (20 MB)", exact: true }).click();
+  await page.waitForFunction(() => WAAS.ui._parts.SM.st === "ready", null, { timeout: 15000 });
+  const idle = () => page.waitForFunction(() => { const s = WAAS.ui._parts.CE.sh; return s && !s.running && s.shapes.length; }, null, { timeout: 90000 });
+  const T1 = async (x, y) => { await T.tap(x, y); await idle(); };
+  await T1(320, 320);
+  for (let i = 0; i < 4 && (await T.on(320, 160)) && await page.locator("#waas-root .psize").getByText("Bigger").isEnabled(); i++) await page.locator("#waas-root .psize").getByText("Bigger").click();
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: path.join(OUT, "adjust-5-smart.png") });
+  const got = { shirt: await T.on(320, 320), face: await T.on(320, 160), other: await T.on(490, 320), otherFace: await T.on(465, 160), sh: await page.evaluate(() => { const s = WAAS.ui._parts.CE.sh; return { idx: s.idx, areas: s.shapes.map((x) => [+x.area.toFixed(3), +(x.score || 0).toFixed(2)]) }; }) };
+  check("adjust+smart: one tap takes out that person and leaves the other", !got.shirt && !got.face && got.other && got.otherFace, JSON.stringify(got));
+  check("adjust+smart: one undo takes back the whole tap, sizes included", await (async () => { await T.undo().click(); return (await T.on(320, 320)) && (await T.on(320, 160)) && T.undo().isDisabled(); })(), "");
+  await T.redo().click();
+  // Whatever is left of them (the legs, here) goes with a tap too; the other person is untouched.
+  for (const [x, y] of [[293, 510], [346, 510]]) if (await T.on(x, y)) { await T.tap(x, y); await idle(); }
+  check("adjust+smart: tapping what was left of them takes that out too", !(await T.on(293, 510)) && !(await T.on(346, 510)) && (await T.on(490, 320)) && (await T.on(438, 510)) && (await T.on(491, 510)), "");
+  await T.done();
+  const s = await T.shirts();
+  check("adjust+smart: the picture has just the other person", s.red < 0.004 && s.blue > 0.1, JSON.stringify(s));
+  await page.screenshot({ path: path.join(OUT, "adjust-6-smart-done.png") });
+  check("adjust+smart: no errors", T.errors.length === 0, T.errors.join("; "));
+  await T.ctx.close();
+}
+
+// Typing in the panel while WhatsApp's page wants the cursor for itself (its dialogs, its message box).
+async function typingTests(browser, base) {
+  await Promise.all(["nothing", "focusin", "focusout", "poll", "select", "mousedown"].map(async (trap) => {
+    const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(base + "/tools/test/harness.html?android=1&mockbridge=1&wa=1");
+    await page.waitForFunction(() => window.WAAS && WAAS.ui);
+    await page.evaluate((trap) => {
+      const d = document.createElement("div");
+      d.id = "wabox"; d.contentEditable = "true"; d.textContent = "message";
+      document.body.append(d);
+      d.focus();
+      if (trap === "focusin") document.addEventListener("focusin", (e) => { if (!d.contains(e.target)) d.focus(); }, true);
+      if (trap === "focusout") d.addEventListener("focusout", (e) => { if (!d.contains(e.relatedTarget)) setTimeout(() => d.focus(), 0); });
+      if (trap === "poll") setInterval(() => { if (document.activeElement !== d) d.focus(); }, 50);
+      if (trap === "select") { let n = 0; const t = setInterval(() => { if (document.activeElement && document.activeElement.id === "waas-root" && n++ < 2) getSelection().collapse(d.firstChild, 0); if (n >= 2) clearInterval(t); }, 30); }
+      if (trap === "mousedown") document.addEventListener("mousedown", (e) => { if (!d.contains(e.target)) e.preventDefault(); });
+      WAAS.ui.show();
+    }, trap);
+    await page.locator('#waas-root input[accept="image/*,video/*"]').setInputFiles(path.join(MEDIA, "wide.png"));
+    await page.waitForFunction(() => WAAS.ui._state.visual, null, { timeout: 30000 });
+    await page.getByRole("button", { name: "Search", exact: true }).first().click();
+    const box = page.locator("#waas-root input[type=search]").first();
+    await box.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(300);
+    await box.tap();
+    await page.waitForTimeout(700);
+    await page.keyboard.type("bruh");
+    const r = await page.evaluate(() => { const a = WAAS.ui._root.activeElement; return { active: a && a.type, wa: document.getElementById("wabox").textContent }; });
+    check(`typing: the sound search takes the cursor and the text (page trap: ${trap})`, r.active === "search" && r.wa === "message" && await box.inputValue() === "bruh", JSON.stringify({ ...r, value: await box.inputValue() }));
+    if (trap === "nothing") {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(400);
+      check("typing: Enter searches and puts the keyboard away", await page.evaluate(() => !WAAS.ui._root.activeElement), "");
+      await page.evaluate(() => WAAS.ui.hide());
+      await page.waitForTimeout(500);
+      await page.evaluate(() => document.getElementById("wabox").focus());
+      check("typing: with the panel closed, WhatsApp's own box works as always", await page.evaluate(() => document.activeElement.id === "wabox"), "");
+    }
+    await ctx.close();
+  }));
+}
+
 // Cut-out of a GIF or a video: a mask per frame from the app, applied in the preview and the sticker.
 async function cutoutMovingTests(browser, base) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
@@ -2640,6 +2898,8 @@ async function langTests(browser, base) {
   await page.waitForFunction(() => window.WAAS && WAAS.ui, null, { timeout: 15000 });
   const en = await page.evaluate(() => ({ mode: WAAS.i18n.mode, lang: WAAS.i18n.lang, title: WAAS.ui._root.querySelector("h1").textContent, saved: localStorage.getItem("waas-lang") }));
   check("lang: choosing English reloads in English and remembers it", en.mode === "en" && en.lang === "en" && en.title === "Audio sticker" && en.saved === '"en"', JSON.stringify(en));
+  const pv = await page.evaluate(() => __bridgeCalls.filter((c) => c[0] === "panelVisible"));
+  check("lang: after the reload the app is told the panel is closed (its button shows again)", pv.length === 1 && pv[0][1] === false, JSON.stringify(pv));
   await ctx.close();
 }
 
@@ -3033,6 +3293,9 @@ async function smartPageTests(browser, base) {
     if (want("layers")) await layerTests(browser, base);
     if (want("remix")) await remixTests(browser, base);
     if (want("cutout")) await cutoutTests(browser, base);
+    if (want("cutadjust")) await cutAdjustTests(browser, base);
+    if (want("cutsmart")) await cutSmartTests(browser, base);
+    if (want("typing")) await typingTests(browser, base);
     if (want("cutmoving")) await cutoutMovingTests(browser, base);
     if (want("parts")) await partsTests(browser, base);
     if (want("cutparts")) await cutPartsTests(browser, base);

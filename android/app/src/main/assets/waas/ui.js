@@ -263,6 +263,7 @@
   .crop .zoom { position: absolute; top: 12px; left: 12px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 3px 9px; pointer-events: none; opacity: 0; transition: opacity .2s; }
   .crop.active .zoom { opacity: 1; }
   .crop .cap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .crop.cutting > :not(.ce, .phint, .pdone, .psize, .pzoom) { visibility: hidden !important; }
   .crop .phint { top: 12px; bottom: auto; }
   .crop .pdone, .crop .psize button, .crop .pzoom { display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 8px 14px; border-radius: 19px; border: none;
           font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
@@ -623,6 +624,7 @@
     if (document.getElementById("waas-root")) return;
     const host = h("div", { id: "waas-root", style: "position:fixed;left:0;top:0;z-index:2147483000;display:none" });
     document.body.append(host);
+    if (WAAS.focus) WAAS.focus.guard(host); // typing in the panel stays in the panel (focus.js)
     const root = host.attachShadow({ mode: "open" });
     try {
       const sheet = new CSSStyleSheet();
@@ -989,6 +991,7 @@
     const cropHint = h("div", { class: "hint" }, T("Pinch to zoom · drag to move · double-tap: fit / fill"));
     const capCanvas = h("canvas", { class: "cap" });
     const partCanvas = h("canvas", { class: "cap", style: "display:none" });
+    const ceCanvas = h("canvas", { class: "cap ce", style: "display:none" });
     const partHint = h("div", { class: "hint phint", style: "display:none" });
     // Ends «Add a part», «Act it out» or the brush, right on the square (their buttons may be scrolled away).
     const partDone = h("button", { class: "pdone", style: "display:none" }, ic("check"), T("Done"));
@@ -1002,7 +1005,7 @@
     const playFab = h("button", { class: "playfab", title: T("Preview"), "aria-label": T("Preview") }, ic("play"));
     // The square is the sticker: what is inside it is what gets sent. Outside the picture stays transparent.
     // It also previews the effects live (CSS on the picture + the caption drawn on top).
-    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, matteCanvas, slideCanvas, warpCanvas, capCanvas, partCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, pZoom, partDone);
+    const cropBox = h("div", { class: "crop" }, picImg, gifCanvas, vTrim.media, matteCanvas, slideCanvas, warpCanvas, capCanvas, partCanvas, ceCanvas, cropGrid, cropZoom, cropHint, partHint, partSize, pZoom, partDone);
     const fitBtn = h("button", { textContent: T("Fit whole picture") });
     const fillBtn = h("button", { textContent: T("Fill the square") });
     const chipBtn = (icon, label, onclick) => h("button", { class: "chipb", onclick }, ICONS[icon] ? ic(icon) : icon ? h("span", { class: "ic" }, icon) : null, label);
@@ -1040,6 +1043,8 @@
     // GIFs and videos: every frame, in batches (an app that can do it).
     const canCutMoving = () => { const A = bridge(); return !!(A && typeof A.cutoutMasks === "function"); };
     const CUT = { working: false, msg: "", progress: "", cache: new Map() };
+    // Adjusting the cut-out by hand (see «adjusting a photo's cut-out» below).
+    const CE = { on: false, closing: false, tool: "remove", size: 0.05, ptrs: new Map(), undo: [], redo: [], sh: null, view: { z: 1, x: 0.5, y: 0.5 } };
     const cutStop = h("button", { class: "link", style: "display:none;margin-top:6px" }, T("Cancel"));
     // Video: a new trim may reach parts that were not cut out yet.
     const cutRest = h("button", { class: "btn", style: "display:none;margin-top:10px" });
@@ -1305,6 +1310,22 @@
     }
     // What the square says while a Parts tool is in use, and its «Done».
     function partHints() {
+      if (CE.on) {
+        const cs = CE.sh, more = !!cs && cs.shapes.length > 1;
+        partHint.textContent = CE.closing ? T("Saving the cut-out…") : cs && cs.running ? (cs.waiting ? T("Looking at the picture… (a few seconds)") : T("Finding the shape…")) : ceTool().hint;
+        partHint.style.display = partDone.style.display = "";
+        partSize.style.display = more ? "" : "none";
+        pUndoTap.style.display = "none";
+        pSmaller.style.display = pBigger.style.display = "";
+        pSmaller.disabled = !more || cs.running || cs.idx <= 0;
+        pBigger.disabled = !more || cs.running || cs.idx >= cs.shapes.length - 1;
+        partDone.disabled = G.busy;
+        pZoom.style.display = CE.view.z > 1.01 ? "" : "none";
+        lab(pZoom, "zoomOut", T("{0}× · Zoom out", WAAS.i18n.num(CE.view.z.toFixed(1))));
+        pZoom.style.bottom = more ? "56px" : "";
+        return;
+      }
+      partDone.disabled = false;
       const sh = PT.mode === "shape" ? PT.shape : null;
       partHint.textContent = PT.rec ? T("● Recording: move your finger, lift to stop") : PT.mode === "act" && editingParts() ? (PV.playing ? T("Press the part and move it") : PV.starting ? T("Starting the preview…") : T("Press the part to play it"))
         : PT.mode === "place" && editingParts() ? (smartOn() ? T("Tap what should move: a hand, a head, a person…") : T("Tap what should move"))
@@ -1529,6 +1550,7 @@
     if (store.get("waas-crop-hint", 0)) cropHint.style.opacity = "0";
     cropBox.addEventListener("pointerdown", (ev) => {
       if (!S.visual || G.busy) return;
+      if (CE.on) { ceDown(ev); return; }
       if (editingParts()) { partsDown(ev); return; }
       try { cropBox.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
       ptrs.set(ev.pointerId, localPt(ev));
@@ -1538,6 +1560,7 @@
       ev.preventDefault();
     });
     cropBox.addEventListener("pointermove", (ev) => {
+      if (CE.on) { ceMove(ev); return; }
       if (PT.ptrs.has(ev.pointerId) || (editingParts() && (PT.mode === "paint" || PT.mode === "erase") && ev.pointerType === "mouse")) { partsMove(ev); return; }
       if (!ptrs.has(ev.pointerId) || !gest) return;
       ptrs.set(ev.pointerId, localPt(ev));
@@ -1551,6 +1574,7 @@
       softRefresh();
     });
     const endPtr = (ev) => {
+      if (CE.ptrs.has(ev.pointerId)) { ceUp(ev); return; }
       if (PT.ptrs.has(ev.pointerId)) { partsUp(ev); return; }
       if (!ptrs.has(ev.pointerId)) return;
       ptrs.delete(ev.pointerId);
@@ -1572,6 +1596,7 @@
     cropBox.addEventListener("wheel", (ev) => {
       if (!S.visual || G.busy) return;
       ev.preventDefault();
+      if (CE.on) { ceWheel(ev); return; }
       if (editingParts()) { partsWheel(ev); return; }
       const p = localPt(ev);
       S.crop = transformTo(S.crop, p, p, S.crop.z * Math.exp(-ev.deltaY * 0.0015));
@@ -1802,6 +1827,7 @@
     // Back to no picture (keeps the sound).
     function clearVisual() {
       stopAll();
+      ceClose();
       S.visual = null; S.videoAudio = null;
       CUT.msg = "";
       if (S.gif) { S.gif.frames.forEach((f) => f.bmp.close()); S.gif = null; }
@@ -2710,7 +2736,7 @@
       try {
         await smart().download((f) => { SM.pct = f; smartCardRefresh(); });
         SM.st = "ready";
-        ptoast(T("Smart select is ready: tap what should move"));
+        ptoast(CE.on ? T("Smart select is ready: tap away") : T("Smart select is ready: tap what should move"));
         smartWarm();
       } catch (e) {
         SM.st = "error"; SM.msg = String(e.message || e);
@@ -2831,8 +2857,8 @@
       partHints(); drawParts(); refresh();
     }
     for (const b of [partSize, pUndoTap, pSmaller, pBigger]) b.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-    pSmaller.addEventListener("click", (ev) => { ev.stopPropagation(); shapeStep(-1); });
-    pBigger.addEventListener("click", (ev) => { ev.stopPropagation(); shapeStep(1); });
+    pSmaller.addEventListener("click", (ev) => { ev.stopPropagation(); if (CE.on) ceShape(-1); else shapeStep(-1); });
+    pBigger.addEventListener("click", (ev) => { ev.stopPropagation(); if (CE.on) ceShape(1); else shapeStep(1); });
     pUndoTap.addEventListener("click", (ev) => {
       ev.stopPropagation();
       const sh = PT.shape;
@@ -2874,9 +2900,11 @@
       smartBar.style.display = st === "downloading" ? "" : "none";
       smartBarIn.style.width = Math.round(SM.pct * 100) + "%";
       smartText.textContent = st === "downloading" ? T("Downloading… {0}%. You can keep editing meanwhile.", Math.round(SM.pct * 100))
-        : SM.broken ? T("Smart select couldn't start on this phone (") + SM.broken + T("). Plain ovals still work.")
-          : st === "error" ? SM.msg + T(" (Ovals still work meanwhile.)")
+        : SM.broken ? T("Smart select couldn't start on this phone (") + SM.broken + (CE.on ? T("). The brush still works.") : T("). Plain ovals still work."))
+          : st === "error" ? SM.msg + (CE.on ? T(" (The brush works meanwhile.)") : T(" (Ovals still work meanwhile.)"))
+            : CE.on ? T("Tap a person or a thing to take out exactly that, even when they touch. It needs a one-time {0} MB download; then it works offline, and your photos stay on your phone.", mb)
             : T("Tap a hand, a face or a whole person and the part takes its exact shape. It needs a one-time {0} MB download; then it works offline, and your photos stay on your phone.", mb);
+      smartLink.textContent = CE.on ? T("✨ Smart select: take out exactly what you tap") : T("✨ Smart select: parts that take the exact shape");
       smartText.classList.toggle("err", st === "error" || !!SM.broken);
       smartGet.style.display = st === "downloading" ? "none" : "";
       smartGet.textContent = SM.broken && st === "ready" ? T("Try again") : st === "error" ? T("Try again") : T("Download ({0} MB)", mb);
@@ -2900,8 +2928,8 @@
     }
     partDone.addEventListener("pointerdown", (ev) => ev.stopPropagation());
     pZoom.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-    pZoom.addEventListener("click", (ev) => { ev.stopPropagation(); zoomOut(); });
-    partDone.addEventListener("click", (ev) => { ev.stopPropagation(); partTool(PT.mode); });
+    pZoom.addEventListener("click", (ev) => { ev.stopPropagation(); if (CE.on) ceView(1, 0.5, 0.5); else zoomOut(); });
+    partDone.addEventListener("click", (ev) => { ev.stopPropagation(); if (CE.on) ceDone(); else partTool(PT.mode); });
     const addPartBtn = chipBtn("plus", T("Add a part"), () => partTool("place"));
     const partIntro = h("div", { class: "muted", style: "margin-top:8px" });
     const pMotionBtns = PARTS.MOTIONS.map((m) => ({ id: m.id, b: chipBtn(MOTION_ICON[m.id] || m.icon, m.label, () => setPart({ motion: m.id }, true)) }));
@@ -4008,6 +4036,7 @@
     }
 
     createBtn.addEventListener("click", async () => {
+      if (CE.on) { await ceDone(); if (CE.on) return; } // still adjusting the cut-out: that counts
       const p = params();
       if (p.missing) return;
       if (R.mr) stopRecording(false);
@@ -4168,6 +4197,398 @@
       b.addEventListener("click", () => { WAAS.theme.set(m); refresh(); });
       return { m, b };
     });
+    // ---------------------------------------------------------------- adjusting a photo's cut-out
+    // «Adjust the cut-out»: the square shows the whole photo, faded where it was removed. Tap a person or a
+    // thing to take it out, keep only it or bring it back, or use the brush. Nothing changes until «Done»
+    // (one undo step); meanwhile the undo arrows step through what you did here. See cutedit.js for the masks.
+    // Positions are fit units, as in Parts; CE.view = { z, x, y }: zoom, and the point in the middle.
+    const CED = WAAS.cutedit, CE_N = 256, CE_MIN = 0.004;
+    const CE_TOOLS = [
+      { id: "remove", icon: "scissors", label: T("Take out"), hint: T("Tap who or what to take out"), note: T("Tap a person or a thing and it goes. With two people, tap the one you don't want.") },
+      { id: "only", icon: "person", label: T("Keep only"), hint: T("Tap who or what to keep"), note: T("Tap the one you want: everything else goes.") },
+      { id: "bring", icon: "plus", label: T("Bring back"), hint: T("Tap a faded part to bring it back"), note: T("Tap something faded and it comes back.") },
+      { id: "erase", icon: "eraser", label: T("Erase"), hint: T("Paint over what should go"), note: T("Paint over what should go. Pinch to zoom in for the details."), brush: true },
+      { id: "restore", icon: "brush", label: T("Restore"), hint: T("Paint over what should come back"), note: T("Paint over a faded part to bring it back. Pinch to zoom in for the details."), brush: true },
+    ];
+    const ceTool = () => CE_TOOLS.find((x) => x.id === CE.tool) || CE_TOOLS[0];
+    const ceKey = () => "cut|" + fid(CE.v.edge.orig);
+    const ceDrawFit = (ctx, side) => { const L = Math.max(CE.w, CE.h); ctx.drawImage(CE.photo, side * (0.5 - CE.w / L / 2), side * (0.5 - CE.h / L / 2), (side * CE.w) / L, (side * CE.h) / L); };
+    function ceWarm() {
+      if (!CE.on || CE.closing || !smartOn()) return;
+      const key = ceKey(), sm = smart();
+      if (sm.encodedKey === key || (sm.encoding && sm.encoding.key === key) || SM.failKey === key) return;
+      sm.prepare(key, ceDrawFit, true).catch((e) => { SM.failKey = key; log("warn", "ui:cut-adjust-prepare", String(e.message || e)); });
+    }
+    // The alpha of a cut picture (file, at box of the photo) as a mask of the whole photo.
+    async function ceMaskOf(file, box, w, hh) {
+      const b = await createImageBitmap(file), c = new OffscreenCanvas(w, hh), x = c.getContext("2d", { willReadFrequently: true });
+      x.drawImage(b, Math.round(box.x * w), Math.round(box.y * hh), Math.round(box.w * w), Math.round(box.h * hh));
+      b.close();
+      const d = x.getImageData(0, 0, w, hh).data, m = new Uint8Array(w * hh);
+      for (let q = 0; q < m.length; q++) m[q] = d[q * 4 + 3];
+      return m;
+    }
+    async function ceOpen() {
+      const v = S.visual, e = v && v.edge;
+      if (CE.on || G.busy || !e || !e.orig || !e.box) return;
+      stopAll();
+      CUT.msg = "";
+      noteNow();
+      await run("cut-adjust", async () => {
+        try {
+          const w = Math.max(1, Math.round(e.bw / e.box.w)), hh = Math.max(1, Math.round(e.bh / e.box.h));
+          const o = await createImageBitmap(e.orig), photo = new OffscreenCanvas(w, hh), x = photo.getContext("2d", { willReadFrequently: true });
+          x.imageSmoothingQuality = "high";
+          x.drawImage(o, 0, 0, w, hh);
+          o.close();
+          const mask = await ceMaskOf(e.base, e.box, w, hh);
+          const auto = e.auto && e.abox ? await ceMaskOf(e.auto, e.abox, w, hh) : mask;
+          if (S.visual !== v) return;
+          const cut = new OffscreenCanvas(w, hh);
+          Object.assign(CE, { on: true, closing: false, v, w, h: hh, photo, img: x.getImageData(0, 0, w, hh), cut, auto, mask, tool: "remove", undo: [], redo: [], sh: null, view: { z: 1, x: 0.5, y: 0.5 }, drag: null, at: null });
+          CE.pa = null; // the photo's own see-through parts, if it has any
+          for (let q = 3; q < CE.img.data.length; q += 4) if (CE.img.data[q] < 255) { CE.pa = new Uint8Array(w * hh).map((_, i) => CE.img.data[i * 4 + 3]); break; }
+          CE.ptrs.clear();
+          ceMask(mask);
+          log("info", "ui:cut-adjust", { w, h: hh, share: +CED.share(mask).toFixed(3), smart: SM.st });
+        } catch (x) {
+          CUT.msg = T("Could not open the cut-out: ") + friendly(x);
+          log("warn", "ui:cut-adjust", x);
+        }
+      });
+      if (!CE.on) return;
+      const r = cropBox.getBoundingClientRect(), vh = window.innerHeight || 0;
+      if (r.top < 40 || r.bottom > vh - 60) cropBox.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    function ceClose() {
+      if (!CE.on) return;
+      Object.assign(CE, { on: false, closing: false, v: null, photo: null, img: null, cut: null, auto: null, mask: null, pa: null, undo: [], redo: [], sh: null, drag: null, at: null });
+      CE.ptrs.clear();
+    }
+    // Shows a mask (rows y0..y1 of it, or all).
+    function ceMask(m, x0 = 0, y0 = 0, x1 = CE.w - 1, y1 = CE.h - 1) {
+      CE.mask = m;
+      const d = CE.img.data, w = CE.w;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const q = y * w + x; d[q * 4 + 3] = CE.pa ? Math.min(CE.pa[q], m[q]) : m[q]; }
+      CE.cut.getContext("2d").putImageData(CE.img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+      ceDraw();
+    }
+    // A new state: the one before goes on the undo list.
+    function ceKeep(before) {
+      CE.undo.push(before);
+      if (CE.undo.length > 30) CE.undo.shift();
+      CE.redo = [];
+    }
+    function ceStep(d) {
+      const from = d < 0 ? CE.undo : CE.redo, to = d < 0 ? CE.redo : CE.undo;
+      if (!from.length || CE.closing || CE.drag) return;
+      to.push(CE.mask);
+      CE.sh = null;
+      ceMask(from.pop());
+      refresh();
+    }
+    let ceRaf = 0;
+    const ceDraw = () => { if (!ceRaf) ceRaf = requestAnimationFrame(() => { ceRaf = 0; cePaint(); }); };
+    function cePaint() {
+      const B = cropBox.clientWidth;
+      if (!CE.on || !B) return;
+      const px = Math.round(B * Math.min(2, window.devicePixelRatio || 1) * (+host.style.zoom > 1 ? 1.5 : 1)), V = CE.view, L = Math.max(CE.w, CE.h);
+      if (ceCanvas.width !== px) ceCanvas.width = ceCanvas.height = px;
+      const x = ceCanvas.getContext("2d"), k = (px * V.z) / L;
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.clearRect(0, 0, px, px);
+      const ox = px / 2 - V.x * px * V.z + ((L - CE.w) / 2) * k, oy = px / 2 - V.y * px * V.z + ((L - CE.h) / 2) * k;
+      x.imageSmoothingQuality = "high";
+      x.globalAlpha = 0.25;
+      x.drawImage(CE.photo, ox, oy, CE.w * k, CE.h * k);
+      x.globalAlpha = 1;
+      x.drawImage(CE.cut, ox, oy, CE.w * k, CE.h * k);
+      const u = px / B;
+      if (CE.sh && CE.sh.running && CE.sh.at) { // where you tapped, while it looks
+        x.beginPath(); x.arc(((CE.sh.at.x - V.x) * V.z + 0.5) * px, ((CE.sh.at.y - V.y) * V.z + 0.5) * px, 11 * u, 0, 2 * Math.PI);
+        x.fillStyle = "rgba(255,255,255,.6)"; x.fill(); x.lineWidth = 3 * u; x.strokeStyle = "#25d366"; x.stroke();
+      }
+      if (ceTool().brush && CE.at) {
+        x.beginPath(); x.arc(CE.at.x * u, CE.at.y * u, CE.size * px, 0, 2 * Math.PI);
+        x.lineWidth = 3 * u; x.strokeStyle = "rgba(0,0,0,.55)"; x.stroke();
+        x.lineWidth = 1.5 * u; x.strokeStyle = "#fff"; x.stroke();
+      }
+    }
+    const ceFit = (pt) => { const B = cropBox.clientWidth, V = CE.view; return { x: (pt.x / B - 0.5) / V.z + V.x, y: (pt.y / B - 0.5) / V.z + V.y }; };
+    function ceView(z, x, y) {
+      z = clamp(z, 1, VZ_MAX);
+      const m = 0.5 / z;
+      CE.view = { z, x: clamp(x, m, 1 - m), y: clamp(y, m, 1 - m) };
+      ceDraw(); partHints();
+    }
+    // ---- brush
+    function ceBrush(a, b) {
+      const L = Math.max(CE.w, CE.h), r = Math.max(1, (CE.size / CE.view.z) * L), add = CE.tool === "restore", m = CE.mask;
+      const ax = a.x * L - (L - CE.w) / 2, ay = a.y * L - (L - CE.h) / 2, dx = (b.x - a.x) * L, dy = (b.y - a.y) * L, len = dx * dx + dy * dy;
+      const x0 = Math.max(0, Math.floor(Math.min(ax, ax + dx) - r - 1)), x1 = Math.min(CE.w - 1, Math.ceil(Math.max(ax, ax + dx) + r + 1));
+      const y0 = Math.max(0, Math.floor(Math.min(ay, ay + dy) - r - 1)), y1 = Math.min(CE.h - 1, Math.ceil(Math.max(ay, ay + dy) + r + 1));
+      if (x1 < x0 || y1 < y0) return;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5 - ax, py = y + 0.5 - ay, t = len ? clamp((px * dx + py * dy) / len, 0, 1) : 0;
+        const on = clamp((r - Math.hypot(px - t * dx, py - t * dy)) / 1.5 + 0.5, 0, 1) * 255, q = y * CE.w + x;
+        m[q] = add ? Math.max(m[q], on) : Math.min(m[q], 255 - on);
+      }
+      ceMask(m, x0, y0, x1, y1);
+    }
+    // ---- taps
+    function cePick(id) {
+      CE.tool = id; CE.at = null; CE.sh = null;
+      const r = cropBox.getBoundingClientRect(), vh = window.innerHeight || 0;
+      if (r.top < 40 || r.bottom > vh - 60) cropBox.scrollIntoView({ behavior: "smooth", block: "center" });
+      refresh(); ceDraw();
+    }
+    // Shape k of the last tap, from how things were before it. False when it changes nothing or leaves nothing.
+    function ceUse(sh, k) {
+      const sp = sh.shapes[k], m = CED.apply(sh.before, CE.w, CE.h, sp.bits, sp.N, sh.op, CE.auto);
+      let diff = 0;
+      for (let q = 0; q < m.length; q++) if (m[q] > 127 !== sh.before[q] > 127) diff++;
+      if (diff < m.length * 0.0002) return "same";
+      if (CED.share(m) < CE_MIN) return "empty";
+      if (!sh.kept) { ceKeep(sh.before); sh.kept = true; }
+      sh.idx = k;
+      ceMask(m);
+      return "";
+    }
+    const ceSay = (why, op) => ptoast(why === "empty" ? T("That would leave nothing, so it was ignored.") : op === "only" ? T("There's nothing else to take out.") : op === "bring" ? T("That's already in the sticker.") : T("Nothing to take out there."));
+    async function ceTap(pt) {
+      const f = ceFit(pt), N = CE_N, L = Math.max(CE.w, CE.h), op = CE.tool;
+      if (Math.abs(f.x - 0.5) > CE.w / L / 2 || Math.abs(f.y - 0.5) > CE.h / L / 2) { ptoast(T("Tap on the picture.")); return; }
+      const kept = CED.grid(CE.mask, CE.w, CE.h, N);
+      let cur = kept;
+      if (op === "bring") { const a = CED.grid(CE.auto, CE.w, CE.h, N); cur = a.map((b, q) => (b && !kept[q] ? 1 : 0)); }
+      const pc = CED.pieces(cur, N), tx = Math.floor(f.x * N), ty = Math.floor(f.y * N);
+      // The piece under the finger (or right next to it).
+      const near = (bits, R) => {
+        let best = -1, bd = 1e9;
+        for (let y = Math.max(0, ty - R); y <= Math.min(N - 1, ty + R); y++) for (let x = Math.max(0, tx - R); x <= Math.min(N - 1, tx + R); x++) {
+          const d = (x - tx) ** 2 + (y - ty) ** 2;
+          if (bits[y * N + x] && d < bd) { bd = d; best = y * N + x; }
+        }
+        return best;
+      };
+      if (op === "bring" && near(kept, 0) >= 0) { ceSay("same", op); return; }
+      const at = near(cur, Math.max(1, Math.round(6 / CE.view.z)));
+      if (op !== "bring" && at < 0) { ptoast(T("That's already out. Tap something that isn't faded.")); return; }
+      const total = pc.list.reduce((s, p) => s + p.area, 0), piece = at >= 0 ? pc.list.find((p) => p.id === pc.lab[at]) : null;
+      // A piece on its own (two people standing apart) needs no smart select.
+      const apart = !!piece && (op === "bring" ? piece.area >= 20 : pc.list.some((p) => p !== piece && p.area > total * 0.04) || piece.area < total * 0.5);
+      const sh = { op, before: CE.mask, at: f, shapes: [], idx: 0, kept: false, running: false };
+      CE.sh = sh;
+      if (apart) {
+        sh.shapes = [{ bits: cur.map((b, q) => (b && pc.lab[q] === piece.id ? 1 : 0)), N, area: piece.area }];
+        const why = ceUse(sh, 0);
+        if (why) { CE.sh = null; ceSay(why, op); refresh(); return; }
+        log("info", "ui:cut-adjust-tap", { op, how: "piece" });
+      }
+      if (!smartOn()) {
+        if (!apart) {
+          CE.sh = null;
+          if (SM.st === "none") ptoast(op === "bring" ? T("Use «Restore» to paint it back.") : T("It's all one piece here: use «Erase» to paint over what should go."));
+          else {
+            ptoast(SM.st === "downloading" ? T("Smart select is still downloading. The brush works meanwhile.") : op === "bring" ? T("Get smart select below to tap this back, or paint with «Restore».") : T("It's all one piece here, so a tap can't split it yet: get smart select below, or use «Erase»."));
+            if (SM.st !== "downloading") { SM.later = false; store.set("waas-smart-later", false); }
+          }
+        }
+        refresh();
+        return;
+      }
+      sh.running = true;
+      refresh(); ceDraw();
+      try {
+        const sm = smart(), key = ceKey();
+        let r = null;
+        for (let t = 0; !r; t++) {
+          sh.waiting = sm.encodedKey !== key;
+          partHints();
+          await sm.prepare(key, ceDrawFit);
+          if (CE.sh !== sh) return;
+          sh.waiting = false;
+          partHints();
+          try { r = await sm.segment(key, [[f.x, f.y]], [1]); } catch (e) { if (!/not-encoded/.test(e.message) || t) throw e; }
+        }
+        if (CE.sh !== sh) return;
+        // Only what the shape has in the picture as it is now counts.
+        const M = r.N, now = CED.grid(sh.before, CE.w, CE.h, M);
+        const found = r.shapes.map((s) => {
+          let area = 0;
+          for (let q = 0; q < M * M; q++) if (s.bits[q] && (op === "bring") === !now[q]) area++;
+          return { bits: s.bits, N: M, score: s.score, area: area / (M * M) };
+        }).filter((s) => s.area > 0.0003).sort((a, b) => a.area - b.area);
+        if (apart) {
+          const whole = sh.shapes[0].area / (N * N);
+          sh.shapes = [...found.filter((s) => s.area < whole * 0.85), sh.shapes[0]];
+          sh.idx = sh.shapes.length - 1;
+        } else {
+          const all = now.reduce((a, b) => a + b, 0) / (M * M), best = found.reduce((a, s) => Math.max(a, s.score), 0);
+          sh.shapes = found;
+          // The whole person rather than their shirt: the biggest shape that is about as good, but not everything.
+          const ok = found.map((s, i) => i).filter((i) => found[i].score >= best - 0.15 && (op === "bring" || found[i].area < all * 0.9));
+          const k = ok.length ? ok[ok.length - 1] : found.findIndex((s) => s.score === best);
+          const why = k < 0 ? "none" : ceUse(sh, k);
+          if (why) { CE.sh = null; if (why === "none") ptoast(T("Nothing found there. Try another spot, or the brush.")); else ceSay(why, op); }
+          else log("info", "ui:cut-adjust-tap", { op, how: "smart", shapes: found.length, k, scores: found.map((s) => +s.score.toFixed(2)) });
+        }
+      } catch (e) {
+        log("warn", "ui:cut-adjust-smart", String(e.message || e));
+        if (CE.sh === sh && !apart) { CE.sh = null; ptoast(T("Smart select didn't work this time: use the brush.")); }
+      } finally {
+        sh.running = false;
+        refresh(); ceDraw();
+      }
+    }
+    function ceShape(d) {
+      const sh = CE.sh;
+      if (!sh || sh.running) return;
+      for (let k = sh.idx + d; k >= 0 && k < sh.shapes.length; k += d) if (!ceUse(sh, k)) break;
+      refresh();
+    }
+    // ---- gestures: one finger taps or paints (drags the view with a tap tool), two zoom and move
+    function ceDown(ev) {
+      const pt = localPt(ev);
+      try { cropBox.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      ev.preventDefault();
+      if (CE.closing) return;
+      CE.ptrs.set(ev.pointerId, pt);
+      if (CE.ptrs.size === 2) {
+        const [a, b] = [...CE.ptrs.values()];
+        // The dab the first finger made wasn't meant.
+        if (CE.drag && CE.drag.kind === "brush") ceMask(CE.drag.before);
+        CE.at = null;
+        CE.drag = { kind: "view", d0: Math.max(10, dist(a, b)), f: ceFit(centroid([a, b])), z: CE.view.z };
+        return;
+      }
+      if (CE.ptrs.size > 2) return;
+      if (ceTool().brush) {
+        CE.sh = null;
+        const f = ceFit(pt);
+        CE.drag = { kind: "brush", before: CE.mask, last: f };
+        CE.mask = Uint8Array.from(CE.mask);
+        CE.at = pt;
+        ceBrush(f, f);
+      } else CE.drag = { kind: "tap", start: pt, f: ceFit(pt) };
+    }
+    function ceMove(ev) {
+      const pt = localPt(ev), d = CE.drag, B = cropBox.clientWidth;
+      if (!CE.ptrs.has(ev.pointerId)) { if (ceTool().brush && ev.pointerType === "mouse") { CE.at = pt; ceDraw(); } return; }
+      CE.ptrs.set(ev.pointerId, pt);
+      if (!d) return;
+      if (d.kind === "brush") { const f = ceFit(pt); CE.at = pt; ceBrush(d.last, f); d.last = f; return; }
+      if (d.kind === "tap" && dist(pt, d.start) > 12) d.kind = "pan";
+      if (d.kind === "view" || d.kind === "pan") {
+        const pts = [...CE.ptrs.values()];
+        if (d.kind === "view" && pts.length < 2) return;
+        const c = d.kind === "view" ? centroid(pts) : pt, z = d.kind === "view" ? clamp((d.z * dist(pts[0], pts[1])) / d.d0, 1, VZ_MAX) : CE.view.z;
+        ceView(z, d.f.x - (c.x / B - 0.5) / z, d.f.y - (c.y / B - 0.5) / z);
+      }
+    }
+    function ceUp(ev) {
+      CE.ptrs.delete(ev.pointerId);
+      if (CE.ptrs.size) return;
+      const d = CE.drag;
+      CE.drag = null;
+      if (ev.pointerType !== "mouse") CE.at = null;
+      if (!d) return;
+      if (d.kind === "brush") {
+        if (CED.share(CE.mask) < CE_MIN) { ceMask(d.before); ceSay("empty"); } else if (CE.mask.some((a, q) => a !== d.before[q])) ceKeep(d.before);
+        ceDraw(); refresh();
+      } else if (d.kind === "tap" && ev.type === "pointerup") ceTap(d.start);
+    }
+    function ceWheel(ev) {
+      const pt = localPt(ev), f = ceFit(pt), B = cropBox.clientWidth, z = clamp(CE.view.z * Math.exp(-ev.deltaY * 0.0015), 1, VZ_MAX);
+      ceView(z, f.x - (pt.x / B - 0.5) / z, f.y - (pt.y / B - 0.5) / z);
+    }
+    // ---- done, cancel
+    async function ceDone() {
+      if (!CE.on || CE.closing || G.busy) return;
+      if (!CE.undo.length) { ceClose(); refresh(); return; }
+      const e0 = CE.v.edge;
+      let ok = false;
+      CE.closing = true; CE.sh = null; CUT.msg = "";
+      await run("picture", async () => {
+        try {
+          const cut = await FX.trimToSubject(await CE.cut.convertToBlob({ type: "image/png" }), e0.base.name);
+          const same = CE.mask === CE.auto;
+          const e = { ...e0, base: cut.file, box: cut.box, bw: cut.width, bh: cut.height, auto: same ? null : e0.auto || e0.base, abox: same ? null : e0.abox || e0.box };
+          // Framed by hand: it stays where it was. Otherwise what is left fills the square.
+          const a = picRect(CE.v), da = srcDims(), c = { ...S.crop }, fit = sameCrop(c, FIT());
+          await swapStill(await edgeFile(e), e, fit ? "fit" : null);
+          const b = picRect(S.visual), db = srcDims();
+          if (!fit && a && b) {
+            const size = (d, r) => (d.w * Math.min(1 / d.w, 1 / d.h)) / r.w;
+            S.crop = { z: clamp((c.z * size(da, a.r)) / size(db, b.r), 0.2, 12), cx: (a.r.x + c.cx * a.r.w - b.r.x) / b.r.w, cy: (a.r.y + c.cy * a.r.h - b.r.y) / b.r.h };
+          }
+          ok = true;
+          log("info", "ui:cut-adjusted", { steps: CE.undo.length, share: cut.share });
+        } catch (x) {
+          CE.closing = false;
+          CUT.msg = T("Could not change the cut-out: ") + friendly(x);
+          log("warn", "ui:cut-adjusted", x);
+        }
+      });
+      if (ok) { ceClose(); refresh(); requestAnimationFrame(applyCrop); ptoast(T("Cut-out changed"), true); }
+      else refresh();
+    }
+    const ceBtn = h("button", { class: "big alt", style: "margin-bottom:16px", onclick: () => ceOpen() }, ic("brush"), T("Take out or bring back parts"));
+    const ceToolBtns = CE_TOOLS.map((x) => ({ x, b: chipBtn(x.icon, x.label, () => cePick(x.id)) }));
+    const ceNote = h("div", { class: "muted", style: "margin-top:10px" });
+    const ceSizeBtns = [[0.025, T("Small")], [0.05, T("Medium")], [0.1, T("Large")]].map(([k, label]) => ({ k, b: h("button", { onclick: () => { CE.size = k; refresh(); } }, label) }));
+    const ceSizeBox = h("div", { style: "margin-top:12px" }, h("label", { class: "f" }, T("Brush size")), h("div", { class: "seg" }, ceSizeBtns.map((x) => x.b)));
+    const ceCancel = h("button", { class: "link", onclick: () => {
+      const m = CE.mask, u = CE.undo;
+      if (!u.length) { ceClose(); refresh(); return; }
+      actionSheet(T("Discard these changes?"), T("The cut-out goes back to how it was before you started adjusting it."), [
+        { label: T("Discard changes"), icon: "reset", danger: true, run: () => { if (CE.mask === m) { ceClose(); refresh(); } } }]);
+    } }, T("Cancel"));
+    const ceReset = h("button", { class: "link", onclick: () => {
+      if (!CE.on || CE.closing || CE.drag) return;
+      ceKeep(CE.mask); CE.sh = null; ceMask(CE.auto); refresh();
+      ptoast(T("Back to the automatic cut-out"), () => { if (CE.on) ceStep(-1); });
+    } }, ic("reset"), T("Start again"));
+    const ceApply = h("button", { class: "big", style: "margin-top:14px", onclick: () => ceDone() }, ic("check"), T("Done"));
+    const ceSmart = h("div");
+    const ceBox = h("div", { style: "display:none" }, h("div", { class: "chips" }, ceToolBtns.map((x) => x.b)), ceNote, ceSizeBox, ceSmart, ceApply,
+      h("div", { class: "row", style: "margin-top:6px" }, ceReset, h("span", { class: "grow" }), ceCancel));
+    panes.cut.prepend(ceBtn, ceBox);
+    refreshers.add(() => {
+      const v = S.visual, e = v && v.kind === "image" ? v.edge : null, isCut = !!(e && e.orig && e.box);
+      if (CE.on && !CE.closing) {
+        if (v !== CE.v) ceClose();
+        else if (S.tab !== "cut") setTimeout(ceDone, 0); // off to another tool: what you did stays
+      }
+      const on = CE.on, busy = G.busy;
+      cropBox.classList.toggle("cutting", on);
+      ceCanvas.style.display = on ? "" : "none";
+      ceBtn.style.display = isCut && !on ? "" : "none";
+      ceBtn.disabled = busy;
+      ceBox.style.display = on ? "" : "none";
+      playFab.style.visibility = on ? "hidden" : "";
+      // Smart select's offer is shown where it is useful: here or in Parts.
+      if (on) { if (smartCard.parentNode !== ceSmart) ceSmart.append(smartCard, smartLink); }
+      else if (smartCard.parentNode !== panes.parts) partEdit.before(smartCard, smartLink);
+      undoButtons();
+      if (!on) return;
+      edgeBox.style.display = origLink.style.display = "none";
+      cutNote.style.display = CUT.msg ? "" : "none";
+      const t = ceTool();
+      for (const { x, b } of ceToolBtns) { b.classList.toggle("on", x.id === t.id); b.disabled = busy; }
+      for (const x of ceSizeBtns) { x.b.classList.toggle("on", x.k === CE.size); x.b.disabled = busy; }
+      ceSizeBox.style.display = t.brush ? "" : "none";
+      ceNote.textContent = t.note + (CE.sh && CE.sh.shapes.length > 1 && !CE.sh.running ? " " + T("Too much or too little? Use − Smaller / Bigger ＋ on the square.") : "");
+      ceReset.style.display = CE.mask !== CE.auto ? "" : "none";
+      ceApply.disabled = ceReset.disabled = ceCancel.disabled = busy;
+      smartCheck();
+      smartCardRefresh();
+      ceWarm();
+      partHints();
+      ceDraw();
+    });
+    refreshers.add(() => { if (!CE.on) cutNote.style.display = ""; });
+
     const canUpdate = () => !!(bridge() && typeof bridge().checkUpdates === "function");
     const canAct = () => !!(bridge() && typeof bridge().appAction === "function");
     const toastEl = h("div", { class: "toast", role: "status" });
@@ -5175,7 +5596,7 @@
         v: 1,
         visual: !v ? null : v.kind === "slides"
           ? { kind: "slides", sel: v.sel, slides: slideList().map((x) => ({ file: fid(x.file), crop: { z: r3(x.crop.z), cx: r3(x.crop.cx), cy: r3(x.crop.cy) }, parts: x.parts.length ? JSON.parse(JSON.stringify(x.parts)) : null })) }
-          : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow, box: v.edge.box || null, bw: v.edge.bw || 0, bh: v.edge.bh || 0 } : null,
+          : { kind: v.kind, file: fid(v.file), edge: v.edge ? { base: fid(v.edge.base), orig: fid(v.edge.orig), outline: v.edge.outline, shadow: !!v.edge.shadow, box: v.edge.box || null, bw: v.edge.bw || 0, bh: v.edge.bh || 0, ...(v.edge.auto ? { auto: fid(v.edge.auto), abox: v.edge.abox } : {}) } : null,
             ...(v.matte ? { matte: { file: fid(v.matte.file), outline: v.matte.outline, shadow: !!v.matte.shadow } } : {}) },
         parts: v && v.kind === "image" && S.parts.length ? JSON.parse(JSON.stringify(S.parts)) : null,
         slides: v && v.kind === "slides" ? { ...S.slideOpts } : null,
@@ -5194,6 +5615,7 @@
     // Puts a snapshot back. files: extra id -> File (projects from the library).
     async function restore(snap, files) {
       if (files) for (const [id, f] of Object.entries(files)) { FILES.set(id, f); FILE_IDS.set(f, id); }
+      ceClose();
       H.restoring = true;
       const tab = S.tab; // reloading the picture must not move you to another tab
       try {
@@ -5220,7 +5642,7 @@
           else if (!S.visual || S.visual.kind === "slides" || fid(S.visual.file) !== sv.file) await setVisual(vf, { own: true });
           if (S.visual && S.visual.kind === "image") {
             const se = sv.edge, base = se && FILES.get(se.base);
-            S.visual.edge = base ? { base, orig: (se.orig && FILES.get(se.orig)) || null, outline: se.outline, shadow: !!se.shadow, box: se.box || null, bw: se.bw || 0, bh: se.bh || 0 } : null;
+            S.visual.edge = base ? { base, orig: (se.orig && FILES.get(se.orig)) || null, outline: se.outline, shadow: !!se.shadow, box: se.box || null, bw: se.bw || 0, bh: se.bh || 0, auto: (se.auto && FILES.get(se.auto)) || null, abox: se.abox || null } : null;
             if (S.visual.edge) S.visual.alpha = true;
           }
           // A cut-out GIF or video: its masks come back from their file.
@@ -5273,7 +5695,7 @@
         const files = {};
         const edge = snap.visual && snap.visual.edge, matte = snap.visual && snap.visual.matte;
         const refs = [snap.audio, ...(snap.visual && snap.visual.slides ? snap.visual.slides : [snap.visual]), ...snap.layers,
-          ...(edge ? [{ file: edge.base }, { file: edge.orig }] : []), ...(matte ? [matte] : [])];
+          ...(edge ? [{ file: edge.base }, { file: edge.orig }, { file: edge.auto }] : []), ...(matte ? [matte] : [])];
         for (const ref of refs) if (ref && FILES.get(ref.file)) files[ref.file] = FILES.get(ref.file);
         const vis = snap.visual && (snap.visual.file || snap.visual.slides[0].file);
         const replace = S.lib.last && !S.lib.lastSent && S.lib.lastVisual === vis ? S.lib.last : null;
@@ -5296,7 +5718,7 @@
       if (a.visual && b.visual && a.visual.file === b.visual.file && JSON.stringify(ma) !== JSON.stringify(mb))
         return ma && mb && ma.file === mb.file ? "outline and shadow" : "cut-out";
       const ea = a.visual && a.visual.edge, eb = b.visual && b.visual.edge;
-      if (a.visual && b.visual && JSON.stringify(ea) !== JSON.stringify(eb) && ((ea && eb && ea.base === eb.base) || (ea && ea.orig === b.visual.file) || (eb && eb.orig === a.visual.file)))
+      if (a.visual && b.visual && JSON.stringify(ea) !== JSON.stringify(eb) && ((ea && eb && ea.base === eb.base) || (ea && ea.orig === b.visual.file) || (eb && eb.orig === a.visual.file) || (ea && eb && ea.orig && ea.orig === eb.orig)))
         return ea && eb && ea.base === eb.base ? "outline and shadow" : "cut-out";
       if (a.visual && b.visual && a.visual.kind === "slides" && b.visual.kind === "slides") {
         const still = (v) => JSON.stringify({ ...v, slides: v.slides.map((x) => ({ ...x, parts: null })) });
@@ -5324,10 +5746,12 @@
     sheet.addEventListener("pointerdown", () => { H.down = true; }, true);
     for (const e of ["pointerup", "pointercancel"]) window.addEventListener(e, () => { if (H.down) { H.down = false; noteSoon(); } }, true);
     const undoButtons = () => {
+      if (CE.on) { undoBtn.disabled = CE.closing || !CE.undo.length; redoBtn.disabled = CE.closing || !CE.redo.length; return; }
       undoBtn.disabled = G.busy || H.restoring || H.idx <= 0;
       redoBtn.disabled = G.busy || H.restoring || H.idx >= H.stack.length - 1;
     };
     async function step(d) {
+      if (CE.on) { ceStep(d); return; } // adjusting the cut-out: its own steps
       if (G.busy || H.restoring) return;
       noteNow(); // anything not yet kept becomes the newest entry first
       const to = H.idx + d;
@@ -5608,6 +6032,7 @@
         if (!visible) return false;
         if (AS.close) AS.close();
         else if (SET.open) closeSettings();
+        else if (CE.on && !LIB.open) ceDone();
         else if (PT.mode && editingParts() && !LIB.open) { if (PT.mode === "shape") endShape(); PT.mode = null; refresh(); drawParts(); renderPreview(); }
         else if (LIB.open) libBack();
         else hide();
@@ -5631,9 +6056,11 @@
       _snd: SND,
       _audio: AU,
       _parts: { PT, plan: () => curPlan(), fills: () => [...FILLS.map.values()].map((e) => ({ key: e.key, good: !!e.good, failed: e.failed, running: !!FILLS.job && FILLS.job.e === e, stats: e.good && e.good.stats })), input: (L) => partsInput(L), set: (patch) => setPart(patch), addAt: (x, y) => addPartAt({ x, y }), draw: () => drawParts(), geo: (i) => partGeo(S.parts[i], cropBox.clientWidth),
-        smart: () => smart(), SM, shapeStep: (d) => shapeStep(d) },
+        CE, smart: () => smart(), SM, shapeStep: (d) => shapeStep(d) },
     };
     refresh();
+    // After a reload with the panel open (a new language), the app still thinks it is: its button would stay hidden.
+    try { if (!visible && bridge()) bridge().panelVisible(false); } catch (e) { /* ignore */ }
     log("info", "ui:mounted", { scale: host.style.zoom });
     setTimeout(pullShared, 500);
   }
